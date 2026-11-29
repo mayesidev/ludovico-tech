@@ -8,7 +8,7 @@
   "prHourlyLimit": 0,
   "automergeType": "pr",
   "automergeStrategy": "squash",
-  "platformAutomerge": false,
+  "platformAutomerge": true,
   "lockFileMaintenance": {
     "enabled": true,
     "automerge": true
