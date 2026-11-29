@@ -52,6 +52,14 @@
       "automerge": false
     },
     {
+      "description": "Batch eligible routine npm updates into one CI run",
+      "matchManagers": ["npm"],
+      "matchDatasources": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchJsonata": ["automerge = true and $not(isVulnerabilityAlert = true)"],
+      "groupName": "Routine npm updates"
+    },
+    {
       "description": "Keep ESLint peer-resolved tooling updates together",
       "matchPackageNames": [
         "@eslint/js",
