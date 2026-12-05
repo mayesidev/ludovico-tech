@@ -255,7 +255,10 @@ describe("member TMDB identity changes", () => {
       await env.DB.prepare(
         "SELECT title, snapshot_revision FROM movie_tmdb_data WHERE movie_id = 'legacy'",
       ).first(),
-    ).toEqual({ title: "Backfilled", snapshot_revision: expect.any(String) });
+    ).toEqual({
+      title: "Backfilled",
+      snapshot_revision: expect.any(String) as unknown,
+    });
   });
 
   it("does not restore a legacy null-revision link removed during its first backfill", async () => {

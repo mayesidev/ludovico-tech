@@ -107,7 +107,7 @@ const deferredSelection = () => {
     sql: string,
   ): D1PreparedStatement =>
     new Proxy(statement, {
-      get(target, property) {
+      get(target, property): unknown {
         if (property === "bind")
           return (...values: Parameters<D1PreparedStatement["bind"]>) => {
             if (sql.includes("WITH eligible_roll"))
@@ -122,15 +122,15 @@ const deferredSelection = () => {
             }
             return target.run();
           };
-        const value = Reflect.get(target, property);
+        const value: unknown = Reflect.get(target, property);
         return typeof value === "function" ? value.bind(target) : value;
       },
     });
   const DB = new Proxy(env.DB, {
-    get(target, property) {
+    get(target, property): unknown {
       if (property === "prepare")
         return (sql: string) => wrap(target.prepare(sql), sql);
-      const value = Reflect.get(target, property);
+      const value: unknown = Reflect.get(target, property);
       return typeof value === "function" ? value.bind(target) : value;
     },
   });

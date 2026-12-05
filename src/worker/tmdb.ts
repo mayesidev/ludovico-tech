@@ -315,7 +315,7 @@ const fetchTmdb = async (
   }
 
   try {
-    return (await response.json()) as unknown;
+    return await response.json<unknown>();
   } catch {
     throw new TmdbServiceError("invalid_response", {
       upstreamStatus: response.status,

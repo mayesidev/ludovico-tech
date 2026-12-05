@@ -872,7 +872,7 @@ describe("Ludovico Tech Worker routes", () => {
         .first(),
     ).toEqual({
       id: collectionId,
-      updated_at: expect.not.stringMatching(/^2020-01-01/),
+      updated_at: expect.not.stringMatching(/^2020-01-01/) as unknown,
       updated_by: "local-developer",
     });
     expect(
@@ -975,7 +975,7 @@ describe("Ludovico Tech Worker routes", () => {
       count: 1,
       phrase: "Updated shared rating",
       score: 5,
-      watched_at: expect.any(String),
+      watched_at: expect.any(String) as unknown,
     });
   });
 

@@ -8,6 +8,7 @@ import {
   COLLECTION_NAME_READ_SIZE,
   type CollectionNameBackfillDatabase,
 } from "./collection-name-backfill";
+import { Buffer } from "./node-buffer";
 
 const migration = "0029_collection_name_backfill.sql";
 const timestamp = "2026-08-01T00:00:00.000Z";
@@ -29,9 +30,10 @@ beforeEach(() => {
     database.exec(readFileSync(`migrations/${name}`, "utf8"));
   }
   adapter = {
-    query: async (sql) => database.prepare(sql).all(),
-    execute: async (sql) => {
+    query: (sql) => Promise.resolve(database.prepare(sql).all()),
+    execute: (sql) => {
       database.exec(sql);
+      return Promise.resolve();
     },
   };
 });
@@ -303,11 +305,12 @@ describe("one-time collection name backfill", () => {
         key_hex: Buffer.from(String(index)).toString("hex"),
       }),
     );
-    const query = vi.fn(async (sql: string) => {
-      if (sql.includes("collection_name_backfill")) return [{ completed: 0 }];
+    const query = vi.fn((sql: string) => {
+      if (sql.includes("collection_name_backfill"))
+        return Promise.resolve([{ completed: 0 }]);
       const match = /LIMIT (\d+) OFFSET (\d+)/.exec(sql)!;
       const offset = Number(match[2]);
-      return rows.slice(offset, offset + Number(match[1]));
+      return Promise.resolve(rows.slice(offset, offset + Number(match[1])));
     });
     const execute = vi.fn();
     await expect(backfillCollectionNames({ query, execute })).rejects.toThrow(

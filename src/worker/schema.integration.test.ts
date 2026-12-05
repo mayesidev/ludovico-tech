@@ -570,9 +570,9 @@ describe("catalog schema", () => {
       new Request("https://ludovico-tech.test/api/library"),
       env,
     );
-    const body = (await response.json()) as {
+    const body = await response.json<{
       movies: Array<Record<string, unknown>>;
-    };
+    }>();
     const movie = body.movies.find((entry) => entry.id === "movie-public");
 
     expect(response.status).toBe(200);

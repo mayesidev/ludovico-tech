@@ -28,10 +28,15 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ["**/*.{ts,tsx}"],
+    files: ["**/*.{ts,tsx,mts,cts}"],
+    extends: tseslint.configs.recommendedTypeChecked,
     languageOptions: {
       ecmaVersion: 2022,
       globals: { ...globals.browser, ...globals.node },
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
     plugins: {
       "react-hooks": reactHooks,
@@ -99,15 +104,5 @@ export default tseslint.config(
   {
     ...jestDom.configs["flat/recommended"],
     files: ["src/client/**/*.test.{ts,tsx}"],
-  },
-  {
-    files: ["e2e/**/*.{ts,tsx}"],
-    languageOptions: {
-      parserOptions: {
-        projectService: true,
-        tsconfigRootDir: import.meta.dirname,
-      },
-    },
-    rules: { "@typescript-eslint/no-floating-promises": "error" },
   },
 );

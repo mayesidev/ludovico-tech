@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { normalizeCollectionName } from "../src/shared/normalize-collection-name";
 import { normalizeTitle } from "../src/shared/normalize-title";
+import { Buffer } from "./node-buffer";
 
 export const COLLECTION_NAME_BACKFILL_LIMIT = 10_000;
 export const COLLECTION_NAME_READ_SIZE = 1_000;

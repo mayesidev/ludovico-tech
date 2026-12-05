@@ -190,7 +190,7 @@ export const verifyCloudflareDeployment = async (
   } catch {
     throw new VerificationError("connection");
   }
-  let failure: unknown;
+  let failure: Error | undefined;
   try {
     const verify =
       expected.phase === "maintenance"
@@ -199,8 +199,8 @@ export const verifyCloudflareDeployment = async (
     let unexpectedVersion = false;
     try {
       await verify(
-        async (input, init) => {
-          const response = await connection.fetch(String(input), init);
+        async (url, init) => {
+          const response = await connection.fetch(url.href, init);
           if (
             response.headers.get("X-Ludovico-Worker-Version") !==
             expected.versionId
@@ -225,7 +225,8 @@ export const verifyCloudflareDeployment = async (
     // Detect a deployment or domain change while the runtime checks were running.
     await assertCloudflareDeployment(expected, read);
   } catch (error) {
-    failure = error;
+    failure =
+      error instanceof Error ? error : new VerificationError("internal");
   }
   try {
     await connection.dispose();

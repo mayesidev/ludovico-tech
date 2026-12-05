@@ -14,10 +14,10 @@ const request = async (path: string, body?: unknown, method = "POST") => {
   );
   return {
     response,
-    body: (await response.json()) as {
+    body: await response.json<{
       movie: { id: string; collection_id: string; collection_name: string };
       collections: Array<{ id: string; name: string }>;
-    },
+    }>(),
   };
 };
 const add = (title: string, collectionName: string) =>

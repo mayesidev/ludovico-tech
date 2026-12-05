@@ -41,9 +41,11 @@ export const parseTmdbCredits = (value: unknown): TmdbCredits | null => {
   if (!value || typeof value !== "object") return null;
   const credits = value as Record<string, unknown>;
   if (!Array.isArray(credits.cast) || !Array.isArray(credits.crew)) return null;
+  const castEntries: unknown[] = credits.cast;
+  const crewEntries: unknown[] = credits.crew;
 
   const cast = distinctTmdbPeople(
-    credits.cast
+    castEntries
       .map((person, index) => ({ person, index }))
       .filter(
         ({ person }) =>
@@ -62,7 +64,7 @@ export const parseTmdbCredits = (value: unknown): TmdbCredits | null => {
     TMDB_METADATA_RULES.people.cast.limit,
   );
   const directors = distinctTmdbPeople(
-    credits.crew.filter(
+    crewEntries.filter(
       (person) =>
         person !== null &&
         typeof person === "object" &&

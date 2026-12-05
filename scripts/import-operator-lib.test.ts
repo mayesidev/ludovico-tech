@@ -62,6 +62,11 @@ const isConfigValidation = (arguments_: string[]) =>
   arguments_.length === 1 ||
   arguments_.includes("scripts/validate-cloudflare-config.ts");
 
+const commandRunner =
+  (run: (...args: Parameters<CommandRunner>) => string): CommandRunner =>
+  (...args) =>
+    new Promise((resolve) => resolve(run(...args)));
+
 describe("catalog import input and target confirmation", () => {
   it("reports durable counts without private values", () => {
     expect(importPreflightSummary(createPlan())).toBe(
@@ -132,7 +137,7 @@ describe("catalog import execution", () => {
     const calls: Array<{ arguments_: string[]; executable: string }> = [];
     const temporaryFiles: Array<{ path: string; contents: string }> = [];
     let summaryCall = 0;
-    const runner: CommandRunner = async (executable, arguments_) => {
+    const runner = commandRunner((executable, arguments_) => {
       calls.push({ arguments_, executable });
       if (isConfigValidation(arguments_)) return "";
       if (arguments_.includes("SELECT name FROM d1_migrations ORDER BY id")) {
@@ -156,7 +161,7 @@ describe("catalog import execution", () => {
             });
       }
       return "[]";
-    };
+    });
     const log = vi.fn();
 
     await executeCatalogImport(createPlan(), productionOptions(), runner, log);
@@ -178,7 +183,7 @@ describe("catalog import execution", () => {
     ).toEqual([
       {
         name: "chunk-0001.sql",
-        contents: expect.stringContaining("private import data"),
+        contents: expect.stringContaining("private import data") as unknown,
       },
     ]);
     expect(temporaryFiles.every(({ path }) => !existsSync(path))).toBe(true);
@@ -193,7 +198,7 @@ describe("catalog import execution", () => {
       movieId: "movie-2",
     });
     let summaryCall = 0;
-    const runner: CommandRunner = async (_executable, arguments_) => {
+    const runner = commandRunner((_executable, arguments_) => {
       if (isConfigValidation(arguments_)) return "";
       if (arguments_.includes("SELECT name FROM d1_migrations ORDER BY id")) {
         return migrationResponse();
@@ -214,7 +219,7 @@ describe("catalog import execution", () => {
             });
       }
       return "[]";
-    };
+    });
 
     await expect(
       executeCatalogImport(plan, productionOptions(), runner, vi.fn()),
@@ -229,13 +234,13 @@ describe("catalog import execution", () => {
   });
 
   it("stops before writes when migrations or empty-target checks fail", async () => {
-    const missingMigration: CommandRunner = async (_executable, arguments_) => {
+    const missingMigration = commandRunner((_executable, arguments_) => {
       if (isConfigValidation(arguments_)) return "";
       if (arguments_.includes("SELECT name FROM d1_migrations ORDER BY id")) {
         return d1Response([]);
       }
       return summary();
-    };
+    });
     await expect(
       executeCatalogImport(
         createPlan(),
@@ -245,13 +250,13 @@ describe("catalog import execution", () => {
       ),
     ).rejects.toThrow("Migration verification failed");
 
-    const occupied: CommandRunner = async (_executable, arguments_) => {
+    const occupied = commandRunner((_executable, arguments_) => {
       if (isConfigValidation(arguments_)) return "";
       if (arguments_.includes("SELECT name FROM d1_migrations ORDER BY id")) {
         return migrationResponse();
       }
       return summary({ movies: 1 });
-    };
+    });
     await expect(
       executeCatalogImport(
         createPlan(),
@@ -263,14 +268,14 @@ describe("catalog import execution", () => {
   });
 
   it("reports a stop condition after a write or postcheck failure", async () => {
-    const failedChunk: CommandRunner = async (_executable, arguments_) => {
+    const failedChunk = commandRunner((_executable, arguments_) => {
       if (isConfigValidation(arguments_)) return "";
       if (arguments_.includes("SELECT name FROM d1_migrations ORDER BY id")) {
         return migrationResponse();
       }
       if (arguments_.includes("--command")) return summary();
       throw new Error("private write failure");
-    };
+    });
     await expect(
       executeCatalogImport(
         createPlan(),
@@ -281,7 +286,7 @@ describe("catalog import execution", () => {
     ).rejects.toThrow("do not rerun against this target");
 
     let summaryCall = 0;
-    const failedPostcheck: CommandRunner = async (_executable, arguments_) => {
+    const failedPostcheck = commandRunner((_executable, arguments_) => {
       if (isConfigValidation(arguments_)) return "";
       if (arguments_.includes("SELECT name FROM d1_migrations ORDER BY id")) {
         return migrationResponse();
@@ -291,7 +296,7 @@ describe("catalog import execution", () => {
         return summaryCall === 1 ? summary() : summary({ movies: 2 });
       }
       return "[]";
-    };
+    });
     await expect(
       executeCatalogImport(
         createPlan(),
@@ -303,9 +308,9 @@ describe("catalog import execution", () => {
   });
 
   it("does not expose command failure details", async () => {
-    const runner: CommandRunner = async () => {
-      throw new Error("private command detail");
-    };
+    const runner = vi
+      .fn<CommandRunner>()
+      .mockRejectedValue(new Error("private command detail"));
     await expect(
       executeCatalogImport(createPlan(), productionOptions(), runner, vi.fn()),
     ).rejects.toEqual(

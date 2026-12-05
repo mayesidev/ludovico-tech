@@ -141,12 +141,13 @@ describe("movie library", () => {
   it("debounces whole-library search and requests server sorting", async () => {
     const load = vi
       .spyOn(api, "library")
-      .mockImplementation(async (query: LibraryQuery) => {
-        if (query.search === "Zulu") return response([movies[0]]);
+      .mockImplementation((query: LibraryQuery) => {
+        if (query.search === "Zulu")
+          return Promise.resolve(response([movies[0]]));
         if (query.sort === "title" && query.direction === "desc") {
-          return response(movies);
+          return Promise.resolve(response(movies));
         }
-        return response([...movies].reverse());
+        return Promise.resolve(response([...movies].reverse()));
       });
     const user = userEvent.setup();
     renderLibrary();
@@ -187,16 +188,18 @@ describe("movie library", () => {
   it("selects a nonadjacent page and changes the server page size", async () => {
     const load = vi
       .spyOn(api, "library")
-      .mockImplementation(async (query: LibraryQuery) =>
-        response(query.page === 3 ? [movies[0]] : [movies[1]], {
-          counts: { total: 151, unwatched: 75 },
-          pagination: {
-            page: query.page,
-            pageSize: query.pageSize,
-            total: 151,
-            totalPages: Math.ceil(151 / query.pageSize),
-          },
-        }),
+      .mockImplementation((query: LibraryQuery) =>
+        Promise.resolve(
+          response(query.page === 3 ? [movies[0]] : [movies[1]], {
+            counts: { total: 151, unwatched: 75 },
+            pagination: {
+              page: query.page,
+              pageSize: query.pageSize,
+              total: 151,
+              totalPages: Math.ceil(151 / query.pageSize),
+            },
+          }),
+        ),
       );
     const user = userEvent.setup();
     renderLibrary(false);

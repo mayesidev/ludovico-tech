@@ -90,7 +90,10 @@ describe("client API", () => {
       "/api/tmdb-refresh/run",
     ]);
     expect(fetchMock.mock.calls[9]?.[1]?.method).toBe("POST");
-    expect(JSON.parse(String(fetchMock.mock.calls[9]?.[1]?.body))).toEqual({
+    const ratingBody = fetchMock.mock.calls[9]?.[1]?.body;
+    if (typeof ratingBody !== "string")
+      throw new Error("Expected a JSON request body");
+    expect(JSON.parse(ratingBody)).toEqual({
       phrase: "Custom phrase",
       score: 4.5,
     });

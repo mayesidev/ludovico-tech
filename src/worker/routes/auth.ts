@@ -33,7 +33,7 @@ const googleJson = async (
   try {
     const response = await fetch(url, init);
     if (!response.ok) return null;
-    const value = (await response.json()) as unknown;
+    const value = await response.json<unknown>();
     return value && typeof value === "object"
       ? (value as Record<string, unknown>)
       : null;

@@ -9,6 +9,9 @@ const future = "2099-08-04T00:00:00.000Z";
 const past = "2000-08-04T00:00:00.000Z";
 const invitedEmail = "invited@example.test";
 
+const requestUrl = (input: Parameters<typeof fetch>[0]) =>
+  new URL(input instanceof Request ? input.url : input);
+
 const googleConfiguration = {
   ALLOWED_EMAILS: invitedEmail,
   GOOGLE_CLIENT_ID: "test-client-id",
@@ -287,21 +290,24 @@ describe("Google authentication", () => {
   };
 
   const mockGoogleSignIn = () =>
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input) === "https://oauth2.googleapis.com/token") {
-        return Response.json({ access_token: "test-access-token" });
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = requestUrl(input).href;
+      if (url === "https://oauth2.googleapis.com/token") {
+        return Promise.resolve(
+          Response.json({ access_token: "test-access-token" }),
+        );
       }
-      if (
-        String(input) === "https://openidconnect.googleapis.com/v1/userinfo"
-      ) {
-        return Response.json({
-          email: invitedEmail,
-          email_verified: true,
-          sub: "google-subject",
-          name: "Invited User",
-        });
+      if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
+        return Promise.resolve(
+          Response.json({
+            email: invitedEmail,
+            email_verified: true,
+            sub: "google-subject",
+            name: "Invited User",
+          }),
+        );
       }
-      throw new Error("Unexpected provider endpoint");
+      return Promise.reject(new Error("Unexpected provider endpoint"));
     });
 
   it("rejects a callback from another browser without consuming its valid sign-in", async () => {
@@ -621,7 +627,7 @@ describe("Google authentication", () => {
     });
 
     expect(
-      ((await response.json()) as { authenticated: boolean }).authenticated,
+      (await response.json<{ authenticated: boolean }>()).authenticated,
     ).toBe(false);
     expect(
       await env.DB.prepare("SELECT id FROM auth_sessions WHERE id = ?")
@@ -740,9 +746,9 @@ describe("authenticated attribution", () => {
       }),
     });
     const createdMovie = (
-      (await created.json()) as {
+      await created.json<{
         movie: { collection_id: string; id: string };
-      }
+      }>()
     ).movie;
     await request(`/api/movies/${createdMovie.id}/rate`, session.bindings, {
       method: "POST",
@@ -771,8 +777,7 @@ describe("authenticated attribution", () => {
       `/api/movies/${createdMovie.id}`,
       session.bindings,
     );
-    const publicMovie = ((await publicDetail.json()) as { movie: object })
-      .movie;
+    const publicMovie = (await publicDetail.json<{ movie: object }>()).movie;
     expect(publicMovie).not.toHaveProperty("audit");
     expect(publicMovie).not.toHaveProperty("added_by");
     expect(publicMovie).not.toHaveProperty("updated_by");
@@ -785,10 +790,10 @@ describe("authenticated attribution", () => {
     expect(await privateDetail.json()).toMatchObject({
       movie: {
         audit: {
-          added: { at: expect.any(String), by: "Invited User" },
+          added: { at: expect.any(String) as unknown, by: "Invited User" },
           metadata: { at: past, by: "Invited User" },
-          rating: { at: expect.any(String), by: "Invited User" },
-          updated: { at: expect.any(String), by: "Invited User" },
+          rating: { at: expect.any(String) as unknown, by: "Invited User" },
+          updated: { at: expect.any(String) as unknown, by: "Invited User" },
         },
       },
     });
@@ -798,7 +803,7 @@ describe("authenticated attribution", () => {
       session.bindings,
     );
     expect(
-      ((await publicCollection.json()) as { collection: object }).collection,
+      (await publicCollection.json<{ collection: object }>()).collection,
     ).not.toHaveProperty("audit");
     const privateCollection = await request(
       `/api/collections/${createdMovie.collection_id}`,
@@ -808,16 +813,15 @@ describe("authenticated attribution", () => {
     expect(await privateCollection.json()).toMatchObject({
       collection: {
         audit: {
-          created: { at: expect.any(String), by: "Invited User" },
-          updated: { at: expect.any(String), by: "Invited User" },
+          created: { at: expect.any(String) as unknown, by: "Invited User" },
+          updated: { at: expect.any(String) as unknown, by: "Invited User" },
         },
       },
     });
 
     const publicHome = await request("/api/home", session.bindings);
-    const publicNowShowing = (
-      (await publicHome.json()) as { nowShowing: object }
-    ).nowShowing;
+    const publicNowShowing = (await publicHome.json<{ nowShowing: object }>())
+      .nowShowing;
     expect(publicNowShowing).not.toHaveProperty("audit");
     expect(publicNowShowing).not.toHaveProperty("rolled_at");
     expect(publicNowShowing).not.toHaveProperty("rolled_by");
@@ -828,10 +832,10 @@ describe("authenticated attribution", () => {
       nowShowing: {
         audit: {
           movie: {
-            added: { at: expect.any(String), by: "Invited User" },
+            added: { at: expect.any(String) as unknown, by: "Invited User" },
             metadata: { at: past, by: "Invited User" },
-            rating: { at: expect.any(String), by: "Invited User" },
-            updated: { at: expect.any(String), by: "Invited User" },
+            rating: { at: expect.any(String) as unknown, by: "Invited User" },
+            updated: { at: expect.any(String) as unknown, by: "Invited User" },
           },
           rolled: { at: past, by: "Invited User" },
         },
@@ -876,9 +880,9 @@ describe("IMDb references", () => {
         body: JSON.stringify({ imdbId, title }),
       });
     const first = await create("First IMDb Movie", "tt0117509");
-    const firstMovie = (await first.json()) as {
+    const firstMovie = await first.json<{
       movie: { id: string; imdb_id: string | null };
-    };
+    }>();
     const duplicate = await create(
       "Duplicate IMDb Movie",
       "https://www.imdb.com/title/tt0117509/",
@@ -978,7 +982,7 @@ describe("TMDB routes and metadata attachment", () => {
     });
     expect(second.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const upstream = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    const upstream = requestUrl(fetchMock.mock.calls[0][0]);
     expect(upstream.origin).toBe("https://api.themoviedb.org");
     expect(upstream.pathname).toBe("/3/search/movie");
     expect(upstream.searchParams.get("query")).toBe("Mock Movie");
@@ -1018,7 +1022,7 @@ describe("TMDB routes and metadata attachment", () => {
 
     expect(redirected.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(new URL(String(fetchMock.mock.calls[1]?.[0])).origin).toBe(
+    expect(requestUrl(fetchMock.mock.calls[1][0]).origin).toBe(
       "https://api.themoviedb.org",
     );
     expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
@@ -1115,7 +1119,7 @@ describe("TMDB routes and metadata attachment", () => {
     });
     expect(second.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const upstream = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    const upstream = requestUrl(fetchMock.mock.calls[0][0]);
     expect(upstream.searchParams.get("append_to_response")).toBe("credits");
 
     const detailCache = await env.DB.prepare(
@@ -1276,7 +1280,7 @@ describe("TMDB routes and metadata attachment", () => {
 
     const created = await request("/api/movies", session.bindings, init);
     const duplicate = await request("/api/movies", session.bindings, init);
-    const movie = ((await created.json()) as { movie: Record<string, unknown> })
+    const movie = (await created.json<{ movie: Record<string, unknown> }>())
       .movie;
 
     expect(created.status).toBe(201);
@@ -1317,8 +1321,8 @@ describe("TMDB routes and metadata attachment", () => {
     ).toEqual({
       collection_name: "Attached Collection",
       contract_id: await getTmdbMetadataContractId(),
-      added_by: expect.any(String),
-      updated_by: expect.any(String),
+      added_by: expect.any(String) as unknown,
+      updated_by: expect.any(String) as unknown,
     });
 
     const publicDetail = await request(
@@ -1336,9 +1340,9 @@ describe("TMDB routes and metadata attachment", () => {
       },
     });
 
-    const compactList = (await (
+    const compactList = await (
       await request("/api/library", session.bindings)
-    ).json()) as { movies: Array<Record<string, unknown>> };
+    ).json<{ movies: Array<Record<string, unknown>> }>();
     const compactMovie = compactList.movies.find(
       (candidate) => candidate.id === movie.id,
     );
@@ -1506,7 +1510,7 @@ describe("TMDB routes and metadata attachment", () => {
       runtime_minutes: 144,
       tmdb_collection_id: null,
       tmdb_collection_name: null,
-      fetched_at: expect.any(String),
+      fetched_at: expect.any(String) as unknown,
       tmdb_id: 302,
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);

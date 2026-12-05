@@ -206,8 +206,8 @@ describe("TMDB refresh operations", () => {
       lastAttempted: 1,
       lastFailed: 0,
       lastProcessingRetried: false,
-      lastProcessingRowsRead: expect.any(Number),
-      lastProcessingRowsWritten: expect.any(Number),
+      lastProcessingRowsRead: expect.any(Number) as unknown,
+      lastProcessingRowsWritten: expect.any(Number) as unknown,
       lastRefreshed: 1,
       lastRemaining: 0,
       nextRunAt: "2026-08-24T07:30:00.000Z",
@@ -564,7 +564,7 @@ describe("TMDB refresh operations", () => {
       bindings(),
     );
     const status = (
-      (await statusResponse.json()) as {
+      await statusResponse.json<{
         summary: {
           counts: { current: number; pending: number };
           schedule: {
@@ -574,7 +574,7 @@ describe("TMDB refresh operations", () => {
             running: boolean;
           };
         };
-      }
+      }>()
     ).summary;
     expect(statusResponse.status).toBe(200);
     expect(status).toMatchObject({
@@ -662,7 +662,7 @@ describe("TMDB refresh operations", () => {
       last_refresh_status: "succeeded",
       refresh_after: timestamp,
       title: "Stored Provider Title",
-      updated_by: expect.any(String),
+      updated_by: expect.any(String) as unknown,
     });
 
     const repeated = await app.fetch(
@@ -682,7 +682,7 @@ describe("TMDB refresh operations", () => {
         `SELECT updated_by FROM movie_tmdb_data
          WHERE movie_id = 'scheduled-status'`,
       ).first(),
-    ).toEqual({ updated_by: expect.any(String) });
+    ).toEqual({ updated_by: expect.any(String) as unknown });
 
     await insertUnlinkedMovie();
     for (const movieId of ["unlinked-status", "missing-status"]) {
@@ -766,7 +766,7 @@ describe("TMDB refresh operations", () => {
       enabled: 1,
       interval_minutes: 720,
       next_run_at: "2026-08-24T13:00:00.000Z",
-      updated_by: expect.any(String),
+      updated_by: expect.any(String) as unknown,
     });
   });
 

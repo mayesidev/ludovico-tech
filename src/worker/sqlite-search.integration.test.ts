@@ -13,7 +13,7 @@ const request = async (path: string, search: string, parameters = {}) => {
     new Request(`https://ludovico-tech.test/api${path}?${query}`),
     env,
   );
-  const body = (await response.json()) as {
+  const body = await response.json<{
     movies?: Array<{ id: string }>;
     items?: Array<{ movieId: string }>;
     collections?: Array<{ id: string; name: string }>;
@@ -32,7 +32,7 @@ const request = async (path: string, search: string, parameters = {}) => {
         totalPages: number;
       };
     };
-  };
+  }>();
   return { status: response.status, body };
 };
 const movieIds = (body: Awaited<ReturnType<typeof request>>["body"]) =>

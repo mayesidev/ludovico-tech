@@ -121,7 +121,7 @@ const pauseNextBatch = () => {
           return env.DB.batch(statements);
         },
       } as D1Database,
-    } as AppEnv["Bindings"],
+    },
   };
 };
 afterEach(() => {

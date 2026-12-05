@@ -18,7 +18,7 @@ const requestLibrary = async (query = "") => {
   const usage: D1Meta[] = [];
   const track = (statement: D1PreparedStatement): D1PreparedStatement =>
     new Proxy(statement, {
-      get(target, property) {
+      get(target, property): unknown {
         if (property === "bind") {
           return (...values: unknown[]) => track(target.bind(...values));
         }
@@ -35,7 +35,7 @@ const requestLibrary = async (query = "") => {
       },
     });
   const database = new Proxy(env.DB, {
-    get(target, property) {
+    get(target, property): unknown {
       if (property === "prepare") {
         return (sql: string) => track(target.prepare(sql));
       }
@@ -47,7 +47,7 @@ const requestLibrary = async (query = "") => {
     { ...env, DB: database },
   );
   expect(response.status).toBe(200);
-  return { body: (await response.json()) as Library, usage };
+  return { body: await response.json<Library>(), usage };
 };
 
 const seedMovies = async (count: number) => {
