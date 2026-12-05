@@ -62,8 +62,11 @@ describe("D1 literal searches", () => {
     await insertMovie("other", "Other movie");
     for (const path of paths) {
       const result = await request(path, search);
-      expect(result.status, path).toBe(200);
-      expect(movieIds(result.body), path).toEqual(["match"]);
+      expect({ path, status: result.status }).toEqual({ path, status: 200 });
+      expect({ path, ids: movieIds(result.body) }).toEqual({
+        path,
+        ids: ["match"],
+      });
       expect(
         (result.body.pagination ?? result.body.queue!.pagination).total,
       ).toBe(1);
@@ -72,14 +75,23 @@ describe("D1 literal searches", () => {
 
   it("preserves the accepted length and empty-result contracts", async () => {
     for (const path of [...paths, "/collections/suggestions"]) {
-      expect((await request(path, "A".repeat(200))).status, path).toBe(200);
-      expect((await request(path, "A".repeat(201))).status, path).toBe(400);
+      const allowed = await request(path, "A".repeat(200));
+      const rejected = await request(path, "A".repeat(201));
+      expect({
+        path,
+        allowed: allowed.status,
+        rejected: rejected.status,
+      }).toEqual({
+        path,
+        allowed: 200,
+        rejected: 400,
+      });
     }
     await insertMovie("other", "Other movie");
     for (const path of paths) {
       const result = await request(path, "映".repeat(200), { page: "20" });
-      expect(result.status, path).toBe(200);
-      expect(movieIds(result.body), path).toEqual([]);
+      expect({ path, status: result.status }).toEqual({ path, status: 200 });
+      expect({ path, ids: movieIds(result.body) }).toEqual({ path, ids: [] });
       expect(
         result.body.pagination ?? result.body.queue!.pagination,
       ).toMatchObject({
@@ -173,7 +185,10 @@ describe("D1 literal searches", () => {
     ]) {
       const result = await request("/library", search, { status: "watched" });
       expect(result.status).toBe(200);
-      expect(movieIds(result.body), search).toEqual(["fields"]);
+      expect({ search, ids: movieIds(result.body) }).toEqual({
+        search,
+        ids: ["fields"],
+      });
     }
   });
 
@@ -202,7 +217,10 @@ describe("D1 literal searches", () => {
       ]) {
         const result = await request(path, search, { state: "failed" });
         expect(result.status).toBe(200);
-        expect(movieIds(result.body), search).toEqual(["fields"]);
+        expect({ search, ids: movieIds(result.body) }).toEqual({
+          search,
+          ids: ["fields"],
+        });
       }
       const dateMatch = await request(path, "unmatched".repeat(20), {
         dateSearch: "2026-05-02T10:00:00.000Z",
@@ -320,10 +338,13 @@ describe("D1 literal searches", () => {
         }),
       );
       for (const [index, result] of results.entries()) {
-        expect(
-          result.results[0].current,
-          JSON.stringify({ value, search: searches[index] }),
-        ).toEqual(result.results[0].previous);
+        const { current, previous } = result.results[0];
+        const search = searches[index];
+        expect({ value, search, matched: current }).toEqual({
+          value,
+          search,
+          matched: previous,
+        });
       }
     }
   });

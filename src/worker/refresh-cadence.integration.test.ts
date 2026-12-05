@@ -52,8 +52,12 @@ describe("refresh cadence changes during an active claim", () => {
         failed ? { ...env, DB: failingDatabase() } : env,
         claim!,
       );
-      if (failed) await expect(execution).rejects.toThrow(failure);
-      else await expect(execution).resolves.toMatchObject({ started: true });
+      const [result] = await Promise.allSettled([execution]);
+      expect(result).toMatchObject(
+        failed
+          ? { status: "rejected", reason: failure }
+          : { status: "fulfilled", value: { started: true } },
+      );
       const stored = await env.DB.prepare(
         `SELECT interval_minutes, batch_size, enabled, next_run_at,
                 lease_expires_at, last_completed_at, last_error, updated_by
@@ -90,8 +94,12 @@ describe("refresh cadence changes during an active claim", () => {
         failed ? { ...env, DB: failingDatabase() } : env,
         claim!,
       );
-      if (failed) await expect(execution).rejects.toThrow(failure);
-      else await execution;
+      const [result] = await Promise.allSettled([execution]);
+      expect(result).toMatchObject(
+        failed
+          ? { status: "rejected", reason: failure }
+          : { status: "fulfilled" },
+      );
       expect(
         await env.DB.prepare(
           "SELECT next_run_at, lease_expires_at, last_completed_at FROM tmdb_refresh_schedule WHERE id = 1",

@@ -287,15 +287,12 @@ describe("selection uses current collection eligibility", () => {
       await rate(movieIds[0]);
       let afterChange: Awaited<ReturnType<typeof state>>;
       const response = await duringSelection("/next", async () => {
-        if (change === "remove") {
-          const removed = await request(
-            `/movies/${movieIds[0]}`,
-            { collectionName: "" },
-            "PATCH",
-          );
-          expect(removed.status).toBe(200);
-        }
-        if (change === "reassign") await move(movieIds[0]);
+        const changed = await request(
+          `/movies/${movieIds[0]}`,
+          { collectionName: change === "remove" ? "" : "Other collection" },
+          "PATCH",
+        );
+        expect(changed.status).toBe(200);
         afterChange = await state();
       });
       expect(response.status).toBe(409);

@@ -185,6 +185,8 @@ describe("collection reorder commits against current members and ratings", () =>
       let afterChange: Awaited<ReturnType<typeof state>>;
       let members: D1Result;
       let collection: unknown;
+      const appends = change === "append" || change === "replace";
+      let appendStatus: number | undefined;
       const getMembers = () =>
         env.DB.prepare(
           "SELECT movie_id, position FROM collection_memberships WHERE collection_id = ? ORDER BY position",
@@ -199,12 +201,12 @@ describe("collection reorder commits against current members and ratings", () =>
         if (change === "remove" || change === "replace")
           await remove(movieIds[2]);
         if (change === "reassign") await move(movieIds[2]);
-        if (change === "append" || change === "replace") {
+        if (appends) {
           const response = await request("/movies", {
             title: "New chapter",
             collectionName: "Rotation collection",
           });
-          expect(response.status).toBe(201);
+          appendStatus = response.status;
         }
         afterChange = await state();
         members = await getMembers();
@@ -213,6 +215,7 @@ describe("collection reorder commits against current members and ratings", () =>
         deferred.release();
       }
       const response = await pending;
+      expect(appendStatus).toBe(appends ? 201 : undefined);
       expect(response.status).toBe(409);
       expect(await response.json()).toEqual({
         error: "The collection changed before its order could be saved",

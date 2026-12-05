@@ -190,17 +190,17 @@ describe("member TMDB identity changes", () => {
         await started.promise;
         await cache(original);
         await cache(snapshot(2, "B"));
-        if (change === "delete") {
-          expect((await request("DELETE")).status).toBe(200);
-        } else {
-          const firstId = change.startsWith("unlink") ? null : 2;
-          expect((await request("PATCH", { tmdbId: firstId })).status).toBe(
-            200,
-          );
-          if (change === "unlink and relink" || change === "A to B to A") {
-            expect((await request("PATCH", { tmdbId: 1 })).status).toBe(200);
-          }
-        }
+        const update =
+          change === "delete"
+            ? await request("DELETE")
+            : await request("PATCH", {
+                tmdbId: change.startsWith("unlink") ? null : 2,
+              });
+        const relinks =
+          change === "unlink and relink" || change === "A to B to A";
+        const relink = relinks
+          ? await request("PATCH", { tmdbId: 1 })
+          : undefined;
         const memberState = await savedState();
         const result =
           outcome === "unchanged" ? original : snapshot(1, "Obsolete response");
@@ -214,6 +214,8 @@ describe("member TMDB identity changes", () => {
             : providerResponse(result),
         );
 
+        expect(update.status).toBe(200);
+        expect(relink?.status).toBe(relinks ? 200 : undefined);
         await expect(refresh).resolves.toEqual({
           attempted: 1,
           failed: 0,

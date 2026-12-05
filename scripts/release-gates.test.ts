@@ -489,15 +489,17 @@ describe("deployed release verification", () => {
         }),
       );
 
-    await verifyDeployment(
-      fetcher,
-      vi.fn(),
-      baseUrl,
-      releaseTag,
-      gitSha,
-      "production-family-bonding",
-      1,
-    );
+    await expect(
+      verifyDeployment(
+        fetcher,
+        vi.fn(),
+        baseUrl,
+        releaseTag,
+        gitSha,
+        "production-family-bonding",
+        1,
+      ),
+    ).resolves.toBeUndefined();
   });
 });
 

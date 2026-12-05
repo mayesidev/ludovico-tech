@@ -191,23 +191,22 @@ describe("explicit collection destinations", () => {
       const pending = request({ collectionName: "Target" }, barrier.bindings);
       await barrier.entered;
       vi.setSystemTime(new Date(timestamp).getTime() + 1000);
-      expect((await request({ collectionName: "Other" })).status).toBe(200);
-      if (otherMember)
-        expect(
-          (
-            await request(
-              { collectionName: "Other" },
-              bindings(),
-              "source-anchor",
-            )
-          ).status,
-        ).toBe(200);
+      const competingMove = await request({ collectionName: "Other" });
+      const anchorMove = otherMember
+        ? await request(
+            { collectionName: "Other" },
+            bindings(),
+            "source-anchor",
+          )
+        : undefined;
       const previousSource = await env.DB.prepare(
         "SELECT * FROM collections WHERE id = 'source'",
       ).first();
       barrier.release();
 
       const response = await pending;
+      expect(competingMove.status).toBe(200);
+      expect(anchorMove?.status).toBe(otherMember ? 200 : undefined);
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({
         movie: { collection_id: "target", collection_position: 2 },
@@ -215,12 +214,11 @@ describe("explicit collection destinations", () => {
       const other = await env.DB.prepare(
         "SELECT updated_at, updated_by FROM collections WHERE name_key = 'other'",
       ).first();
-      if (otherMember)
-        expect(other).toMatchObject({
-          updated_at: timestamp,
-          updated_by: expect.any(String),
-        });
-      else expect(other).toBeNull();
+      const retainedCollection = {
+        updated_at: timestamp,
+        updated_by: expect.any(String),
+      };
+      expect(other).toEqual(otherMember ? retainedCollection : null);
       expect(
         await env.DB.prepare(
           "SELECT * FROM collections WHERE id = 'source'",
