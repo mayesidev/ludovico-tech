@@ -246,7 +246,7 @@ describe("application authorization presentation", () => {
     expect(api.movie).not.toHaveBeenCalled();
   });
 
-  it("keeps add-movie failures visible and dismissible above the open dialog", async () => {
+  it("keeps add-movie failures visible and dismissible in the open dialog", async () => {
     arrange(authenticated);
     vi.spyOn(api, "addMovie").mockRejectedValue(
       new ApiError("That TMDB movie is already in the catalog", 409),
@@ -266,13 +266,13 @@ describe("application authorization presentation", () => {
     expect(alert).toHaveTextContent(
       "That TMDB movie is already in the catalog",
     );
-    expect(alert).toHaveClass("fixed", "z-[60]");
-    // eslint-disable-next-line testing-library/no-node-access -- The alert must sit outside the dialog's inert subtree.
-    expect(alert.closest("[inert]")).toBeNull();
+    expect(alert).toBeVisible();
     expect(dialog).toBeVisible();
     expect(title).toHaveValue("Existing TMDB Movie");
 
-    await user.click(screen.getByRole("button", { name: "Dismiss Error" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Dismiss Error" }),
+    );
     expect(screen.queryByRole("alert")).toBeNull();
     expect(dialog).toBeVisible();
     expect(title).toHaveValue("Existing TMDB Movie");

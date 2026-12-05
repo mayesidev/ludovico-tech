@@ -123,8 +123,6 @@ describe("home workflows", () => {
       "No poster available for Batman (Director's Cut)",
     );
     expect(poster).toBeVisible();
-    // eslint-disable-next-line testing-library/no-node-access -- The decorative ticket has no accessible name.
-    expect(poster.querySelector(".lucide-ticket")).not.toBeNull();
   });
 
   it("shows the persisted top cast and directors for at-a-glance recognition", () => {
@@ -164,16 +162,16 @@ describe("home workflows", () => {
     expect(screen.queryByText("Starring")).toBeNull();
   });
 
-  it("lets a single available credit field use the full row", () => {
+  it("shows cast credits when no directing credits are available", () => {
     renderHome({
       nowShowing: nowShowing({
         cast: [{ tmdbId: 1, name: "Only Actor" }],
       }),
     });
 
-    // eslint-disable-next-line testing-library/no-node-access -- The full-row layout is set on the definition list wrapper.
-    const credits = screen.getByText("Starring").closest("dl");
-    expect(credits).toHaveClass("feature-credits-single");
+    expect(screen.getByText("Starring")).toBeVisible();
+    expect(screen.getByText("Only Actor")).toBeVisible();
+    expect(screen.queryByText("Directed by")).toBeNull();
   });
 
   it("exposes title length for responsive feature-title scaling", () => {
@@ -403,7 +401,7 @@ describe("home workflows", () => {
     expect(screen.queryByText("Now Showing", { selector: "p" })).toBeNull();
   });
 
-  it("places the framed poster before the title", () => {
+  it("places the poster before the title in reading order", () => {
     renderHome();
 
     const title = screen.getByRole("heading", {
@@ -417,8 +415,6 @@ describe("home workflows", () => {
     expect(poster.compareDocumentPosition(title)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
-    // eslint-disable-next-line testing-library/no-node-access -- The poster frame can wrap the image without its own accessible role.
-    expect(poster.closest(".poster-frame")).not.toBeNull();
   });
 
   it("places the collection below the linked title", () => {

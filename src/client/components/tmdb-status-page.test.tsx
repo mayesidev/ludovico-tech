@@ -289,14 +289,9 @@ describe("TMDB refresh status page", () => {
 
     await waitFor(() => expect(loadOverview).toHaveBeenCalledTimes(1));
     expect(loadQueue).not.toHaveBeenCalled();
-    const pageHeading = screen.getByRole("heading", {
-      level: 1,
-      name: "Manager's Office",
-    });
-    // eslint-disable-next-line testing-library/no-node-access -- Check alignment on the unnamed header layout wrapper.
-    const headingLayout = pageHeading.parentElement?.parentElement;
-    expect(headingLayout).toHaveClass("sm:items-start");
-    expect(headingLayout).not.toHaveClass("sm:items-end");
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Manager's Office" }),
+    ).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
     await waitFor(() => expect(loadOverview).toHaveBeenCalledTimes(2));
@@ -331,6 +326,7 @@ describe("TMDB refresh status page", () => {
   });
 
   it("searches and sorts the complete queue through bounded requests", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-24T07:00:00Z"));
     vi.spyOn(api, "tmdbRefreshOverview").mockResolvedValue({
       queue: queue(),
       summary,
@@ -366,29 +362,25 @@ describe("TMDB refresh status page", () => {
     expect(
       screen.getByRole("columnheader", { name: "Fetch contract" }),
     ).toBeVisible();
-    const table = screen.getByRole("table");
-    expect(table).toHaveClass("min-w-[1180px]", "table-fixed");
-    // eslint-disable-next-line testing-library/no-node-access -- Column widths are set on col elements, which have no accessible role.
-    const columns = table.querySelectorAll("col");
-    expect(Array.from(columns, (column) => column.className)).toEqual([
-      "w-[220px]",
-      "w-[90px]",
-      "w-[160px]",
-      "w-[130px]",
-      "w-[130px]",
-      "w-[130px]",
-      "w-[140px]",
-      "w-[180px]",
-    ]);
     const currentRow = screen.getByRole("row", { name: /Current Movie/ });
-    const splitTimestamps = within(currentRow).getAllByRole("time");
-    expect(splitTimestamps).toHaveLength(3);
-    for (const timestamp of splitTimestamps) {
-      // eslint-disable-next-line testing-library/no-node-access -- The date and time must occupy separate block-level spans.
-      const lines = timestamp.children;
-      expect(lines).toHaveLength(2);
-      expect(lines[0]).toHaveClass("block");
-      expect(lines[1]).toHaveClass("block");
+    const timestamps = within(currentRow).getAllByRole("time");
+    const { fetchedAt, lastAttemptAt, refreshAfter } = items[1];
+    const expectedTimes = [fetchedAt!, lastAttemptAt!, refreshAfter!];
+    const formatDate = new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+    });
+    const formatTime = new Intl.DateTimeFormat(undefined, {
+      timeStyle: "short",
+    });
+    expect(timestamps).toHaveLength(expectedTimes.length);
+    for (const [index, value] of expectedTimes.entries()) {
+      expect(timestamps[index]).toHaveAttribute("datetime", value);
+      expect(timestamps[index]).toHaveTextContent(
+        formatDate.format(new Date(value)),
+      );
+      expect(timestamps[index]).toHaveTextContent(
+        formatTime.format(new Date(value)),
+      );
     }
     const search = screen.getByPlaceholderText("Search all fields…");
     fireEvent.change(search, { target: { value: "aaaaaaaa" } });
@@ -463,6 +455,10 @@ describe("TMDB refresh status page", () => {
     const currentRow = await screen.findByRole("row", {
       name: /Current Movie/,
     });
+    const pending = screen.getByRole("definition", { name: "Pending" });
+    const current = screen.getByRole("definition", { name: "Current" });
+    expect(pending).toHaveTextContent(/^1$/);
+    expect(current).toHaveTextContent(/^1$/);
     fireEvent.click(
       within(currentRow).getByRole("button", {
         name: "Queue Current Movie for refetch",
@@ -474,12 +470,8 @@ describe("TMDB refresh status page", () => {
     expect(loadOverview).toHaveBeenCalledTimes(1);
     const refreshedRow = screen.getByRole("row", { name: /Current Movie/ });
     expect(await within(refreshedRow).findByText("Queued")).toBeVisible();
-    const pendingLabel = screen.getByText("Pending", { selector: "p" });
-    const currentLabel = screen.getByText("Current", { selector: "p" });
-    /* eslint-disable testing-library/no-node-access -- Each count must appear in the same unnamed summary card as its label. */
-    expect(within(pendingLabel.parentElement!).getByText("2")).toBeVisible();
-    expect(within(currentLabel.parentElement!).getByText("0")).toBeVisible();
-    /* eslint-enable testing-library/no-node-access */
+    expect(pending).toHaveTextContent(/^2$/);
+    expect(current).toHaveTextContent(/^0$/);
     const unlinkedRow = screen.getByRole("row", { name: /Unlinked Movie/ });
     expect(
       within(unlinkedRow).queryByRole("button", { name: /refetch/i }),

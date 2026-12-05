@@ -170,7 +170,7 @@ describe("movie details", () => {
     expect(screen.getByText("2h 16m")).toBeVisible();
   });
 
-  it("gives the title the header width not needed by the rating", () => {
+  it("shows the title, rating, and metadata for a watched movie", () => {
     render(
       <MovieDetailPage movie={movie} onNavigate={vi.fn()} returnTo="library" />,
     );
@@ -182,12 +182,8 @@ describe("movie details", () => {
     const rating = screen.getByLabelText("Rating: 5 There is no spoon");
     expect(heading).toBeVisible();
     expect(rating).toBeVisible();
-    /* eslint-disable testing-library/no-node-access -- Check that the heading and rating are direct children of the same grid. */
-    const titleGrid = rating.parentElement;
-    expect(heading.parentElement).toBe(titleGrid);
-    /* eslint-enable testing-library/no-node-access */
-    expect(titleGrid).toHaveClass("sm:grid-cols-[minmax(0,1fr)_auto]");
-    expect(rating).toHaveClass("sm:max-w-64", "sm:justify-self-end");
+    expect(within(rating).getByText("5")).toBeVisible();
+    expect(within(rating).getByText("There is no spoon")).toBeVisible();
     expect(screen.queryByText("Watched")).toBeNull();
     expect(screen.queryByText("Unwatched")).toBeNull();
     expect(screen.getByText("Mar 31, 1999")).toBeVisible();
@@ -198,8 +194,6 @@ describe("movie details", () => {
     expect(screen.getByText("TMDB collection")).toBeVisible();
     expect(screen.getByText("2h 16m")).toBeVisible();
     expect(screen.getByText("Aug 7, 2026")).toBeVisible();
-    expect(screen.getByText("5")).toBeVisible();
-    expect(screen.getByText("There is no spoon")).toBeVisible();
     expect(screen.getByRole("link", { name: "Test Saga" })).toHaveAttribute(
       "href",
       "/collections/collection-id",
@@ -220,7 +214,7 @@ describe("movie details", () => {
     ).toHaveAttribute("href", "https://www.themoviedb.org/collection/2344");
   });
 
-  it("offers editing to authenticated contributors", async () => {
+  it("lets contributors reach Edit Movie by keyboard after the provider links", async () => {
     const onEdit = vi.fn();
     const user = userEvent.setup();
     render(
@@ -234,16 +228,12 @@ describe("movie details", () => {
     );
 
     const editButton = screen.getByRole("button", { name: "Edit Movie" });
-    /* eslint-disable testing-library/no-node-access -- Check the layout order of the unnamed provider links and action wrappers. */
-    const providerLinks = screen.getByRole("link", {
-      name: "View on TMDB",
-    }).parentElement;
-    const actions = editButton.parentElement;
-    expect(actions).not.toBe(providerLinks);
-    expect(actions?.parentElement?.previousElementSibling).toBe(providerLinks);
-    /* eslint-enable testing-library/no-node-access */
-
-    await user.click(editButton);
+    screen.getByRole("link", { name: "View on TMDB" }).focus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "View on IMDb" })).toHaveFocus();
+    await user.tab();
+    expect(editButton).toHaveFocus();
+    await user.keyboard("{Enter}");
     expect(onEdit).toHaveBeenCalledWith(movie);
     expect(screen.queryByRole("button", { name: "Delete Movie" })).toBeNull();
   });

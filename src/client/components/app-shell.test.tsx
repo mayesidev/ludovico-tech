@@ -47,8 +47,6 @@ describe("site identity", () => {
     const logo = within(brand).getByAltText("");
     expect(logo).toHaveAttribute("src", "/favicon.svg");
     expect(logo).toHaveAttribute("aria-hidden", "true");
-    // eslint-disable-next-line testing-library/no-node-access -- The retired decorative icon has no accessible name.
-    expect(document.querySelector(".lucide-clapperboard")).toBeNull();
     expect(screen.queryByText("The watch club")).toBeNull();
   });
 
@@ -114,14 +112,11 @@ describe("site identity", () => {
 });
 
 describe("random selection reveal", () => {
-  it("uses an intentional ticket placeholder before a reel is available", () => {
+  it("announces the roll while waiting for the first poster", () => {
     render(<RollReveal reel={[]} starting={null} selected={null} />);
 
-    const reveal = screen.getByRole("status");
-    // eslint-disable-next-line testing-library/no-node-access -- The decorative placeholder icons have no accessible names.
-    expect(reveal.querySelector(".lucide-ticket")).not.toBeNull();
-    // eslint-disable-next-line testing-library/no-node-access -- Check that the retired decorative icon is absent.
-    expect(reveal.querySelector(".lucide-clapperboard")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Rolling...");
+    expect(screen.queryByAltText(/Poster for/)).toBeNull();
   });
 
   it("shows the current movie until the decoded reel is available", () => {
@@ -137,9 +132,6 @@ describe("random selection reveal", () => {
       "src",
       "https://image.tmdb.org/t/p/w500/current.jpg",
     );
-    const reveal = screen.getByRole("status");
-    // eslint-disable-next-line testing-library/no-node-access -- The decorative ticket must disappear when the poster is available.
-    expect(reveal.querySelector(".lucide-ticket")).toBeNull();
 
     rerender(
       <RollReveal

@@ -78,8 +78,17 @@ test.describe.serial("Ludovico Tech browser workflows", () => {
     await expect(addDialog.getByRole("alert")).toHaveText(
       "This movie could not be added",
     );
-    await addDialog.getByRole("button", { name: "Dismiss Error" }).click();
+    const dismissError = addDialog.getByRole("button", {
+      name: "Dismiss Error",
+    });
+    await page.keyboard.press("Tab");
+    await expect(dismissError).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(addDialog.getByRole("alert")).toBeHidden();
+    await expect(addDialog).toBeVisible();
+    await expect(
+      addDialog.getByRole("textbox", { name: "Movie title" }),
+    ).toHaveValue("Browser Test Feature");
     await saveMovie.click();
     await expect(
       page.getByRole("heading", { level: 1, name: "Browser Test Feature" }),
