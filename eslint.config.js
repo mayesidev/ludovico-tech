@@ -32,12 +32,17 @@ export default tseslint.config(
     languageOptions: {
       ecmaVersion: 2022,
       globals: { ...globals.browser, ...globals.node },
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
     plugins: {
       "react-hooks": reactHooks,
       "react-refresh": reactRefresh,
     },
     rules: {
+      "@typescript-eslint/no-floating-promises": "error",
       ...reactHooks.configs.flat["recommended-latest"].rules,
       "react-refresh/only-export-components": [
         "warn",
@@ -101,13 +106,7 @@ export default tseslint.config(
     files: ["src/client/**/*.test.{ts,tsx}"],
   },
   {
-    files: ["e2e/**/*.{ts,tsx}"],
-    languageOptions: {
-      parserOptions: {
-        projectService: true,
-        tsconfigRootDir: import.meta.dirname,
-      },
-    },
-    rules: { "@typescript-eslint/no-floating-promises": "error" },
+    files: ["e2e/**/*.{ts,tsx}", "playwright.config.ts"],
+    extends: tseslint.configs.recommendedTypeChecked,
   },
 );

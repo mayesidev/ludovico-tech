@@ -152,7 +152,7 @@ describe("random selection reveal", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("cycles through the prepared poster reel without repeatedly announcing titles", () => {
+  it("cycles through the prepared poster reel without repeatedly announcing titles", async () => {
     vi.useFakeTimers();
     render(
       <RollReveal
@@ -165,7 +165,7 @@ describe("random selection reveal", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Rolling...");
     expect(screen.getByAltText("Poster for Movie one")).toBeInTheDocument();
 
-    act(() => vi.advanceTimersByTime(POSTER_REEL_INTERVAL_MS));
+    await act(() => vi.advanceTimersByTime(POSTER_REEL_INTERVAL_MS));
 
     expect(screen.getByAltText("Poster for Movie two")).toBeInTheDocument();
     expect(
@@ -175,7 +175,7 @@ describe("random selection reveal", () => {
       screen.queryByText("Movie two", { selector: ".sr-only" }),
     ).not.toBeInTheDocument();
 
-    act(() => vi.advanceTimersByTime(POSTER_REEL_INTERVAL_MS));
+    await act(() => vi.advanceTimersByTime(POSTER_REEL_INTERVAL_MS));
 
     expect(screen.getByAltText("Poster for Movie two")).toBeInTheDocument();
     expect(
@@ -200,7 +200,7 @@ describe("random selection reveal", () => {
     ).toBeInTheDocument();
   });
 
-  it("does not rapidly cycle posters when reduced motion is requested", () => {
+  it("does not rapidly cycle posters when reduced motion is requested", async () => {
     vi.useFakeTimers();
     vi.stubGlobal(
       "matchMedia",
@@ -214,7 +214,7 @@ describe("random selection reveal", () => {
       />,
     );
 
-    act(() => vi.advanceTimersByTime(POSTER_REEL_INTERVAL_MS * 2));
+    await act(() => vi.advanceTimersByTime(POSTER_REEL_INTERVAL_MS * 2));
 
     expect(screen.getByAltText("Poster for Movie one")).toBeInTheDocument();
     expect(
