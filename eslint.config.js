@@ -1,5 +1,6 @@
 import js from "@eslint/js";
 import { plugin as shadcn } from "@shadcn/lint";
+import vitest from "@vitest/eslint-plugin";
 import reactDoctor from "eslint-plugin-react-doctor";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
@@ -84,5 +85,9 @@ export default tseslint.config(
       "shadcn/no-unknown-classes": "error",
       "shadcn/require-static-classes": "error",
     },
+  },
+  {
+    ...vitest.configs.recommended,
+    files: ["{scripts,src,test}/**/*.test.{ts,tsx}"],
   },
 );
