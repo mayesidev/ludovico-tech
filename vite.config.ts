@@ -24,7 +24,7 @@ export default defineConfig(() => {
               };
             }
           : undefined,
-        inspectorPort: process.env.CI ? false : undefined,
+        inspectorPort: e2eStateDirectory || process.env.CI ? false : undefined,
         persistState: e2eStateDirectory ? { path: e2eStateDirectory } : true,
         remoteBindings: false,
       }),
