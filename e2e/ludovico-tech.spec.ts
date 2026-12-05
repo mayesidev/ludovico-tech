@@ -1,6 +1,30 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 const anonymousAuth = { user: null, authenticated: false, local: false };
+
+async function scrollPositionAfterWheel(page: Page, deltaY: number) {
+  const wheel = await page.evaluateHandle(() => ({
+    position: new Promise<number>((resolve) => {
+      window.addEventListener(
+        "wheel",
+        () => {
+          // Give the browser a chance to apply the wheel's default action.
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => resolve(window.scrollY));
+          });
+        },
+        { capture: true, once: true, passive: true },
+      );
+    }),
+  }));
+  try {
+    await page.mouse.wheel(0, deltaY);
+    return await wheel.evaluate(({ position }) => position);
+  } finally {
+    await wheel.dispose();
+  }
+}
 
 test.describe("Ludovico Tech browser workflows", () => {
   test("publishes a branded site favicon", async ({ page, request }) => {
@@ -246,22 +270,25 @@ test.describe("Ludovico Tech browser workflows", () => {
 
   test("confirms deletion of an unwatched movie from its details", async ({
     page,
+    request,
   }) => {
-    await page.goto("/");
-    await page.getByRole("button", { name: "Add a Movie" }).click();
-    await page
-      .getByRole("textbox", { name: "Movie title" })
-      .fill("Browser Deletion Candidate");
-    await page.getByRole("button", { name: "Add Movie", exact: true }).click();
-
-    await page.getByRole("link", { name: "Library", exact: true }).click();
-    await page
-      .getByRole("link", { name: "Browser Deletion Candidate", exact: true })
-      .click();
+    const candidateTitle = "Browser Deletion Candidate";
+    const survivingTitle = "Browser Surviving Movie";
+    for (const title of [candidateTitle, survivingTitle]) {
+      await expect(
+        await request.post("/api/movies", { data: { title } }),
+      ).toBeOK();
+    }
+    await page.goto("/library");
+    const candidate = page.getByRole("link", {
+      name: candidateTitle,
+      exact: true,
+    });
+    await candidate.click();
     const deleteTrigger = page.getByRole("button", { name: "Delete Movie" });
     await deleteTrigger.click();
     const confirmation = page.getByRole("dialog", {
-      name: "Delete Browser Deletion Candidate?",
+      name: `Delete ${candidateTitle}?`,
     });
     await expect(confirmation).toBeVisible();
     await expect(
@@ -285,24 +312,33 @@ test.describe("Ludovico Tech browser workflows", () => {
     await page.setViewportSize({ width: 390, height: 660 });
     await deleteTrigger.click();
     await expect(confirmation).toBeInViewport({ ratio: 1 });
-    await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
     await expect(
       confirmation.getByRole("button", { name: "Keep Movie" }),
     ).toBeFocused();
+    await page.mouse.move(5, 5);
+    const lockedScroll = await page.evaluate(() => window.scrollY);
+    expect(lockedScroll).toBeGreaterThan(0);
+    expect(await scrollPositionAfterWheel(page, -600)).toBe(lockedScroll);
     await page.mouse.click(5, 5);
     await expect(confirmation).toBeHidden();
     await expect(deleteTrigger).toBeFocused();
+    const unlockedScroll = await page.evaluate(() => window.scrollY);
+    expect(await scrollPositionAfterWheel(page, -600)).toBeLessThan(
+      unlockedScroll,
+    );
 
     await deleteTrigger.click();
     await confirmation.getByRole("button", { name: "Delete Movie" }).click();
 
     await expect(page).toHaveURL(/\/library$/);
+    await page.reload();
     await expect(
       page.getByRole("link", {
-        name: "Browser Deletion Candidate",
+        name: survivingTitle,
         exact: true,
       }),
-    ).toHaveCount(0);
+    ).toBeVisible();
+    await expect(candidate).toHaveCount(0);
   });
 
   test("keeps the catalog browse-only when auth is anonymous", async ({
@@ -310,9 +346,10 @@ test.describe("Ludovico Tech browser workflows", () => {
     request,
   }) => {
     const titles = ["Alpine Feature", "Midnight Feature", "Zephyr Feature"];
+    const collectionName = "Browser Browse Saga";
     for (const title of [titles[1], titles[2], titles[0]]) {
       await expect(
-        await request.post("/api/movies", { data: { title } }),
+        await request.post("/api/movies", { data: { title, collectionName } }),
       ).toBeOK();
     }
     await expect(await request.post("/api/roll")).toBeOK();
@@ -367,18 +404,18 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(page.getByText(/unwatched out of \d+ movies/)).toHaveCount(0);
     await library.click();
     await expect(page.getByText("3 unwatched out of 3 movies")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Order" })).toHaveCount(0);
     const titleSort = page.getByRole("button", { name: "Title" });
     const titleHeader = page.getByRole("columnheader", { name: /Title/ });
     const catalog = page.getByRole("table");
     const renderedTitles = catalog.getByRole("link", { name: / Feature$/ });
     await expect(titleHeader).toHaveAttribute("aria-sort", "ascending");
     await expect(renderedTitles).toHaveText(titles);
+    await expect(catalog.getByRole("button", { name: "Edit" })).toHaveCount(0);
     await titleSort.click();
     await expect(titleHeader).toHaveAttribute("aria-sort", "descending");
     await expect(renderedTitles).toHaveText([...titles].reverse());
-    await catalog.getByRole("link", { name: titles[0], exact: true }).click();
+    const movieLink = page.getByRole("link", { name: titles[0], exact: true });
+    await movieLink.click();
     await expect(page).toHaveURL(/\/movies\//);
     const movieTitle = page.getByRole("heading", { level: 1, name: titles[0] });
     await expect(movieTitle).toBeVisible();
@@ -389,6 +426,24 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Library" }),
     ).toBeVisible();
+    await catalog
+      .getByRole("row")
+      .filter({ has: movieLink })
+      .getByRole("link", { name: collectionName, exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: collectionName }),
+    ).toBeVisible();
+    const order = page.getByRole("region", { name: "Collection Order" });
+    await expect(
+      order.getByRole("button", { name: "Sign In to Set the Order" }),
+    ).toBeVisible();
+    await expect(
+      order.getByRole("button", { name: /^Move .+ (Up|Down)$/ }),
+    ).toHaveCount(0);
+    await expect(
+      order.getByRole("button", { name: "Save Order", exact: true }),
+    ).toHaveCount(0);
   });
 
   test("keeps header identity and actions intact at intermediate widths", async ({
