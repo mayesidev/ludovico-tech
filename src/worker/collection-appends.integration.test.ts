@@ -163,8 +163,8 @@ describe("atomic collection appends", () => {
           ...(target ? { id: target.collection_id } : {}),
           name: target ? "Target" : "target",
           order_confirmed: target ? 1 : 0,
-          created_by: expect.any(String),
-          updated_by: expect.any(String),
+          created_by: expect.any(String) as unknown,
+          updated_by: expect.any(String) as unknown,
         });
         const members = await env.DB.prepare(
           `SELECT movies.title, collection_memberships.position

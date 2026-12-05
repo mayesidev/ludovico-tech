@@ -41,11 +41,12 @@ describe("add movie dialog", () => {
     let finishCheck!: (
       value: Awaited<ReturnType<typeof api.tmdbMovie>>,
     ) => void;
-    vi.spyOn(api, "tmdbMovie").mockReturnValue(
-      new Promise((resolve) => {
+    const check = new Promise<Awaited<ReturnType<typeof api.tmdbMovie>>>(
+      (resolve) => {
         finishCheck = resolve;
-      }),
+      },
     );
+    vi.spyOn(api, "tmdbMovie").mockReturnValue(check);
     const user = userEvent.setup();
     render(
       <AddMovieDialog
@@ -70,7 +71,7 @@ describe("add movie dialog", () => {
     });
     await user.click(imdb);
     await user.type(imdb, "tt0133093");
-    await act(async () =>
+    await act(() => {
       finishCheck({
         movie: {
           id: 42,
@@ -80,8 +81,9 @@ describe("add movie dialog", () => {
           collection: null,
           runtimeMinutes: null,
         },
-      }),
-    );
+      });
+      return check;
+    });
     expect(screen.getByRole("status")).toHaveTextContent(
       "Confirmed: Matched Movie (TMDB #42)",
     );
@@ -188,10 +190,12 @@ describe("add movie dialog", () => {
   });
 
   it("suggests existing collections without requiring one", async () => {
-    vi.mocked(api.collectionSuggestions).mockImplementation(async (search) => ({
-      collections:
-        search === "Kno" ? [{ id: "known-id", name: "Known Saga" }] : [],
-    }));
+    vi.mocked(api.collectionSuggestions).mockImplementation((search) =>
+      Promise.resolve({
+        collections:
+          search === "Kno" ? [{ id: "known-id", name: "Known Saga" }] : [],
+      }),
+    );
     vi.spyOn(api, "addMovie").mockResolvedValue({ movie });
     const user = userEvent.setup();
     render(

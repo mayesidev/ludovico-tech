@@ -110,7 +110,7 @@ const pauseNextBatch = () => {
           return env.DB.batch(statements);
         },
       } as D1Database,
-    } as AppEnv["Bindings"],
+    },
   };
 };
 const grouping = async () => {
@@ -216,7 +216,7 @@ describe("explicit collection destinations", () => {
       ).first();
       const retainedCollection = {
         updated_at: timestamp,
-        updated_by: expect.any(String),
+        updated_by: expect.any(String) as unknown,
       };
       expect(other).toEqual(otherMember ? retainedCollection : null);
       expect(

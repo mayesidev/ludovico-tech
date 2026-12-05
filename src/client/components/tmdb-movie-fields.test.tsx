@@ -81,7 +81,10 @@ describe("TMDB choice and lookup lifetime", () => {
         fireEvent.click(screen.getByRole("button", { name: "Remove Match" }));
       }
       expect(titleInput().matches(":focus")).toBe(change === "Remove Match");
-      await act(async () => pending.resolve({ movie: candidate }));
+      await act(() => {
+        pending.resolve({ movie: candidate });
+        return pending.promise;
+      });
       const expected = {
         title: change === "title" ? "New title" : "Candidate",
         tmdbId: change === "ID" ? "9" : "",
@@ -149,10 +152,11 @@ describe("TMDB choice and lookup lifetime", () => {
       fireEvent.click(
         await screen.findByRole("button", { name: /Chosen Movie/ }),
       );
-      await act(async () => {
+      await act(() => {
         if (outcome === "success")
           old.resolve({ results: [{ ...candidate, title: "Old result" }] });
         else old.reject(new Error("Old failure"));
+        return old.promise.catch(() => undefined);
       });
       expect(titleInput()).toHaveValue("Chosen Movie");
       expect(idInput()).toHaveValue("7");
@@ -173,7 +177,10 @@ describe("TMDB choice and lookup lifetime", () => {
     const result = await screen.findByRole("button", { name: /Chosen Movie/ });
     fireEvent.click(screen.getByRole("button", { name: "Search TMDB" }));
     fireEvent.click(result);
-    await act(async () => next.resolve({ results: [candidate] }));
+    await act(() => {
+      next.resolve({ results: [candidate] });
+      return next.promise;
+    });
     expect(
       screen.queryByRole("button", { name: /Chosen Movie/ }),
     ).not.toBeInTheDocument();
@@ -193,12 +200,13 @@ describe("TMDB choice and lookup lifetime", () => {
       fireEvent.click(
         await screen.findByRole("button", { name: /Chosen Movie/ }),
       );
-      await act(async () => {
+      await act(() => {
         if (outcome === "success")
           pending.resolve({
             movie: { ...candidate, id: 42, title: "Old movie" },
           });
         else pending.reject(new ApiError("Expired", 401));
+        return pending.promise.catch(() => undefined);
       });
       expect(titleInput()).toHaveValue("Chosen Movie");
       expect(idInput()).toHaveValue("7");
@@ -214,7 +222,10 @@ describe("TMDB choice and lookup lifetime", () => {
     const view = render(<Harness onAuthExpired={onAuthExpired} />);
     fireEvent.click(screen.getByRole("button", { name: "Search TMDB" }));
     view.unmount();
-    await act(async () => pending.reject(new ApiError("Expired", 401)));
+    await act(() => {
+      pending.reject(new ApiError("Expired", 401));
+      return pending.promise.catch(() => undefined);
+    });
     expect(onAuthExpired).not.toHaveBeenCalled();
   });
 
@@ -226,7 +237,10 @@ describe("TMDB choice and lookup lifetime", () => {
     fireEvent.click(screen.getByRole("button", { name: "Search TMDB" }));
     await waitFor(() => expect(onAuthExpired).toHaveBeenCalledOnce());
     fireEvent.change(titleInput(), { target: { value: "New query" } });
-    await act(async () => refresh.resolve());
+    await act(() => {
+      refresh.resolve();
+      return refresh.promise;
+    });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(titleInput()).toHaveValue("New query");
   });

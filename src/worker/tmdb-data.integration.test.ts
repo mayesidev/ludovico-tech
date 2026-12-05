@@ -38,7 +38,7 @@ const trackOrphanCleanup = () => {
           return bindings.DB.prepare(query);
         },
       } as D1Database,
-    } as AppEnv["Bindings"],
+    },
     prepared: () => preparedQueries.length,
     preparedQueries,
   };
@@ -62,7 +62,7 @@ const trackDatabaseCalls = () => {
           return bindings.DB.prepare(query);
         },
       } as D1Database,
-    } as AppEnv["Bindings"],
+    },
     preparedQueries,
   };
 };
@@ -290,8 +290,8 @@ describe("scheduled TMDB enrichment refresh", () => {
       ).all(),
     ).toMatchObject({
       results: [
-        { fetched_at: expect.any(String), name: "Current Actor" },
-        { fetched_at: expect.any(String), name: "Current Director" },
+        { fetched_at: expect.any(String) as unknown, name: "Current Actor" },
+        { fetched_at: expect.any(String) as unknown, name: "Current Director" },
       ],
     });
 
@@ -596,7 +596,8 @@ describe("scheduled TMDB enrichment refresh", () => {
       maximumActiveRequests = Math.max(maximumActiveRequests, activeRequests);
       await new Promise((resolve) => setTimeout(resolve, 2));
       activeRequests -= 1;
-      const tmdbId = Number(new URL(String(input)).pathname.split("/").at(-1));
+      const url = new URL(input instanceof Request ? input.url : input);
+      const tmdbId = Number(url.pathname.split("/").at(-1));
       return responseFor(tmdbId);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -634,7 +635,7 @@ describe("scheduled TMDB enrichment refresh", () => {
         },
         prepare: (query: string) => bindings.DB.prepare(query),
       } as D1Database,
-    } as AppEnv["Bindings"];
+    };
 
     await expect(
       refreshDueTmdbData(failingBindings, timestamp),
@@ -826,9 +827,9 @@ describe("scheduled TMDB enrichment refresh", () => {
     "refreshes a %i-title batch with more than 100 prior people in one transaction",
     async (batchSize) => {
       const referencedPersonIds = await seedCleanupBatch(batchSize);
-      const fetchMock = vi.fn(async (input: string) => {
+      const fetchMock = vi.fn((input: string) => {
         const tmdbId = Number(new URL(input).pathname.split("/").at(-1));
-        return responseFor(tmdbId);
+        return Promise.resolve(responseFor(tmdbId));
       });
       vi.stubGlobal("fetch", fetchMock);
       const tracked = trackDatabaseCalls();

@@ -85,42 +85,50 @@ const fixture = (scenario: Scenario = scenarios[0]) => {
     [paths.allocation]: allocation,
     [paths.version]: version,
   };
-  const read = vi.fn(async (path: string) => {
-    if (!(path in responses)) throw new Error("Unexpected API path");
-    return responses[path];
-  });
+  const read = vi.fn((path: string) =>
+    path in responses
+      ? Promise.resolve(responses[path])
+      : Promise.reject(new Error("Unexpected API path")),
+  );
   const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
-    async (url) => {
+    (url) => {
       const path = new URL(url).pathname;
       if (scenario.phase === "maintenance") {
-        return Response.json(
+        return Promise.resolve(
+          Response.json(
+            path === "/api/health"
+              ? {
+                  commit: gitSha,
+                  environment: scenario.runtime,
+                  maintenance: true,
+                  ok: false,
+                  version: "v13.0.0",
+                }
+              : { maintenance: true },
+            {
+              status: 503,
+              headers: { "X-Ludovico-Worker-Version": versionId },
+            },
+          ),
+        );
+      }
+      return Promise.resolve(
+        Response.json(
           path === "/api/health"
             ? {
                 commit: gitSha,
                 environment: scenario.runtime,
-                maintenance: true,
-                ok: false,
+                ok: true,
                 version: "v13.0.0",
               }
-            : { maintenance: true },
-          { status: 503, headers: { "X-Ludovico-Worker-Version": versionId } },
-        );
-      }
-      return Response.json(
-        path === "/api/health"
-          ? {
-              commit: gitSha,
-              environment: scenario.runtime,
-              ok: true,
-              version: "v13.0.0",
-            }
-          : { movies: [], pagination: { page: 1, pageSize: 25 } },
-        { headers: { "X-Ludovico-Worker-Version": versionId } },
+            : { movies: [], pagination: { page: 1, pageSize: 25 } },
+          { headers: { "X-Ludovico-Worker-Version": versionId } },
+        ),
       );
     },
   );
   const dispose = vi.fn(async () => {});
-  const connect = vi.fn(async () => ({ fetch, dispose }));
+  const connect = vi.fn(() => Promise.resolve({ fetch, dispose }));
   const sleep = vi.fn<(milliseconds: number) => Promise<void>>(async () => {});
   const verify = (attempts = 1) =>
     verifyCloudflareDeployment(expected, read, connect, sleep, attempts);
@@ -455,10 +463,12 @@ describe("authenticated runtime verification and connection lifecycle", () => {
     "fails and cleans up when the $target $phase runtime has stale metadata",
     async (scenario) => {
       const f = fixture(scenario);
-      f.fetch.mockImplementation(async () =>
-        Response.json(
-          { commit: "b".repeat(40) },
-          { headers: { "X-Ludovico-Worker-Version": versionId } },
+      f.fetch.mockImplementation(() =>
+        Promise.resolve(
+          Response.json(
+            { commit: "b".repeat(40) },
+            { headers: { "X-Ludovico-Worker-Version": versionId } },
+          ),
         ),
       );
       await expect(f.verify(2)).rejects.toThrow(verificationErrors.runtime);
@@ -471,9 +481,7 @@ describe("authenticated runtime verification and connection lifecycle", () => {
   it.each(["maintenance", "active"] as const)(
     "requires the %s application assertion after valid health",
     async (phase) => {
-      const f = fixture(
-        scenarios.find((scenario) => scenario.phase === phase)!,
-      );
+      const f = fixture(scenarios.find((scenario) => scenario.phase === phase));
       const original = f.fetch.getMockImplementation()!;
       f.fetch.mockImplementation((url, init) =>
         url.includes("/api/library")

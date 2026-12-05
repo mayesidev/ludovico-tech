@@ -113,17 +113,15 @@ afterEach(() => {
 
 describe("TMDB refresh status page", () => {
   it("shows an initial failure and retries the combined overview through the UI", async () => {
-    let finishRetry!: (
-      value: Awaited<ReturnType<typeof api.tmdbRefreshOverview>>,
-    ) => void;
+    type Overview = Awaited<ReturnType<typeof api.tmdbRefreshOverview>>;
+    let finishRetry!: (value: Overview) => void;
+    const retry = new Promise<Overview>((resolve) => {
+      finishRetry = resolve;
+    });
     const loadOverview = vi
       .spyOn(api, "tmdbRefreshOverview")
       .mockRejectedValueOnce(new ApiError("Service unavailable", 503))
-      .mockReturnValueOnce(
-        new Promise((resolve) => {
-          finishRetry = resolve;
-        }),
-      );
+      .mockReturnValueOnce(retry);
     render(
       <StrictMode>
         <TmdbStatusPage canMutate onNavigate={vi.fn()} />
@@ -137,7 +135,10 @@ describe("TMDB refresh status page", () => {
     expect(screen.getByRole("button", { name: "Retrying…" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Retrying…" }));
     expect(loadOverview).toHaveBeenCalledTimes(2);
-    await act(async () => finishRetry({ queue: queue(), summary }));
+    await act(() => {
+      finishRetry({ queue: queue(), summary });
+      return retry;
+    });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Refresh status" }),
@@ -341,21 +342,25 @@ describe("TMDB refresh status page", () => {
     });
     const loadQueue = vi
       .spyOn(api, "tmdbRefreshQueue")
-      .mockImplementation(async (query: TmdbRefreshQueueQuery) => {
+      .mockImplementation((query: TmdbRefreshQueueQuery) => {
         if (query.search === "aaaaaaaa" || query.dateSearch) {
-          return queue([items[1]], {
-            page: 1,
-            pageSize: query.pageSize,
-            total: 1,
-            totalPages: 1,
-          });
+          return Promise.resolve(
+            queue([items[1]], {
+              page: 1,
+              pageSize: query.pageSize,
+              total: 1,
+              totalPages: 1,
+            }),
+          );
         }
-        return queue(items, {
-          page: query.page,
-          pageSize: query.pageSize,
-          total: 51,
-          totalPages: Math.ceil(51 / query.pageSize),
-        });
+        return Promise.resolve(
+          queue(items, {
+            page: query.page,
+            pageSize: query.pageSize,
+            total: 51,
+            totalPages: Math.ceil(51 / query.pageSize),
+          }),
+        );
       });
     render(<TmdbStatusPage canMutate onNavigate={vi.fn()} />);
 
@@ -527,13 +532,15 @@ describe("TMDB refresh status page", () => {
       });
     const loadQueue = vi
       .spyOn(api, "tmdbRefreshQueue")
-      .mockImplementation(async (query) =>
-        queue(query.page === 3 ? [items[1]] : items, {
-          page: query.page,
-          pageSize: query.pageSize,
-          total: 151,
-          totalPages: Math.ceil(151 / query.pageSize),
-        }),
+      .mockImplementation((query) =>
+        Promise.resolve(
+          queue(query.page === 3 ? [items[1]] : items, {
+            page: query.page,
+            pageSize: query.pageSize,
+            total: 151,
+            totalPages: Math.ceil(151 / query.pageSize),
+          }),
+        ),
       );
     const run = vi
       .spyOn(api, "runTmdbRefresh")

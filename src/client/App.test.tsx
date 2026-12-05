@@ -417,11 +417,13 @@ describe("application authorization presentation", () => {
 
   it("loads movie URLs directly and follows browser history", async () => {
     arrange(anonymous);
-    vi.mocked(api.movie).mockImplementation(async (id) => {
-      if (id === "missing-id") throw new ApiError("Movie not found", 404);
-      return {
+    vi.mocked(api.movie).mockImplementation((id) => {
+      if (id === "missing-id") {
+        return Promise.reject(new ApiError("Movie not found", 404));
+      }
+      return Promise.resolve({
         movie: { ...movie, cast: [], directors: [], tmdb_id: 603 },
-      };
+      });
     });
     window.history.replaceState(null, "", "/movies/movie-id");
     render(<App />);
@@ -582,9 +584,10 @@ describe("active route responses", () => {
       expect(
         await screen.findByRole("heading", { name: "Other Movie" }),
       ).toBeVisible();
-      await act(async () => {
+      await act(() => {
         if (outcome === "success") old.resolve({ movie: movieDetail });
         else old.reject(new ApiError("Old request failed", 500));
+        return old.promise.catch(() => undefined);
       });
       expect(
         screen.getByRole("heading", { name: "Other Movie" }),
@@ -613,13 +616,19 @@ describe("active route responses", () => {
     await waitFor(() => expect(api.movie).toHaveBeenCalledWith("movie-id"));
     followHistory("/movies/other-movie");
     await waitFor(() => expect(api.movie).toHaveBeenCalledWith("other-movie"));
-    await act(async () => old.resolve({ movie: movieDetail }));
+    await act(() => {
+      old.resolve({ movie: movieDetail });
+      return old.promise;
+    });
     expect(
       screen.queryByRole("heading", {
         name: /Test Movie|Other Movie|Movie Not Found/,
       }),
     ).not.toBeInTheDocument();
-    await act(async () => current.resolve({ movie: otherMovie }));
+    await act(() => {
+      current.resolve({ movie: otherMovie });
+      return current.promise;
+    });
     expect(screen.getByRole("heading", { name: "Other Movie" })).toBeVisible();
   });
 
@@ -634,7 +643,10 @@ describe("active route responses", () => {
     await waitFor(() => expect(api.movie).toHaveBeenCalledWith("movie-id"));
     followHistory("/movies/other-movie");
     expect(await screen.findByText("Current request failed")).toBeVisible();
-    await act(async () => old.resolve({ movie: movieDetail }));
+    await act(() => {
+      old.resolve({ movie: movieDetail });
+      return old.promise;
+    });
     expect(screen.getByText("Current request failed")).toBeVisible();
     expect(
       screen.queryByRole("heading", { name: "Test Movie" }),
@@ -671,7 +683,10 @@ describe("active route responses", () => {
     await user.click(screen.getByRole("button", { name: "Rate It" }));
     followHistory("/movies/movie-id");
     expect(await screen.findByText("Temporary movie failure")).toBeVisible();
-    await act(async () => rating.resolve({ nowShowing: currentNowShowing }));
+    await act(() => {
+      rating.resolve({ nowShowing: currentNowShowing });
+      return rating.promise;
+    });
     await waitFor(() => expect(api.movie).toHaveBeenCalledTimes(2));
     expect(
       screen.getByRole("heading", { name: "Movie Not Found" }),
@@ -711,7 +726,7 @@ describe("active route responses", () => {
       expect(
         await screen.findByRole("heading", { name: "Other Saga" }),
       ).toBeVisible();
-      await act(async () => {
+      await act(() => {
         if (outcome === "success")
           old.resolve({
             collection: { id: "collection-id", name: "Test Saga" },
@@ -719,6 +734,7 @@ describe("active route responses", () => {
             tmdbCollections: [],
           });
         else old.reject(new ApiError("Old collection missing", 404));
+        return old.promise.catch(() => undefined);
       });
       expect(screen.getByRole("heading", { name: "Other Saga" })).toBeVisible();
       fireEvent.click(screen.getByRole("button", { name: "Save Order" }));
@@ -750,7 +766,10 @@ describe("active route responses", () => {
     expect(
       await screen.findByRole("heading", { name: "Other Movie" }),
     ).toBeVisible();
-    await act(async () => mutation.resolve({ movie }));
+    await act(() => {
+      mutation.resolve({ movie });
+      return mutation.promise;
+    });
     expect(
       await screen.findByRole("heading", { name: "Other Movie Refreshed" }),
     ).toBeVisible();

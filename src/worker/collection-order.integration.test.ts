@@ -103,7 +103,7 @@ const deferredWrite = () => {
   });
   let paused = false;
   const DB = new Proxy(env.DB, {
-    get(target, property) {
+    get(target, property): unknown {
       if (property === "batch") {
         return async (statements: D1PreparedStatement[]) => {
           if (!paused) {
@@ -114,7 +114,7 @@ const deferredWrite = () => {
           return target.batch(statements);
         };
       }
-      const value = Reflect.get(target, property);
+      const value: unknown = Reflect.get(target, property);
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
@@ -256,7 +256,7 @@ describe("collection reorder commits against current members and ratings", () =>
       statements: number;
     }> = [];
     const DB = new Proxy(env.DB, {
-      get(target, property) {
+      get(target, property): unknown {
         if (property === "batch")
           return async (statements: D1PreparedStatement[]) => {
             const results = await target.batch(statements);
@@ -273,7 +273,7 @@ describe("collection reorder commits against current members and ratings", () =>
             });
             return results;
           };
-        const value = Reflect.get(target, property);
+        const value: unknown = Reflect.get(target, property);
         return typeof value === "function" ? value.bind(target) : value;
       },
     });

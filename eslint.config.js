@@ -28,7 +28,8 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ["**/*.{ts,tsx}"],
+    files: ["**/*.{ts,tsx,mts,cts}"],
+    extends: tseslint.configs.recommendedTypeChecked,
     languageOptions: {
       ecmaVersion: 2022,
       globals: { ...globals.browser, ...globals.node },
@@ -42,7 +43,6 @@ export default tseslint.config(
       "react-refresh": reactRefresh,
     },
     rules: {
-      "@typescript-eslint/no-floating-promises": "error",
       ...reactHooks.configs.flat["recommended-latest"].rules,
       "react-refresh/only-export-components": [
         "warn",
@@ -104,9 +104,5 @@ export default tseslint.config(
   {
     ...jestDom.configs["flat/recommended"],
     files: ["src/client/**/*.test.{ts,tsx}"],
-  },
-  {
-    files: ["e2e/**/*.{ts,tsx}", "playwright.config.ts"],
-    extends: tseslint.configs.recommendedTypeChecked,
   },
 );

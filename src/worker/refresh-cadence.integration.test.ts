@@ -8,7 +8,7 @@ const startedAt = "2026-08-24T01:30:00.123Z";
 const failure = new Error("Synthetic refresh read failure");
 const failingDatabase = () =>
   new Proxy(env.DB, {
-    get(target, property) {
+    get(target, property): unknown {
       if (property === "prepare") {
         return (sql: string) => {
           if (sql.includes("FROM movie_tmdb_data")) throw failure;
@@ -71,7 +71,7 @@ describe("refresh cadence changes during an active claim", () => {
           Date.parse(startedAt) + current * 60_000,
         ).toISOString(),
         lease_expires_at: null,
-        last_completed_at: expect.any(String),
+        last_completed_at: expect.any(String) as unknown,
         last_error: failed ? "Refresh worker failed" : null,
         updated_by: TMDB_REFRESH_ATTRIBUTION,
       });

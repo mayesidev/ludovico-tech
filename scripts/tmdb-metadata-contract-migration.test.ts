@@ -51,7 +51,7 @@ describe("TMDB metadata contract migration", () => {
           )
           .get(),
       ).toEqual({
-        contract_id: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+        contract_id: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) as unknown,
       });
       expect(
         database

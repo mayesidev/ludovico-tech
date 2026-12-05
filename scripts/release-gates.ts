@@ -79,7 +79,7 @@ const d1MigrationQueryNames = (value: unknown) => {
   if (!Array.isArray(value) || value.length !== 1) {
     throw new Error("D1 migration response is invalid");
   }
-  const result = value[0];
+  const result: unknown = value[0];
   if (
     !result ||
     typeof result !== "object" ||
@@ -205,7 +205,7 @@ export const assertTmdbRefreshIdle = (response: unknown) => {
   if (!Array.isArray(response) || response.length !== 1) {
     throw new Error("TMDB refresh schedule response is invalid");
   }
-  const result = response[0];
+  const result: unknown = response[0];
   if (
     !result ||
     typeof result !== "object" ||
@@ -239,7 +239,7 @@ const familyBondingBootstrapState = (response: unknown) => {
   if (!Array.isArray(response) || response.length !== 1) {
     throw new Error("Family Bonding bootstrap response is invalid");
   }
-  const result = response[0];
+  const result: unknown = response[0];
   if (
     !result ||
     typeof result !== "object" ||
@@ -284,10 +284,7 @@ export const assertFamilyBondingInitialCatalog = (response: unknown) => {
   }
 };
 
-type Fetcher = (
-  input: string | URL | Request,
-  init?: RequestInit,
-) => Promise<Response>;
+type Fetcher = (url: URL, init?: RequestInit) => Promise<Response>;
 
 type Sleep = (milliseconds: number) => Promise<void>;
 
@@ -297,7 +294,7 @@ const deploymentVerificationDelayMs = 5_000;
 const json = async (response: Response) => {
   if (!response.ok) throw new Error("Deployment endpoint is not ready");
   try {
-    return (await response.json()) as unknown;
+    return await response.json<unknown>();
   } catch {
     throw new Error("Deployment endpoint returned invalid JSON");
   }
@@ -305,7 +302,7 @@ const json = async (response: Response) => {
 
 const responseJson = async (response: Response) => {
   try {
-    return (await response.json()) as unknown;
+    return await response.json<unknown>();
   } catch {
     throw new Error("Deployment endpoint returned invalid JSON");
   }

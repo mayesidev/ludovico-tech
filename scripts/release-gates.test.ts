@@ -416,13 +416,15 @@ describe("deployed release verification", () => {
   });
 
   it("fails after bounded mismatches without calling a real network", async () => {
-    const fetcher = vi.fn().mockImplementation(async () =>
-      Response.json({
-        commit: "c".repeat(40),
-        environment: "staging",
-        ok: true,
-        version: releaseTag,
-      }),
+    const fetcher = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        Response.json({
+          commit: "c".repeat(40),
+          environment: "staging",
+          ok: true,
+          version: releaseTag,
+        }),
+      ),
     );
     const sleep = vi.fn().mockResolvedValue(undefined);
 

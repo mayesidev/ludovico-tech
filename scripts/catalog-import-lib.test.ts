@@ -11,7 +11,7 @@ const importedAt = "2026-08-25T12:00:00.000Z";
 const fullHeader = CATALOG_IMPORT_COLUMNS.join(",");
 
 describe("catalog import template", () => {
-  it("accepts a title as the complete minimal row", async () => {
+  it("accepts a title as the complete minimal row", () => {
     const parsed = parseCatalogCsv("title\nSynthetic Movie\n");
 
     expect(parsed.diagnostics).toEqual([]);
@@ -52,7 +52,7 @@ describe("catalog import template", () => {
     );
   });
 
-  it("accepts supported import data and creates a bare TMDB link", async () => {
+  it("accepts supported import data and creates a bare TMDB link", () => {
     const parsed = parseCatalogCsv(
       `${fullHeader}\nSynthetic Movie,2026-08-01T10:30:00.000Z,Adder@Example.test,4.5,A synthetic delight,2026-08-02T11:00:00.000Z,Rater@Example.test,Synthetic Saga,1,42,false\n`,
     );
@@ -168,7 +168,7 @@ describe("catalog import template", () => {
     );
   });
 
-  it("selects one imported unwatched movie as Now Showing", async () => {
+  it("selects one imported unwatched movie as Now Showing", () => {
     const parsed = parseCatalogCsv(
       "title,collection,collection_position,now_showing\nFirst Movie,Saga,1,false\nStarting Movie,Saga,2,true\n",
     );
@@ -284,7 +284,7 @@ describe("catalog import template", () => {
     });
   });
 
-  it("plans relationships in normalized title order", async () => {
+  it("plans relationships in normalized title order", () => {
     const first = parseCatalogCsv(
       "title,collection\nSecond Movie,Saga\nFirst Movie,Saga\n",
     );
@@ -326,7 +326,7 @@ describe("catalog import SQL chunks", () => {
     );
   });
 
-  it("batches hundreds of rows into bounded multi-row inserts", async () => {
+  it("batches hundreds of rows into bounded multi-row inserts", () => {
     const movies = Array.from({ length: 600 }, (_, index) => ({
       addedAt: null,
       addedByEmail: null,

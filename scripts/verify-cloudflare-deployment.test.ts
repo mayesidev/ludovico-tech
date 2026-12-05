@@ -42,7 +42,7 @@ describe("Cloudflare API credential and diagnostic boundary", () => {
       expect.objectContaining({
         headers: { Authorization: "Bearer test-token" },
         redirect: "error",
-        signal: expect.any(AbortSignal),
+        signal: expect.any(AbortSignal) as unknown,
       }),
     );
   });

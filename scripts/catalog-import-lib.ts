@@ -170,7 +170,7 @@ export const parseCatalogCsv = (source: string): CatalogCsvResult => {
       bom: true,
       relax_column_count: true,
       skip_empty_lines: true,
-    }) as string[][];
+    });
   } catch {
     return {
       diagnostics: [diagnostic("IMPORT_CSV_INVALID", null)],
