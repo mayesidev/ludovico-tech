@@ -65,7 +65,7 @@ describe("movie details", () => {
     expect(history).toHaveAttribute("aria-expanded", "false");
     expect(
       screen.queryByRole("region", { name: "Activity attribution" }),
-    ).toBeNull();
+    ).not.toBeInTheDocument();
     await userEvent.click(history);
     const activity = screen.getByRole("region", {
       name: "Activity attribution",
@@ -83,7 +83,7 @@ describe("movie details", () => {
     );
     expect(
       screen.queryByRole("region", { name: "Activity attribution" }),
-    ).toBeNull();
+    ).not.toBeInTheDocument();
   });
 
   it("shows the persisted top cast and directors", () => {
@@ -126,8 +126,8 @@ describe("movie details", () => {
       <MovieDetailPage movie={movie} onNavigate={vi.fn()} returnTo="library" />,
     );
 
-    expect(screen.queryByText("Directed by")).toBeNull();
-    expect(screen.queryByText("Starring")).toBeNull();
+    expect(screen.queryByText("Directed by")).not.toBeInTheDocument();
+    expect(screen.queryByText("Starring")).not.toBeInTheDocument();
   });
 
   it("appends the version to the title and uses its runtime override", () => {
@@ -155,7 +155,7 @@ describe("movie details", () => {
       screen.getByRole("link", { name: /Director's Cut/ }),
     ).toHaveAttribute("href", "https://example.com/batman-directors-cut");
     expect(screen.getByText("2h 12m")).toBeVisible();
-    expect(screen.queryByText("2h 16m")).toBeNull();
+    expect(screen.queryByText("2h 16m")).not.toBeInTheDocument();
   });
 
   it("falls back to the TMDB runtime when a version has no override", () => {
@@ -184,8 +184,8 @@ describe("movie details", () => {
     expect(rating).toBeVisible();
     expect(within(rating).getByText("5")).toBeVisible();
     expect(within(rating).getByText("There is no spoon")).toBeVisible();
-    expect(screen.queryByText("Watched")).toBeNull();
-    expect(screen.queryByText("Unwatched")).toBeNull();
+    expect(screen.queryByText("Watched")).not.toBeInTheDocument();
+    expect(screen.queryByText("Unwatched")).not.toBeInTheDocument();
     expect(screen.getByText("Mar 31, 1999")).toBeVisible();
     expect(screen.getByText("Release date")).toBeVisible();
     expect(screen.getByText("Date added")).toBeVisible();
@@ -235,7 +235,9 @@ describe("movie details", () => {
     expect(editButton).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(onEdit).toHaveBeenCalledWith(movie);
-    expect(screen.queryByRole("button", { name: "Delete Movie" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Delete Movie" }),
+    ).not.toBeInTheDocument();
   });
 
   it("offers deletion only for an authenticated unwatched movie", async () => {
@@ -273,7 +275,9 @@ describe("movie details", () => {
         returnTo="library"
       />,
     );
-    expect(screen.queryByRole("button", { name: "Delete Movie" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Delete Movie" }),
+    ).not.toBeInTheDocument();
   });
 
   it("does not invent a TMDB link for an unconfirmed movie", () => {
@@ -302,15 +306,19 @@ describe("movie details", () => {
       />,
     );
 
-    expect(screen.queryByText("Watched")).toBeNull();
-    expect(screen.queryByText("Unwatched")).toBeNull();
-    expect(screen.queryByLabelText(/^Rating:/)).toBeNull();
-    expect(screen.queryByRole("link", { name: "View on TMDB" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "View on IMDb" })).toBeNull();
-    expect(screen.queryByText("Test Saga")).toBeNull();
-    expect(screen.queryByText("Release date")).toBeNull();
-    expect(screen.queryByText("Runtime")).toBeNull();
-    expect(screen.queryByText("TMDB collection")).toBeNull();
+    expect(screen.queryByText("Watched")).not.toBeInTheDocument();
+    expect(screen.queryByText("Unwatched")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Rating:/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "View on TMDB" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "View on IMDb" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Test Saga")).not.toBeInTheDocument();
+    expect(screen.queryByText("Release date")).not.toBeInTheDocument();
+    expect(screen.queryByText("Runtime")).not.toBeInTheDocument();
+    expect(screen.queryByText("TMDB collection")).not.toBeInTheDocument();
     expect(screen.getByText("Unknown date")).toBeVisible();
   });
 
@@ -345,7 +353,7 @@ describe("movie details", () => {
     );
     expect(
       screen.queryByRole("link", { name: "Return to Library" }),
-    ).toBeNull();
+    ).not.toBeInTheDocument();
   });
 
   it("returns to the Manager's Office when opened from refresh status", () => {

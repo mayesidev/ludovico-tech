@@ -78,12 +78,12 @@ describe("accessible dialogs", () => {
       versionReferenceUrl: null,
       versionRuntime: null,
     });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
 
     await user.click(trigger);
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
 
@@ -119,7 +119,9 @@ describe("accessible dialogs", () => {
     const title = screen.getByRole("textbox", { name: "Movie title" });
     await user.clear(title);
     await user.type(title, "Candidate Title");
-    expect(screen.queryByText(/TMDB #[0-9]+ will be checked/)).toBeNull();
+    expect(
+      screen.queryByText(/TMDB #[0-9]+ will be checked/),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Search TMDB" }));
     const result = await screen.findByRole("button", {
       name: /Authoritative Title/,
@@ -130,13 +132,17 @@ describe("accessible dialogs", () => {
     await user.keyboard("{Enter}");
     expect(
       screen.queryByRole("button", { name: /Authoritative Title/ }),
-    ).toBeNull();
-    expect(screen.queryByRole("button", { name: /Another Title/ })).toBeNull();
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Another Title/ }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(
       "Confirmed: Authoritative Title (TMDB #42)",
     );
     expect(screen.getByRole("status")).toHaveFocus();
-    expect(screen.queryByRole("button", { name: "Check ID" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Check ID" }),
+    ).not.toBeInTheDocument();
     expect(checkId).not.toHaveBeenCalled();
     const collection = screen.getByRole("combobox", {
       name: "Collection",

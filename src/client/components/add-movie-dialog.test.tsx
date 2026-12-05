@@ -139,13 +139,19 @@ describe("add movie dialog", () => {
     await user.click(
       await screen.findByRole("button", { name: /Matched Movie/ }),
     );
-    expect(screen.queryByRole("button", { name: /Matched Movie/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Another Movie/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Matched Movie/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Another Movie/ }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(
       "Confirmed: Matched Movie (TMDB #42)",
     );
     expect(screen.getByRole("status")).toHaveFocus();
-    expect(screen.queryByRole("button", { name: "Check ID" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Check ID" }),
+    ).not.toBeInTheDocument();
     expect(checkId).not.toHaveBeenCalled();
     const versionToggle = screen.getByRole("checkbox", {
       name: /Specify a Version/,

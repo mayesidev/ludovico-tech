@@ -132,13 +132,13 @@ describe("TMDB refresh status page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Service unavailable",
     );
-    expect(screen.queryByText("Loading refresh data…")).toBeNull();
+    expect(screen.queryByText("Loading refresh data…")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(screen.getByRole("button", { name: "Retrying…" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Retrying…" }));
     expect(loadOverview).toHaveBeenCalledTimes(2);
     await act(async () => finishRetry({ queue: queue(), summary }));
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Refresh status" }),
     ).toBeEnabled();
@@ -187,8 +187,12 @@ describe("TMDB refresh status page", () => {
       expect(
         screen.getByText("Sign in to view or run Library update operations."),
       ).toBeVisible();
-      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-      expect(screen.queryByRole("link", { name: "Current Movie" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Retry" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("link", { name: "Current Movie" }),
+      ).not.toBeInTheDocument();
     },
   );
 
@@ -249,7 +253,9 @@ describe("TMDB refresh status page", () => {
           onNavigate={onNavigate}
         />,
       );
-      expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Run now" }),
+      ).not.toBeInTheDocument();
       expect(screen.getByText(/Sign in to view or run/)).toBeVisible();
     },
   );
@@ -271,7 +277,9 @@ describe("TMDB refresh status page", () => {
     );
     expect(screen.getByRole("link", { name: "Current Movie" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
-    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
+    );
     expect(overview).toHaveBeenCalledTimes(2);
   });
 
@@ -358,7 +366,9 @@ describe("TMDB refresh status page", () => {
     expect(screen.getByText("Current fetch contract:")).toBeVisible();
     expect(screen.getByText(/TMDB refresh automation/)).toBeVisible();
     expect(screen.getByText("Schedule last updated")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "History" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "History" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("columnheader", { name: "Fetch contract" }),
     ).toBeVisible();
@@ -390,7 +400,7 @@ describe("TMDB refresh status page", () => {
       ),
     );
     expect(await screen.findByText("Current Movie")).toBeVisible();
-    expect(screen.queryByText("Pending Movie")).toBeNull();
+    expect(screen.queryByText("Pending Movie")).not.toBeInTheDocument();
 
     const displayedDate = new Intl.DateTimeFormat(undefined, {
       dateStyle: "medium",
@@ -475,7 +485,7 @@ describe("TMDB refresh status page", () => {
     const unlinkedRow = screen.getByRole("row", { name: /Unlinked Movie/ });
     expect(
       within(unlinkedRow).queryByRole("button", { name: /refetch/i }),
-    ).toBeNull();
+    ).not.toBeInTheDocument();
   });
 
   it("keeps a current title actionable when queueing fails", async () => {

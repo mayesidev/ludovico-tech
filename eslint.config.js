@@ -1,6 +1,7 @@
 import js from "@eslint/js";
 import { plugin as shadcn } from "@shadcn/lint";
 import vitest from "@vitest/eslint-plugin";
+import jestDom from "eslint-plugin-jest-dom";
 import reactDoctor from "eslint-plugin-react-doctor";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
@@ -93,6 +94,10 @@ export default tseslint.config(
   },
   {
     ...testingLibrary.configs["flat/react"],
+    files: ["src/client/**/*.test.{ts,tsx}"],
+  },
+  {
+    ...jestDom.configs["flat/recommended"],
     files: ["src/client/**/*.test.{ts,tsx}"],
   },
   {

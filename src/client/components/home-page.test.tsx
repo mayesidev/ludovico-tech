@@ -102,7 +102,7 @@ describe("home workflows", () => {
     expect(screen.getByText("Movie added")).toBeVisible();
 
     rerender(<HomePage {...props} canMutate={false} nowShowing={attributed} />);
-    expect(screen.queryByText(/Selecting User/)).toBeNull();
+    expect(screen.queryByText(/Selecting User/)).not.toBeInTheDocument();
   });
 
   it("appends a specified version to the current title", () => {
@@ -158,8 +158,8 @@ describe("home workflows", () => {
   it("omits empty cast and director fields", () => {
     renderHome();
 
-    expect(screen.queryByText("Directed by")).toBeNull();
-    expect(screen.queryByText("Starring")).toBeNull();
+    expect(screen.queryByText("Directed by")).not.toBeInTheDocument();
+    expect(screen.queryByText("Starring")).not.toBeInTheDocument();
   });
 
   it("shows cast credits when no directing credits are available", () => {
@@ -171,7 +171,7 @@ describe("home workflows", () => {
 
     expect(screen.getByText("Starring")).toBeVisible();
     expect(screen.getByText("Only Actor")).toBeVisible();
-    expect(screen.queryByText("Directed by")).toBeNull();
+    expect(screen.queryByText("Directed by")).not.toBeInTheDocument();
   });
 
   it("exposes title length for responsive feature-title scaling", () => {
@@ -212,7 +212,7 @@ describe("home workflows", () => {
     await user.click(screen.getByRole("button", { name: "Rate It" }));
 
     expect(api.rate).toHaveBeenCalledWith("movie-id", 4.5, "A custom classic");
-    expect(screen.queryByText("4.5/5")).toBeNull();
+    expect(screen.queryByText("4.5/5")).not.toBeInTheDocument();
   });
 
   it("orders the linked title, poster, and rating controls", () => {
@@ -283,7 +283,7 @@ describe("home workflows", () => {
     expect(screen.getByRole("button", { name: "Rate It" })).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Confirm collection order" }),
-    ).toBeNull();
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Test Saga" })).toHaveAttribute(
       "href",
       "/collections/collection-id?from=now-showing",
@@ -294,11 +294,15 @@ describe("home workflows", () => {
   it("renders no mutation controls for browse-only visitors", () => {
     renderHome({ canMutate: false });
 
-    expect(screen.queryByRole("button", { name: "Rate It" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add a Movie" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Rate It" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add a Movie" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Roll What’s Next" }),
-    ).toBeNull();
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("heading", { level: 1, name: "Test Movie (2020)" }),
     ).toBeVisible();
@@ -311,9 +315,11 @@ describe("home workflows", () => {
       screen.getByRole("heading", { level: 1, name: "Test Movie (2020)" }),
     ).toBeVisible();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(screen.queryByText("Weekly screening")).toBeNull();
-    expect(screen.queryByText("What’s on the marquee?")).toBeNull();
-    expect(screen.queryByText(/Roll the list/)).toBeNull();
+    expect(screen.queryByText("Weekly screening")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("What’s on the marquee?"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Roll the list/)).not.toBeInTheDocument();
   });
 
   it("places the relevant sign-in action with protected movie controls", async () => {
@@ -347,8 +353,8 @@ describe("home workflows", () => {
       screen.getByRole("heading", { level: 2, name: "Watched Movies" }),
     ).toBeVisible();
     expect(screen.getByText("No movies have been rated yet.")).toBeVisible();
-    expect(screen.queryByText("Coming soon")).toBeNull();
-    expect(screen.queryByText("More history")).toBeNull();
+    expect(screen.queryByText("Coming soon")).not.toBeInTheDocument();
+    expect(screen.queryByText("More history")).not.toBeInTheDocument();
   });
 
   it("shows only real watched entries and links their cards to details", async () => {
@@ -376,7 +382,7 @@ describe("home workflows", () => {
       }),
     ).toBeVisible();
     expect(screen.getByText("4 · A real rating")).toBeVisible();
-    expect(screen.queryByText("4/5")).toBeNull();
+    expect(screen.queryByText("4/5")).not.toBeInTheDocument();
     const detailsLink = screen.getByRole("link", {
       name: "View details for Rated Movie",
     });
@@ -397,8 +403,12 @@ describe("home workflows", () => {
       ],
     });
 
-    expect(screen.queryByText("1 unwatched out of 2 movies")).toBeNull();
-    expect(screen.queryByText("Now Showing", { selector: "p" })).toBeNull();
+    expect(
+      screen.queryByText("1 unwatched out of 2 movies"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Now Showing", { selector: "p" }),
+    ).not.toBeInTheDocument();
   });
 
   it("places the poster before the title in reading order", () => {

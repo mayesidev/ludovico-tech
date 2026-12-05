@@ -47,7 +47,7 @@ describe("site identity", () => {
     const logo = within(brand).getByAltText("");
     expect(logo).toHaveAttribute("src", "/favicon.svg");
     expect(logo).toHaveAttribute("aria-hidden", "true");
-    expect(screen.queryByText("The watch club")).toBeNull();
+    expect(screen.queryByText("The watch club")).not.toBeInTheDocument();
   });
 
   it("keeps Credits in the primary navigation before authentication controls", () => {
@@ -86,7 +86,9 @@ describe("site identity", () => {
         tab="home"
       />,
     );
-    expect(screen.queryByRole("link", { name: "Manager's Office" })).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: "Manager's Office" }),
+    ).not.toBeInTheDocument();
 
     rerender(
       <AppHeader
@@ -116,7 +118,7 @@ describe("random selection reveal", () => {
     render(<RollReveal reel={[]} starting={null} selected={null} />);
 
     expect(screen.getByRole("status")).toHaveTextContent("Rolling...");
-    expect(screen.queryByAltText(/Poster for/)).toBeNull();
+    expect(screen.queryByAltText(/Poster for/)).not.toBeInTheDocument();
   });
 
   it("shows the current movie until the decoded reel is available", () => {
@@ -145,7 +147,9 @@ describe("random selection reveal", () => {
       "src",
       "https://image.tmdb.org/t/p/w342/one.jpg",
     );
-    expect(screen.queryByAltText("Poster for Current Movie")).toBeNull();
+    expect(
+      screen.queryByAltText("Poster for Current Movie"),
+    ).not.toBeInTheDocument();
   });
 
   it("cycles through the prepared poster reel without repeatedly announcing titles", () => {
@@ -169,12 +173,14 @@ describe("random selection reveal", () => {
     ).toBeInTheDocument();
     expect(
       screen.queryByText("Movie two", { selector: ".sr-only" }),
-    ).toBeNull();
+    ).not.toBeInTheDocument();
 
     act(() => vi.advanceTimersByTime(POSTER_REEL_INTERVAL_MS));
 
     expect(screen.getByAltText("Poster for Movie two")).toBeInTheDocument();
-    expect(screen.queryByAltText("Poster for Movie one")).toBeNull();
+    expect(
+      screen.queryByAltText("Poster for Movie one"),
+    ).not.toBeInTheDocument();
   });
 
   it("announces and displays the actual Now Showing result", () => {
@@ -211,6 +217,8 @@ describe("random selection reveal", () => {
     act(() => vi.advanceTimersByTime(POSTER_REEL_INTERVAL_MS * 2));
 
     expect(screen.getByAltText("Poster for Movie one")).toBeInTheDocument();
-    expect(screen.queryByAltText("Poster for Movie two")).toBeNull();
+    expect(
+      screen.queryByAltText("Poster for Movie two"),
+    ).not.toBeInTheDocument();
   });
 });
