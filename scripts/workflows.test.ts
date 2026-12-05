@@ -6,6 +6,13 @@ const workflowDirectory = resolve(".github/workflows");
 const workflow = (name: string) =>
   readFileSync(join(workflowDirectory, name), "utf8");
 
+const workflowJob = (source: string, id: string) => {
+  const start = source.indexOf(`\n  ${id}:\n`);
+
+  expect(start).toBeGreaterThan(-1);
+  return source.slice(start + 1).split(/\n(?= {2}[\w-]+:\n)/, 1)[0];
+};
+
 const workflowStep = (source: string, name: string) => {
   const start = source.indexOf(`      - name: ${name}`);
   const end = source.indexOf("\n      - name:", start + 1);
@@ -63,8 +70,8 @@ describe("complete CI and deployment gates", () => {
 
   it("keeps expensive application checks behind conservative path classification", () => {
     const source = workflow("ci.yml");
+    const application = workflowJob(source, "application");
     const fullVerificationSteps = [
-      "Install Playwright browsers",
       "Validate Cloudflare configuration isolation",
       "Lint",
       "Typecheck",
@@ -72,23 +79,20 @@ describe("complete CI and deployment gates", () => {
       "Build staging assets",
       "Build production assets",
       "Build Family Bonding assets",
-      "Run browser end-to-end tests",
       "Audit production dependencies",
       "Check production dependency licenses",
     ];
 
-    expect(source).toContain("verify:");
     expect(workflowStep(source, "Classify changed paths")).toContain(
-      "run: pnpm exec tsx scripts/ci-paths.ts",
+      "run: node scripts/ci-paths.ts",
     );
     for (const name of fullVerificationSteps) {
-      expect(workflowStep(source, name)).toContain(
-        "if: steps.changes.outputs.full == 'true'",
+      expect(workflowStep(application, name)).toContain(
+        "if: needs.paths.outputs.full == 'true'",
       );
     }
     expect(source).toContain("run: pnpm config:check");
     expect(source).toContain("run: pnpm test:coverage");
-    expect(source).toContain("run: pnpm test:e2e");
     expect(source).toContain("run: pnpm audit:production");
     expect(source).toContain("run: pnpm licenses:check");
     expect(source).toContain("run: pnpm build:staging");
@@ -100,15 +104,35 @@ describe("complete CI and deployment gates", () => {
     expect(source).toContain("add a new migration instead");
   });
 
+  it("runs separate browser jobs and requires their results for full verification", () => {
+    const source = workflow("ci.yml");
+    const browser = workflowJob(source, "browser");
+    const verify = workflowJob(source, "verify");
+
+    expect(browser).toContain("needs: paths");
+    expect(browser).toContain("if: needs.paths.outputs.full == 'true'");
+    expect(browser).toContain("browser: [chromium, firefox, webkit]");
+    expect(workflowStep(browser, "Run browser end-to-end tests")).toContain(
+      'run: pnpm test:e2e --project="$PLAYWRIGHT_PROJECT"',
+    );
+    expect(workflowStep(browser, "Upload Playwright report")).toContain(
+      "name: playwright-report-${{ matrix.browser }}",
+    );
+    expect(verify).toContain("needs: [paths, application, browser]");
+    expect(verify).toContain("if: ${{ always() }}");
+    expect(verify).toContain('true) test "$BROWSER_RESULT" = success');
+    expect(verify).toContain('false) test "$BROWSER_RESULT" = skipped');
+  });
+
   it("always checks formatting and validates changed Renovate configuration", () => {
     const source = workflow("ci.yml");
     const formatting = workflowStep(source, "Check formatting");
     const renovate = workflowStep(source, "Validate Renovate configuration");
 
     expect(formatting).toContain("run: pnpm format:check");
-    expect(formatting).not.toContain("steps.changes.outputs.full");
+    expect(formatting).not.toContain("needs.paths.outputs.full");
     expect(renovate).toContain(
-      "if: steps.changes.outputs.renovate_config == 'true'",
+      "if: needs.paths.outputs.renovate_config == 'true'",
     );
     expect(renovate).toContain(
       "pnpm --package=renovate@44.39.0 dlx renovate-config-validator renovate.json",
