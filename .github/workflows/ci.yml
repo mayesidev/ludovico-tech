@@ -9,7 +9,33 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  paths:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.changes.outputs.full }}
+      renovate_config: ${{ steps.changes.outputs.renovate_config }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Classify changed paths
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/ci-paths.ts
+
+  application:
+    needs: paths
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -32,13 +58,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Classify changed paths
-        id: changes
-        env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-        run: pnpm exec tsx scripts/ci-paths.ts
 
       - name: Review dependency changes
         if: github.event_name == 'pull_request'
@@ -82,62 +101,114 @@ jobs:
             exit 1
           fi
 
-      - name: Install Playwright browsers
-        if: steps.changes.outputs.full == 'true'
-        run: pnpm exec playwright install --with-deps --only-shell chromium firefox webkit
-
       - name: Validate Cloudflare configuration isolation
-        if: steps.changes.outputs.full == 'true'
+        if: needs.paths.outputs.full == 'true'
         run: pnpm config:check
 
       - name: Check formatting
         run: pnpm format:check
 
       - name: Validate Renovate configuration
-        if: steps.changes.outputs.renovate_config == 'true'
+        if: needs.paths.outputs.renovate_config == 'true'
         run: pnpm --package=renovate@44.39.0 dlx renovate-config-validator renovate.json
 
       - name: Lint
-        if: steps.changes.outputs.full == 'true'
+        if: needs.paths.outputs.full == 'true'
         run: pnpm lint
 
       - name: Typecheck
-        if: steps.changes.outputs.full == 'true'
+        if: needs.paths.outputs.full == 'true'
         run: pnpm typecheck
 
       - name: Run unit and integration tests with coverage
-        if: steps.changes.outputs.full == 'true'
+        if: needs.paths.outputs.full == 'true'
         run: pnpm test:coverage
 
       - name: Build staging assets
-        if: steps.changes.outputs.full == 'true'
+        if: needs.paths.outputs.full == 'true'
         run: pnpm build:staging
 
       - name: Build production assets
-        if: steps.changes.outputs.full == 'true'
+        if: needs.paths.outputs.full == 'true'
         run: pnpm build:production
 
       - name: Build Family Bonding assets
-        if: steps.changes.outputs.full == 'true'
+        if: needs.paths.outputs.full == 'true'
         run: pnpm build:production-family-bonding
+
+      - name: Audit production dependencies
+        if: needs.paths.outputs.full == 'true'
+        run: pnpm audit:production
+
+      - name: Check production dependency licenses
+        if: needs.paths.outputs.full == 'true'
+        run: pnpm licenses:check
+
+  browser:
+    needs: paths
+    if: needs.paths.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      PLAYWRIGHT_PROJECT: ${{ matrix.browser }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.29.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps --only-shell "$PLAYWRIGHT_PROJECT"
 
       - name: Run browser end-to-end tests
         id: browser-tests
-        if: steps.changes.outputs.full == 'true'
-        run: pnpm test:e2e
+        run: pnpm test:e2e --project="$PLAYWRIGHT_PROJECT"
 
       - name: Upload Playwright report
         if: ${{ !cancelled() && (steps.browser-tests.outcome == 'success' || steps.browser-tests.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.browser }}
           path: playwright-report/
           retention-days: 7
 
-      - name: Audit production dependencies
-        if: steps.changes.outputs.full == 'true'
-        run: pnpm audit:production
+  verify:
+    needs: [paths, application, browser]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
 
-      - name: Check production dependency licenses
-        if: steps.changes.outputs.full == 'true'
-        run: pnpm licenses:check
+    steps:
+      - name: Require applicable checks to pass
+        env:
+          PATHS_RESULT: ${{ needs.paths.result }}
+          APPLICATION_RESULT: ${{ needs.application.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+          FULL_VERIFICATION: ${{ needs.paths.outputs.full }}
+        run: |
+          printf 'Path classification: %s\nApplication checks: %s\nBrowser checks: %s\n' \
+            "$PATHS_RESULT" "$APPLICATION_RESULT" "$BROWSER_RESULT"
+          test "$PATHS_RESULT" = success
+          test "$APPLICATION_RESULT" = success
+          case "$FULL_VERIFICATION" in
+            true) test "$BROWSER_RESULT" = success ;;
+            false) test "$BROWSER_RESULT" = skipped ;;
+            *) exit 1 ;;
+          esac
