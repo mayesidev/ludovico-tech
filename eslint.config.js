@@ -95,4 +95,14 @@ export default tseslint.config(
     ...testingLibrary.configs["flat/react"],
     files: ["src/client/**/*.test.{ts,tsx}"],
   },
+  {
+    files: ["e2e/**/*.{ts,tsx}"],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: { "@typescript-eslint/no-floating-promises": "error" },
+  },
 );
