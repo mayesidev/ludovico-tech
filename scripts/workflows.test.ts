@@ -240,13 +240,11 @@ describe("complete CI and deployment gates", () => {
 
       expect(workflowStep(source, gates[0].name)).not.toContain("        if:");
       const active = workflowStep(source, gates[1].name);
-      if (target === "production-family-bonding") {
-        expect(active).toContain(
-          "if: inputs.mode == 'activate' || inputs.mode == 'deploy'",
-        );
-      } else {
-        expect(active).not.toContain("        if:");
-      }
+      expect(active.match(/^ {8}if:.*$/m)?.[0].trim()).toBe(
+        target === "production-family-bonding"
+          ? "if: inputs.mode == 'activate' || inputs.mode == 'deploy'"
+          : undefined,
+      );
       expect(workflowStep(source, gates[2].name)).toContain(
         "if: ${{ failure() && steps.maintenance.outcome == 'success' }}",
       );

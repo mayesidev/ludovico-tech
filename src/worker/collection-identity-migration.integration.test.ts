@@ -45,10 +45,9 @@ describe("D1 collection identity cutover", () => {
     ];
     const resume = deferred();
     const pending = resume.promise.then(() => env.DB.batch(statements));
-    const rejection = expect(pending).rejects.toThrow();
     await applyCutover();
     resume.resolve();
-    await rejection;
+    await expect(pending).rejects.toThrow();
     expect(
       await env.DB.prepare("SELECT id FROM collections").all(),
     ).toMatchObject({ results: [] });
@@ -82,7 +81,6 @@ describe("D1 collection identity cutover", () => {
     ];
     const resume = deferred();
     const pending = resume.promise.then(() => env.DB.batch(statements));
-    const rejection = expect(pending).rejects.toThrow();
     await applyCutover();
     await env.DB.prepare(
       "UPDATE collections SET name_key = '東宝' WHERE id = ?",
@@ -90,7 +88,7 @@ describe("D1 collection identity cutover", () => {
       .bind(collection!.id)
       .run();
     resume.resolve();
-    await rejection;
+    await expect(pending).rejects.toThrow();
     expect(await env.DB.prepare("SELECT id FROM movies").all()).toMatchObject({
       results: [],
     });

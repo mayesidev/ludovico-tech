@@ -61,7 +61,9 @@ describe("collection name identity", () => {
     "A\u0301.Σ",
   ])("keeps changed keys outside the old ASCII key domain: %s", (name) => {
     const current = normalizeCollectionName(name);
-    if (current !== normalizeTitle(name))
-      expect(current).not.toMatch(/^[a-z0-9 ]*$/);
+    expect({
+      changed: current !== normalizeTitle(name),
+      legacyDomain: /^[a-z0-9 ]*$/.test(current),
+    }).not.toEqual({ changed: true, legacyDomain: true });
   });
 });

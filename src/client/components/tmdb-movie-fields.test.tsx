@@ -73,8 +73,10 @@ describe("TMDB choice and lookup lifetime", () => {
         fireEvent.change(idInput(), { target: { value: "9" } });
       } else {
         fireEvent.click(screen.getByRole("button", { name: "Remove Match" }));
-        expect(titleInput()).toHaveFocus();
       }
+      expect(document.activeElement === titleInput()).toBe(
+        change === "Remove Match",
+      );
       await act(async () => pending.resolve({ movie: candidate }));
       const expected = {
         title: change === "title" ? "New title" : "Candidate",

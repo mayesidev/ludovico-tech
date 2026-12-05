@@ -113,7 +113,7 @@ describe("collection backfill operator boundary", () => {
     "verifies %s writes privately and removes temporary files",
     async (target) => {
       const database = createDatabase();
-      const files = new Set<string>();
+      const files: Array<{ path: string; mode: number }> = [];
       try {
         const runner = vi.fn(async (_executable: string, args: string[]) => {
           expect(args).toContain(`--${target}`);
@@ -124,8 +124,7 @@ describe("collection backfill operator boundary", () => {
           expect(args.join(" ")).not.toContain("東宝");
           if (args.includes("--file")) {
             const path = args[args.indexOf("--file") + 1];
-            files.add(path);
-            expect(statSync(path).mode & 0o777).toBe(0o600);
+            files.push({ path, mode: statSync(path).mode & 0o777 });
             database.exec(readFileSync(path, "utf8"));
             return target === "remote"
               ? importOutput
@@ -149,8 +148,11 @@ describe("collection backfill operator boundary", () => {
             .prepare("SELECT completed FROM collection_name_backfill")
             .get(),
         ).toEqual({ completed: 1 });
-        expect(files.size).toBe(1);
-        for (const path of files) expect(existsSync(path)).toBe(false);
+        expect(new Set(files.map(({ path }) => path)).size).toBe(1);
+        for (const { path, mode } of files) {
+          expect(mode).toBe(0o600);
+          expect(existsSync(path)).toBe(false);
+        }
       } finally {
         database.close();
       }

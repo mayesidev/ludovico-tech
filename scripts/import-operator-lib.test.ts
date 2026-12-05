@@ -130,7 +130,7 @@ describe("catalog import input and target confirmation", () => {
 describe("catalog import execution", () => {
   it("checks the target, applies temporary SQL, and verifies durable state", async () => {
     const calls: Array<{ arguments_: string[]; executable: string }> = [];
-    const temporaryPaths: string[] = [];
+    const temporaryFiles: Array<{ path: string; contents: string }> = [];
     let summaryCall = 0;
     const runner: CommandRunner = async (executable, arguments_) => {
       calls.push({ arguments_, executable });
@@ -140,9 +140,7 @@ describe("catalog import execution", () => {
       }
       if (arguments_.includes("--file")) {
         const path = arguments_.at(-1) as string;
-        temporaryPaths.push(path);
-        expect(basename(path)).toBe("chunk-0001.sql");
-        expect(readFileSync(path, "utf8")).toContain("private import data");
+        temporaryFiles.push({ path, contents: readFileSync(path, "utf8") });
         return "[]";
       }
       if (arguments_.includes("--command")) {
@@ -172,8 +170,18 @@ describe("catalog import execution", () => {
       ],
       executable: "pnpm",
     });
-    expect(temporaryPaths).toHaveLength(1);
-    expect(temporaryPaths.every((path) => !existsSync(path))).toBe(true);
+    expect(
+      temporaryFiles.map(({ path, contents }) => ({
+        name: basename(path),
+        contents,
+      })),
+    ).toEqual([
+      {
+        name: "chunk-0001.sql",
+        contents: expect.stringContaining("private import data"),
+      },
+    ]);
+    expect(temporaryFiles.every(({ path }) => !existsSync(path))).toBe(true);
     expect(log).toHaveBeenLastCalledWith(
       "Verified 2 movies, 1 collection, 2 collection memberships, 1 rating, and 1 TMDB link",
     );
@@ -208,7 +216,9 @@ describe("catalog import execution", () => {
       return "[]";
     };
 
-    await executeCatalogImport(plan, productionOptions(), runner, vi.fn());
+    await expect(
+      executeCatalogImport(plan, productionOptions(), runner, vi.fn()),
+    ).resolves.toBeUndefined();
   });
 
   it("does not contact the database without --execute", async () => {
