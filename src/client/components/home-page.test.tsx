@@ -119,14 +119,12 @@ describe("home workflows", () => {
         name: "Batman (Director's Cut) (2020)",
       }),
     ).toBeVisible();
-    expect(
-      screen.getByLabelText("No poster available for Batman (Director's Cut)"),
-    ).toBeVisible();
-    expect(
-      screen
-        .getByLabelText("No poster available for Batman (Director's Cut)")
-        .querySelector(".lucide-ticket"),
-    ).not.toBeNull();
+    const poster = screen.getByLabelText(
+      "No poster available for Batman (Director's Cut)",
+    );
+    expect(poster).toBeVisible();
+    // eslint-disable-next-line testing-library/no-node-access -- The decorative ticket has no accessible name.
+    expect(poster.querySelector(".lucide-ticket")).not.toBeNull();
   });
 
   it("shows the persisted top cast and directors for at-a-glance recognition", () => {
@@ -173,9 +171,9 @@ describe("home workflows", () => {
       }),
     });
 
-    expect(screen.getByText("Starring").closest("dl")).toHaveClass(
-      "feature-credits-single",
-    );
+    // eslint-disable-next-line testing-library/no-node-access -- The full-row layout is set on the definition list wrapper.
+    const credits = screen.getByText("Starring").closest("dl");
+    expect(credits).toHaveClass("feature-credits-single");
   });
 
   it("exposes title length for responsive feature-title scaling", () => {
@@ -419,6 +417,7 @@ describe("home workflows", () => {
     expect(poster.compareDocumentPosition(title)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
+    // eslint-disable-next-line testing-library/no-node-access -- The poster frame can wrap the image without its own accessible role.
     expect(poster.closest(".poster-frame")).not.toBeNull();
   });
 

@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -74,9 +80,7 @@ describe("TMDB choice and lookup lifetime", () => {
       } else {
         fireEvent.click(screen.getByRole("button", { name: "Remove Match" }));
       }
-      expect(document.activeElement === titleInput()).toBe(
-        change === "Remove Match",
-      );
+      expect(titleInput().matches(":focus")).toBe(change === "Remove Match");
       await act(async () => pending.resolve({ movie: candidate }));
       const expected = {
         title: change === "title" ? "New title" : "Candidate",
@@ -215,10 +219,8 @@ describe("TMDB choice and lookup lifetime", () => {
     vi.spyOn(api, "tmdbSearch").mockRejectedValue(new ApiError("Expired", 401));
     const onAuthExpired = vi.fn().mockReturnValue(refresh.promise);
     render(<Harness onAuthExpired={onAuthExpired} />);
-    await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "Search TMDB" })),
-    );
-    expect(onAuthExpired).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Search TMDB" }));
+    await waitFor(() => expect(onAuthExpired).toHaveBeenCalledOnce());
     fireEvent.change(titleInput(), { target: { value: "New query" } });
     await act(async () => refresh.resolve());
     expect(screen.queryByRole("alert")).toBeNull();

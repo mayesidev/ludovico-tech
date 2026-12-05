@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Movie } from "../api";
 import { POSTER_REEL_INTERVAL_MS } from "../lib/poster-reel";
@@ -29,7 +29,7 @@ afterEach(() => {
 
 describe("site identity", () => {
   it("shows the Ludovico Tech name and program subtitle", () => {
-    const { container } = render(
+    render(
       <AppHeader
         auth={null}
         onLogin={vi.fn()}
@@ -43,11 +43,12 @@ describe("site identity", () => {
     expect(
       screen.getByLabelText("A Pop Culture Re-education Program"),
     ).toBeVisible();
-    expect(container.querySelector('img[aria-hidden="true"]')).toHaveAttribute(
-      "src",
-      "/favicon.svg",
-    );
-    expect(container.querySelector(".lucide-clapperboard")).toBeNull();
+    const brand = screen.getByRole("link", { name: "Ludovico Tech home" });
+    const logo = within(brand).getByAltText("");
+    expect(logo).toHaveAttribute("src", "/favicon.svg");
+    expect(logo).toHaveAttribute("aria-hidden", "true");
+    // eslint-disable-next-line testing-library/no-node-access -- The retired decorative icon has no accessible name.
+    expect(document.querySelector(".lucide-clapperboard")).toBeNull();
     expect(screen.queryByText("The watch club")).toBeNull();
   });
 
@@ -62,14 +63,15 @@ describe("site identity", () => {
       />,
     );
 
-    const credits = screen.getByRole("link", { name: "Credits" });
     const primaryNavigation = screen.getByRole("navigation", {
       name: "Primary navigation",
+    });
+    const credits = within(primaryNavigation).getByRole("link", {
+      name: "Credits",
     });
     const signIn = screen.getByRole("button", { name: "Sign In" });
 
     expect(credits).toHaveAttribute("aria-current", "page");
-    expect(credits.closest("nav")).toBe(primaryNavigation);
     expect(
       primaryNavigation.compareDocumentPosition(signIn) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -113,12 +115,13 @@ describe("site identity", () => {
 
 describe("random selection reveal", () => {
   it("uses an intentional ticket placeholder before a reel is available", () => {
-    const { container } = render(
-      <RollReveal reel={[]} starting={null} selected={null} />,
-    );
+    render(<RollReveal reel={[]} starting={null} selected={null} />);
 
-    expect(container.querySelector(".lucide-ticket")).not.toBeNull();
-    expect(container.querySelector(".lucide-clapperboard")).toBeNull();
+    const reveal = screen.getByRole("status");
+    // eslint-disable-next-line testing-library/no-node-access -- The decorative placeholder icons have no accessible names.
+    expect(reveal.querySelector(".lucide-ticket")).not.toBeNull();
+    // eslint-disable-next-line testing-library/no-node-access -- Check that the retired decorative icon is absent.
+    expect(reveal.querySelector(".lucide-clapperboard")).toBeNull();
   });
 
   it("shows the current movie until the decoded reel is available", () => {
@@ -134,7 +137,9 @@ describe("random selection reveal", () => {
       "src",
       "https://image.tmdb.org/t/p/w500/current.jpg",
     );
-    expect(document.querySelector(".lucide-ticket")).toBeNull();
+    const reveal = screen.getByRole("status");
+    // eslint-disable-next-line testing-library/no-node-access -- The decorative ticket must disappear when the poster is available.
+    expect(reveal.querySelector(".lucide-ticket")).toBeNull();
 
     rerender(
       <RollReveal

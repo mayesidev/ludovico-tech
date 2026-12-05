@@ -19,8 +19,11 @@ describe("credits page", () => {
     });
     expect(pageHeading).toBeVisible();
     expect(pageHeading).toHaveClass("tracking-heading");
-    expect(pageHeading.closest("article")).toHaveClass("w-full");
-    expect(pageHeading.closest("article")).not.toHaveClass("py-2", "sm:py-4");
+    const article = screen.getByRole("article");
+    expect(article).toContainElement(pageHeading);
+    expect(article).toHaveClass("w-full");
+    expect(article).not.toHaveClass("py-2", "sm:py-4");
+    // eslint-disable-next-line testing-library/no-node-access -- This nested header has no landmark role.
     const pageHeader = pageHeading.closest("header");
     expect(pageHeader).toHaveClass(
       "flex",
@@ -28,6 +31,7 @@ describe("credits page", () => {
       "justify-center",
       "text-center",
     );
+    // eslint-disable-next-line testing-library/no-node-access -- The rules beside the heading are hidden from assistive technology.
     const decorations = pageHeader?.querySelectorAll(
       "span[aria-hidden='true']",
     );
@@ -64,11 +68,9 @@ describe("credits page", () => {
       "Source Code",
       "License",
     ]);
-    expect(productionTerms[0]?.closest("dl")).toHaveClass(
-      "text-base",
-      "font-normal",
-      "leading-7",
-    );
+    // eslint-disable-next-line testing-library/no-node-access -- Typography is set on the definition list wrapper.
+    const productionList = productionTerms[0]?.closest("dl");
+    expect(productionList).toHaveClass("text-base", "font-normal", "leading-7");
     for (const term of productionTerms) {
       expect(term).not.toHaveClass("ui-label", "font-semibold");
     }
@@ -78,13 +80,12 @@ describe("credits page", () => {
         "leading-none",
         "text-center",
       );
+      // eslint-disable-next-line testing-library/no-node-access -- Spacing is applied to the layout wrapper after the heading.
       const content = region.querySelector("h2 + *");
-      expect(content).toHaveClass("mt-5");
+      const layoutClasses = name === "Background" ? ["md:grid-cols-3"] : [];
+      expect(content).toHaveClass("mt-5", ...layoutClasses);
       expect(content).not.toHaveClass("border-y");
     }
-    expect(
-      screen.getByRole("region", { name: "Background" }).querySelector("div"),
-    ).toHaveClass("md:grid-cols-3");
 
     expect(
       screen.getByRole("link", { name: "The Movie Database" }),

@@ -180,7 +180,7 @@ describe("application authorization presentation", () => {
       screen.getByRole("heading", { level: 1, name: "Credits" }),
     ).toBeVisible();
     expect(credits).toHaveAttribute("aria-current", "page");
-    expect(document.querySelector("footer")).toBeNull();
+    expect(screen.queryByRole("contentinfo", { hidden: true })).toBeNull();
   });
 
   it("shows contributor controls to an authenticated visitor and logs out safely", async () => {
@@ -267,6 +267,7 @@ describe("application authorization presentation", () => {
       "That TMDB movie is already in the catalog",
     );
     expect(alert).toHaveClass("fixed", "z-[60]");
+    // eslint-disable-next-line testing-library/no-node-access -- The alert must sit outside the dialog's inert subtree.
     expect(alert.closest("[inert]")).toBeNull();
     expect(dialog).toBeVisible();
     expect(title).toHaveValue("Existing TMDB Movie");

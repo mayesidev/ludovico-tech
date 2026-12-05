@@ -182,10 +182,11 @@ describe("movie details", () => {
     const rating = screen.getByLabelText("Rating: 5 There is no spoon");
     expect(heading).toBeVisible();
     expect(rating).toBeVisible();
-    expect(rating.parentElement).toBe(heading.parentElement);
-    expect(rating.parentElement).toHaveClass(
-      "sm:grid-cols-[minmax(0,1fr)_auto]",
-    );
+    /* eslint-disable testing-library/no-node-access -- Check that the heading and rating are direct children of the same grid. */
+    const titleGrid = rating.parentElement;
+    expect(heading.parentElement).toBe(titleGrid);
+    /* eslint-enable testing-library/no-node-access */
+    expect(titleGrid).toHaveClass("sm:grid-cols-[minmax(0,1fr)_auto]");
     expect(rating).toHaveClass("sm:max-w-64", "sm:justify-self-end");
     expect(screen.queryByText("Watched")).toBeNull();
     expect(screen.queryByText("Unwatched")).toBeNull();
@@ -221,6 +222,7 @@ describe("movie details", () => {
 
   it("offers editing to authenticated contributors", async () => {
     const onEdit = vi.fn();
+    const user = userEvent.setup();
     render(
       <MovieDetailPage
         canMutate
@@ -232,20 +234,23 @@ describe("movie details", () => {
     );
 
     const editButton = screen.getByRole("button", { name: "Edit Movie" });
+    /* eslint-disable testing-library/no-node-access -- Check the layout order of the unnamed provider links and action wrappers. */
     const providerLinks = screen.getByRole("link", {
       name: "View on TMDB",
     }).parentElement;
     const actions = editButton.parentElement;
     expect(actions).not.toBe(providerLinks);
     expect(actions?.parentElement?.previousElementSibling).toBe(providerLinks);
+    /* eslint-enable testing-library/no-node-access */
 
-    editButton.click();
+    await user.click(editButton);
     expect(onEdit).toHaveBeenCalledWith(movie);
     expect(screen.queryByRole("button", { name: "Delete Movie" })).toBeNull();
   });
 
-  it("offers deletion only for an authenticated unwatched movie", () => {
+  it("offers deletion only for an authenticated unwatched movie", async () => {
     const onDelete = vi.fn();
+    const user = userEvent.setup();
     const unwatched = {
       ...movie,
       rating_phrase: null,
@@ -262,13 +267,13 @@ describe("movie details", () => {
       />,
     );
 
-    screen.getByRole("button", { name: "Delete Movie" }).click();
+    await user.click(screen.getByRole("button", { name: "Delete Movie" }));
     expect(onDelete).toHaveBeenCalledWith(unwatched);
     const collectionLink = screen.getByRole("link", { name: "Test Saga" });
-    expect(collectionLink.closest("dl")).not.toBeNull();
-    expect(
-      screen.getByRole("link", { name: "View on TMDB" }).closest("dl"),
-    ).toBeNull();
+    const providerLink = screen.getByRole("link", { name: "View on TMDB" });
+    const metadata = screen.getAllByRole("definition");
+    expect(metadata.some((field) => field.contains(collectionLink))).toBe(true);
+    expect(metadata.some((field) => field.contains(providerLink))).toBe(false);
 
     rerender(
       <MovieDetailPage

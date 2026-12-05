@@ -76,12 +76,9 @@ describe("pagination controls", () => {
     rerender(
       <PaginationControls {...props} page={2} total={40} totalPages={2} />,
     );
-    expect(
-      screen.getByRole("combobox", { name: "Test catalog page" }),
-    ).toHaveValue("2");
-    expect(
-      screen.getByRole("combobox", { name: "Test catalog page" }).children,
-    ).toHaveLength(2);
+    const page = screen.getByRole("combobox", { name: "Test catalog page" });
+    expect(page).toHaveValue("2");
+    expect(within(page).getAllByRole("option")).toHaveLength(2);
     expect(screen.getByRole("button", { name: /Next/ })).toBeDisabled();
   });
 });

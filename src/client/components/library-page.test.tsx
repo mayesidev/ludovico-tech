@@ -122,9 +122,9 @@ describe("movie library", () => {
     );
     const table = screen.getByRole("table");
     expect(table).toHaveClass("min-w-[1050px]", "table-fixed");
-    expect(
-      Array.from(table.querySelectorAll("col"), (column) => column.className),
-    ).toEqual([
+    // eslint-disable-next-line testing-library/no-node-access -- Column widths are set on col elements, which have no accessible role.
+    const columns = table.querySelectorAll("col");
+    expect(Array.from(columns, (column) => column.className)).toEqual([
       "w-[220px]",
       "w-[150px]",
       "w-[110px]",
@@ -241,12 +241,10 @@ describe("movie library", () => {
     );
 
     expect(await screen.findByText("0 · Zero elements")).toBeVisible();
-    expect(
-      Array.from(
-        screen.getByRole("table").querySelectorAll("col"),
-        (column) => column.className,
-      ),
-    ).toEqual([
+    const table = screen.getByRole("table");
+    // eslint-disable-next-line testing-library/no-node-access -- Column widths are set on col elements, which have no accessible role.
+    const columns = table.querySelectorAll("col");
+    expect(Array.from(columns, (column) => column.className)).toEqual([
       "w-[220px]",
       "w-[150px]",
       "w-[110px]",
