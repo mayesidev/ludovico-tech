@@ -146,8 +146,10 @@ describe("application authorization presentation", () => {
     ).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Roll What’s Next" }),
-    ).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add a Movie" })).toBeNull();
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add a Movie" }),
+    ).not.toBeInTheDocument();
     expect(api.home).toHaveBeenCalledOnce();
 
     const library = screen.getByRole("link", { name: "Library" });
@@ -161,8 +163,12 @@ describe("application authorization presentation", () => {
       screen.getByRole("heading", { level: 1, name: "Test Movie" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Test Saga")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Order" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Edit" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Order" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Return to Library" }),
     ).toHaveAttribute("href", "/library");
@@ -180,7 +186,9 @@ describe("application authorization presentation", () => {
       screen.getByRole("heading", { level: 1, name: "Credits" }),
     ).toBeVisible();
     expect(credits).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByRole("contentinfo", { hidden: true })).toBeNull();
+    expect(
+      screen.queryByRole("contentinfo", { hidden: true }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows contributor controls to an authenticated visitor and logs out safely", async () => {
@@ -217,7 +225,7 @@ describe("application authorization presentation", () => {
     expect(api.logout).toHaveBeenCalledOnce();
     expect(
       screen.queryByRole("button", { name: "Roll What’s Next" }),
-    ).toBeNull();
+    ).not.toBeInTheDocument();
   });
 
   it("opens the newly added movie's details", async () => {
@@ -239,7 +247,9 @@ describe("application authorization presentation", () => {
     await waitFor(() =>
       expect(window.location.pathname).toBe("/movies/movie-id"),
     );
-    expect(screen.queryByRole("dialog", { name: "Add a Movie" })).toBeNull();
+    expect(
+      screen.queryByRole("dialog", { name: "Add a Movie" }),
+    ).not.toBeInTheDocument();
     expect(
       await screen.findByRole("heading", { level: 1, name: "Test Movie" }),
     ).toBeVisible();
@@ -273,7 +283,7 @@ describe("application authorization presentation", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "Dismiss Error" }),
     );
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(dialog).toBeVisible();
     expect(title).toHaveValue("Existing TMDB Movie");
   });
@@ -301,7 +311,7 @@ describe("application authorization presentation", () => {
     expect(screen.getByRole("button", { name: /^Sign In$/ })).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Roll What’s Next" }),
-    ).toBeNull();
+    ).not.toBeInTheDocument();
     expect(api.authMe).toHaveBeenCalledTimes(2);
   });
 
@@ -375,7 +385,7 @@ describe("application authorization presentation", () => {
       vi.advanceTimersByTime(POSTER_REVEAL_DURATION_MS);
       await Promise.resolve();
     });
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("prepares one bounded reel when Strict Mode replays effects", async () => {
@@ -579,7 +589,7 @@ describe("active route responses", () => {
       expect(
         screen.getByRole("heading", { name: "Other Movie" }),
       ).toBeVisible();
-      expect(screen.queryByText("Old request failed")).toBeNull();
+      expect(screen.queryByText("Old request failed")).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Edit Movie" }));
       fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
       await waitFor(() =>
@@ -608,7 +618,7 @@ describe("active route responses", () => {
       screen.queryByRole("heading", {
         name: /Test Movie|Other Movie|Movie Not Found/,
       }),
-    ).toBeNull();
+    ).not.toBeInTheDocument();
     await act(async () => current.resolve({ movie: otherMovie }));
     expect(screen.getByRole("heading", { name: "Other Movie" })).toBeVisible();
   });
@@ -626,7 +636,9 @@ describe("active route responses", () => {
     expect(await screen.findByText("Current request failed")).toBeVisible();
     await act(async () => old.resolve({ movie: movieDetail }));
     expect(screen.getByText("Current request failed")).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Test Movie" })).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "Test Movie" }),
+    ).not.toBeInTheDocument();
   });
 
   it("clears a current movie error when a mutation refresh confirms it is missing", async () => {
@@ -664,7 +676,9 @@ describe("active route responses", () => {
     expect(
       screen.getByRole("heading", { name: "Movie Not Found" }),
     ).toBeVisible();
-    expect(screen.queryByText("Temporary movie failure")).toBeNull();
+    expect(
+      screen.queryByText("Temporary movie failure"),
+    ).not.toBeInTheDocument();
   });
 
   it.each(["success", "not found"])(

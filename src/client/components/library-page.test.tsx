@@ -94,7 +94,9 @@ describe("movie library", () => {
       await earlier;
     });
     expect(screen.getByRole("link", { name: "Zulu Movie" })).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Alpha Movie" })).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: "Alpha Movie" }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders the bounded server page with catalog-wide totals and links", async () => {
@@ -160,7 +162,7 @@ describe("movie library", () => {
       ),
     );
     expect(await screen.findByText("Zulu Movie")).toBeVisible();
-    expect(screen.queryByText("Alpha Movie")).toBeNull();
+    expect(screen.queryByText("Alpha Movie")).not.toBeInTheDocument();
 
     await user.clear(
       screen.getByRole("textbox", { name: "Search movie library" }),
@@ -257,10 +259,12 @@ describe("movie library", () => {
     renderLibrary(false);
 
     const table = await screen.findByRole("table");
-    expect(within(table).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(
+      within(table).queryByRole("button", { name: "Edit" }),
+    ).not.toBeInTheDocument();
     expect(
       within(table).queryByRole("columnheader", { name: "Actions" }),
-    ).toBeNull();
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("heading", { level: 1, name: "Library" }),
     ).toBeVisible();

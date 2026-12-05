@@ -88,7 +88,7 @@ describe("TMDB choice and lookup lifetime", () => {
       };
       expect(titleInput()).toHaveValue(expected.title);
       expect(idInput()).toHaveValue(expected.tmdbId);
-      expect(screen.queryByText(/Confirmed:/)).toBeNull();
+      expect(screen.queryByText(/Confirmed:/)).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(onSave).toHaveBeenCalledWith(expected);
     },
@@ -110,13 +110,15 @@ describe("TMDB choice and lookup lifetime", () => {
       "Movie not found",
     );
     fireEvent.change(idInput(), { target: { value: "7" } });
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Check ID" }));
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Confirmed: Chosen Movie (TMDB #7)",
     );
     expect(screen.getByRole("status")).toHaveFocus();
-    expect(screen.queryByRole("button", { name: "Check ID" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Check ID" }),
+    ).not.toBeInTheDocument();
     await user.tab();
     expect(screen.getByRole("button", { name: "Remove Match" })).toHaveFocus();
     await user.keyboard("{Enter}");
@@ -156,8 +158,8 @@ describe("TMDB choice and lookup lifetime", () => {
       expect(idInput()).toHaveValue("7");
       expect(
         screen.queryByRole("button", { name: /Chosen Movie|Old result/ }),
-      ).toBeNull();
-      expect(screen.queryByRole("alert")).toBeNull();
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     },
   );
 
@@ -172,7 +174,9 @@ describe("TMDB choice and lookup lifetime", () => {
     fireEvent.click(screen.getByRole("button", { name: "Search TMDB" }));
     fireEvent.click(result);
     await act(async () => next.resolve({ results: [candidate] }));
-    expect(screen.queryByRole("button", { name: /Chosen Movie/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Chosen Movie/ }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveFocus();
   });
 
@@ -198,7 +202,7 @@ describe("TMDB choice and lookup lifetime", () => {
       });
       expect(titleInput()).toHaveValue("Chosen Movie");
       expect(idInput()).toHaveValue("7");
-      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(onAuthExpired).not.toHaveBeenCalled();
     },
   );
@@ -223,7 +227,7 @@ describe("TMDB choice and lookup lifetime", () => {
     await waitFor(() => expect(onAuthExpired).toHaveBeenCalledOnce());
     fireEvent.change(titleInput(), { target: { value: "New query" } });
     await act(async () => refresh.resolve());
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(titleInput()).toHaveValue("New query");
   });
 });

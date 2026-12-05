@@ -82,7 +82,7 @@ describe("collection details", () => {
         run={run}
       />,
     );
-    expect(screen.queryByText(/Creating User/)).toBeNull();
+    expect(screen.queryByText(/Creating User/)).not.toBeInTheDocument();
   });
 
   it("uses date added before a custom order is saved", () => {
@@ -149,8 +149,12 @@ describe("collection details", () => {
     expect(
       screen.getByRole("heading", { level: 2, name: "Collection Order" }),
     ).toBeVisible();
-    expect(screen.queryByText("Using the saved collection order.")).toBeNull();
-    expect(screen.queryByText(/Related TMDB Collection/)).toBeNull();
+    expect(
+      screen.queryByText("Using the saved collection order."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Related TMDB Collection/),
+    ).not.toBeInTheDocument();
 
     await user.click(
       screen.getByRole("button", { name: "Move Second Movie Up" }),
@@ -219,8 +223,12 @@ describe("collection details", () => {
       />,
     );
 
-    expect(screen.queryByRole("button", { name: /Move/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Save Order" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Move/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Save Order" }),
+    ).not.toBeInTheDocument();
     await user.click(
       screen.getByRole("button", { name: "Sign In to Set the Order" }),
     );
