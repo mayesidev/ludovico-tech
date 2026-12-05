@@ -4,6 +4,7 @@ import vitest from "@vitest/eslint-plugin";
 import reactDoctor from "eslint-plugin-react-doctor";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
+import testingLibrary from "eslint-plugin-testing-library";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
@@ -89,5 +90,9 @@ export default tseslint.config(
   {
     ...vitest.configs.recommended,
     files: ["{scripts,src,test}/**/*.test.{ts,tsx}"],
+  },
+  {
+    ...testingLibrary.configs["flat/react"],
+    files: ["src/client/**/*.test.{ts,tsx}"],
   },
 );

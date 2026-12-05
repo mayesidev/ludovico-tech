@@ -121,17 +121,19 @@ describe("movie library", () => {
       "https://www.imdb.com/title/tt0133093/",
     );
     const table = screen.getByRole("table");
-    expect(table).toHaveClass("min-w-[1050px]", "table-fixed");
-    expect(
-      Array.from(table.querySelectorAll("col"), (column) => column.className),
-    ).toEqual([
-      "w-[220px]",
-      "w-[150px]",
-      "w-[110px]",
-      "w-[130px]",
-      "w-[150px]",
-      "w-[170px]",
-    ]);
+    const headers = within(table).getAllByRole("columnheader");
+    const columnNames = [
+      /^Title\b/,
+      "Collection",
+      "Release",
+      "Date Added",
+      "Rating",
+      "Links",
+    ];
+    expect(headers).toHaveLength(columnNames.length);
+    for (const [index, name] of columnNames.entries()) {
+      expect(headers[index]).toHaveAccessibleName(name);
+    }
   });
 
   it("debounces whole-library search and requests server sorting", async () => {
@@ -241,21 +243,12 @@ describe("movie library", () => {
     );
 
     expect(await screen.findByText("0 · Zero elements")).toBeVisible();
+    const table = screen.getByRole("table");
     expect(
-      Array.from(
-        screen.getByRole("table").querySelectorAll("col"),
-        (column) => column.className,
-      ),
-    ).toEqual([
-      "w-[220px]",
-      "w-[150px]",
-      "w-[110px]",
-      "w-[130px]",
-      "w-[150px]",
-      "w-[170px]",
-      "w-[120px]",
-    ]);
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+      within(table).getByRole("columnheader", { name: "Actions" }),
+    ).toBeVisible();
+    const movieRow = within(table).getByRole("row", { name: /Zero Movie/ });
+    await user.click(within(movieRow).getByRole("button", { name: "Edit" }));
     expect(onEdit).toHaveBeenCalledWith(zeroRatedMovie);
   });
 

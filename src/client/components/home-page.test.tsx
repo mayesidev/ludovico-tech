@@ -119,14 +119,10 @@ describe("home workflows", () => {
         name: "Batman (Director's Cut) (2020)",
       }),
     ).toBeVisible();
-    expect(
-      screen.getByLabelText("No poster available for Batman (Director's Cut)"),
-    ).toBeVisible();
-    expect(
-      screen
-        .getByLabelText("No poster available for Batman (Director's Cut)")
-        .querySelector(".lucide-ticket"),
-    ).not.toBeNull();
+    const poster = screen.getByLabelText(
+      "No poster available for Batman (Director's Cut)",
+    );
+    expect(poster).toBeVisible();
   });
 
   it("shows the persisted top cast and directors for at-a-glance recognition", () => {
@@ -166,16 +162,16 @@ describe("home workflows", () => {
     expect(screen.queryByText("Starring")).toBeNull();
   });
 
-  it("lets a single available credit field use the full row", () => {
+  it("shows cast credits when no directing credits are available", () => {
     renderHome({
       nowShowing: nowShowing({
         cast: [{ tmdbId: 1, name: "Only Actor" }],
       }),
     });
 
-    expect(screen.getByText("Starring").closest("dl")).toHaveClass(
-      "feature-credits-single",
-    );
+    expect(screen.getByText("Starring")).toBeVisible();
+    expect(screen.getByText("Only Actor")).toBeVisible();
+    expect(screen.queryByText("Directed by")).toBeNull();
   });
 
   it("exposes title length for responsive feature-title scaling", () => {
@@ -405,7 +401,7 @@ describe("home workflows", () => {
     expect(screen.queryByText("Now Showing", { selector: "p" })).toBeNull();
   });
 
-  it("places the framed poster before the title", () => {
+  it("places the poster before the title in reading order", () => {
     renderHome();
 
     const title = screen.getByRole("heading", {
@@ -419,7 +415,6 @@ describe("home workflows", () => {
     expect(poster.compareDocumentPosition(title)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
-    expect(poster.closest(".poster-frame")).not.toBeNull();
   });
 
   it("places the collection below the linked title", () => {

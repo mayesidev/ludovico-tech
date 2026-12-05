@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useRef,
   useState,
   type Dispatch,
@@ -510,6 +511,7 @@ function RefreshScheduleCard({
   summary: TmdbRefreshSummary;
 }) {
   const { schedule, counts } = summary;
+  const countId = useId();
   const {
     batchSizeInput,
     intervalMinutesInput,
@@ -532,22 +534,27 @@ function RefreshScheduleCard({
 
   return (
     <Card className="mb-8 overflow-hidden">
-      <div className="grid grid-cols-2 divide-x divide-y divide-border-subtle sm:grid-cols-5 sm:divide-y-0">
+      <dl className="grid grid-cols-2 divide-x divide-y divide-border-subtle sm:grid-cols-5 sm:divide-y-0">
         {[
           ["Linked", counts.linked],
           ["Not linked (excluded)", counts.unlinked],
           ["Pending", counts.pending],
           ["Current", counts.current],
           ["Failed", counts.failed],
-        ].map(([label, value]) => (
+        ].map(([label, value], index) => (
           <div className="px-5 py-4" key={label}>
-            <p className="ui-label text-text-muted">{label}</p>
-            <p className="mt-1 font-heading text-2xl text-text-primary">
+            <dt className="ui-label text-text-muted" id={`${countId}-${index}`}>
+              {label}
+            </dt>
+            <dd
+              aria-labelledby={`${countId}-${index}`}
+              className="mt-1 font-heading text-2xl text-text-primary"
+            >
               {value}
-            </p>
+            </dd>
           </div>
         ))}
-      </div>
+      </dl>
       <div className="border-t border-border-subtle px-5 py-3 text-xs text-text-muted">
         Current fetch contract:{" "}
         <span
