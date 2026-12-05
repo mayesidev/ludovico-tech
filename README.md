@@ -57,7 +57,7 @@ pnpm build
 For browser changes:
 
 ```sh
-pnpm exec playwright install chromium
+pnpm exec playwright install chromium firefox webkit
 pnpm test:e2e
 ```
 

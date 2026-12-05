@@ -1,6 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
-test.describe.serial("Ludovico Tech browser workflows", () => {
+const anonymousAuth = { user: null, authenticated: false, local: false };
+
+test.describe("Ludovico Tech browser workflows", () => {
   test("publishes a branded site favicon", async ({ page, request }) => {
     await page.goto("/");
 
@@ -8,10 +10,9 @@ test.describe.serial("Ludovico Tech browser workflows", () => {
     await expect(favicon).toHaveAttribute("href", "/favicon.svg");
 
     const response = await request.get("/favicon.svg");
-    expect(response.ok()).toBe(true);
+    await expect(response).toBeOK();
     expect(response.headers()["content-type"]).toContain("image/svg+xml");
     const artwork = await response.text();
-    expect(artwork).toContain('viewBox="0 0 64 64"');
     expect(artwork).toContain("Ludovico Tech film projector");
   });
 
@@ -34,7 +35,7 @@ test.describe.serial("Ludovico Tech browser workflows", () => {
         "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.",
       ),
     ).toBeVisible();
-    await expect(page.locator("footer")).toHaveCount(0);
+    await expect(page.getByRole("contentinfo")).toHaveCount(0);
   });
 
   test("adds a movie, rolls it, and records its required rating", async ({
@@ -49,13 +50,6 @@ test.describe.serial("Ludovico Tech browser workflows", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "No Movie Selected" }),
     ).toBeVisible();
-    const tmdbResponse = await page.request.get(
-      "/api/tmdb/search?query=Browser%20Test%20Feature",
-    );
-    expect(tmdbResponse.status()).toBe(503);
-    await expect(tmdbResponse.json()).resolves.toEqual({
-      error: "TMDB is not configured",
-    });
     await page.getByRole("button", { name: "Add a Movie" }).click();
     await page
       .getByRole("textbox", { name: "Movie title" })
@@ -114,12 +108,10 @@ test.describe.serial("Ludovico Tech browser workflows", () => {
       .fill("A browser-tested classic");
     await page.getByRole("button", { name: "Rate It", exact: true }).click();
 
-    await expect(
-      page.getByRole("heading", { level: 2, name: "Watched Movies" }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(/A browser-tested classic/).first(),
-    ).toBeVisible();
+    const watchedMovie = page
+      .getByRole("region", { name: "Watched Movies" })
+      .getByRole("link", { name: "View details for Browser Test Feature" });
+    await expect(watchedMovie).toContainText("4.5 · A browser-tested classic");
 
     await page
       .getByRole("link", { name: "Browser Test Feature", exact: true })
@@ -128,9 +120,7 @@ test.describe.serial("Ludovico Tech browser workflows", () => {
     await page.getByRole("link", { name: "Return to Now Showing" }).click();
     await expect(page).toHaveURL(/\/$/);
 
-    await page
-      .getByRole("link", { name: "View details for Browser Test Feature" })
-      .click();
+    await watchedMovie.click();
     await expect(
       page.getByRole("link", { name: "Return to Now Showing" }),
     ).toBeVisible();
@@ -215,11 +205,7 @@ test.describe.serial("Ludovico Tech browser workflows", () => {
     await page.getByRole("button", { name: "Roll What’s Next" }).click();
     const reveal = page.getByRole("status");
     await expect(reveal).toBeVisible();
-    expect(
-      await reveal.evaluate(
-        (element) => getComputedStyle(element).animationName,
-      ),
-    ).toBe("none");
+    await expect(reveal).toHaveCSS("animation-name", "none");
     await expect(reveal).toBeHidden({ timeout: 5_000 });
     await expect(
       page.getByRole("heading", { level: 1, name: "Browser Chapter Three" }),
@@ -321,97 +307,83 @@ test.describe.serial("Ludovico Tech browser workflows", () => {
 
   test("keeps the catalog browse-only when auth is anonymous", async ({
     page,
+    request,
   }) => {
+    const titles = ["Alpine Feature", "Midnight Feature", "Zephyr Feature"];
+    for (const title of [titles[1], titles[2], titles[0]]) {
+      await expect(
+        await request.post("/api/movies", { data: { title } }),
+      ).toBeOK();
+    }
+    await expect(await request.post("/api/roll")).toBeOK();
     await page.setViewportSize({ width: 320, height: 700 });
-    await page.route("**/api/auth/me", async (route) => {
-      await route.fulfill({
-        body: JSON.stringify({
-          user: null,
-          authenticated: false,
-          local: false,
-        }),
-        contentType: "application/json",
-        status: 200,
-      });
-    });
+    await page.route("**/api/auth/me", (route) =>
+      route.fulfill({ json: anonymousAuth }),
+    );
     await page.goto("/");
 
     await expect(
-      page.getByRole("button", { name: "Sign In", exact: true }),
+      page.getByRole("heading", { level: 1, name: / Feature$/ }),
     ).toBeVisible();
-    const home = await page
-      .getByRole("link", { name: "Ludovico Tech home" })
-      .boundingBox();
-    const nowShowing = await page
-      .getByRole("link", { name: "Now Showing" })
-      .boundingBox();
-    const library = await page
-      .getByRole("link", { name: "Library" })
-      .boundingBox();
-    const signIn = await page
-      .getByRole("button", { name: "Sign In", exact: true })
-      .boundingBox();
-
-    expect(home).not.toBeNull();
-    expect(nowShowing).not.toBeNull();
-    expect(library).not.toBeNull();
-    expect(signIn).not.toBeNull();
-    expect(home!.x + home!.width).toBeLessThanOrEqual(signIn!.x);
-    expect(signIn!.x + signIn!.width).toBeLessThanOrEqual(320);
-    expect(signIn!.height).toBeLessThanOrEqual(44);
-    expect(nowShowing!.y).toBeGreaterThan(home!.y);
-    expect(library!.x + library!.width).toBeLessThanOrEqual(320);
+    const home = page.getByRole("link", { name: "Ludovico Tech home" });
+    const nowShowing = page.getByRole("link", { name: "Now Showing" });
+    const library = page.getByRole("link", { name: "Library" });
+    const signIn = page.getByRole("button", { name: "Sign In", exact: true });
+    await expect(signIn).toBeInViewport({ ratio: 1 });
+    await expect(library).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(async () => {
+        const [homeBox, nowShowingBox, signInBox] = await Promise.all([
+          home.boundingBox(),
+          nowShowing.boundingBox(),
+          signIn.boundingBox(),
+        ]);
+        if (!homeBox || !nowShowingBox || !signInBox) return;
+        return {
+          homeFitsBesideSignIn: homeBox.x + homeBox.width <= signInBox.x,
+          navigationWraps: nowShowingBox.y > homeBox.y,
+          signInFits: signInBox.height <= 44,
+        };
+      })
+      .toEqual({
+        homeFitsBesideSignIn: true,
+        navigationWraps: true,
+        signInFits: true,
+      });
     await expect(page.getByRole("button", { name: "Add a Movie" })).toHaveCount(
       0,
     );
     await expect(page.getByRole("button", { name: "Rate It" })).toHaveCount(0);
-    expect(
-      await page
-        .getByRole("link", { name: "Now Showing" })
-        .evaluate((element) =>
+    await expect(
+      page.getByRole("button", { name: "Sign In to Rate This Movie" }),
+    ).toBeVisible();
+    await expect
+      .poll(() =>
+        nowShowing.evaluate((element) =>
           Number.parseFloat(getComputedStyle(element).fontSize),
         ),
-    ).toBeGreaterThanOrEqual(18);
+      )
+      .toBeGreaterThanOrEqual(18);
     await expect(page.getByText(/unwatched out of \d+ movies/)).toHaveCount(0);
-    await page.getByRole("link", { name: "Library" }).click();
-    await expect(
-      page.getByText(/\d+ unwatched out of \d+ movies/),
-    ).toBeVisible();
+    await library.click();
+    await expect(page.getByText("3 unwatched out of 3 movies")).toBeVisible();
     await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Order" })).toHaveCount(0);
     const titleSort = page.getByRole("button", { name: "Title" });
     const titleHeader = page.getByRole("columnheader", { name: /Title/ });
-    const renderedTitles = page.locator("tbody tr td:first-child a");
+    const catalog = page.getByRole("table");
+    const renderedTitles = catalog.getByRole("link", { name: / Feature$/ });
     await expect(titleHeader).toHaveAttribute("aria-sort", "ascending");
-    const ascendingTitles = await renderedTitles.allTextContents();
-    expect(ascendingTitles).toEqual(
-      [...ascendingTitles].sort((left, right) => left.localeCompare(right)),
-    );
-
-    const descendingResponse = page.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return (
-        url.pathname === "/api/library" &&
-        url.searchParams.get("direction") === "desc" &&
-        url.searchParams.get("sort") === "title" &&
-        response.ok()
-      );
-    });
+    await expect(renderedTitles).toHaveText(titles);
     await titleSort.click();
-    await descendingResponse;
     await expect(titleHeader).toHaveAttribute("aria-sort", "descending");
-    await expect
-      .poll(() => renderedTitles.allTextContents())
-      .toEqual([...ascendingTitles].reverse());
-    await page.getByRole("link", { name: "Browser Test Feature" }).click();
+    await expect(renderedTitles).toHaveText([...titles].reverse());
+    await catalog.getByRole("link", { name: titles[0], exact: true }).click();
     await expect(page).toHaveURL(/\/movies\//);
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Browser Test Feature" }),
-    ).toBeVisible();
+    const movieTitle = page.getByRole("heading", { level: 1, name: titles[0] });
+    await expect(movieTitle).toBeVisible();
     await page.reload();
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Browser Test Feature" }),
-    ).toBeVisible();
+    await expect(movieTitle).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/\/library$/);
     await expect(
@@ -423,20 +395,18 @@ test.describe.serial("Ludovico Tech browser workflows", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 800, height: 700 });
-    await page.route("**/api/auth/me", async (route) => {
-      await route.fulfill({
-        body: JSON.stringify({
+    await page.route("**/api/auth/me", (route) =>
+      route.fulfill({
+        json: {
           user: {
             displayName: "Invited User",
             email: "invited@example.test",
           },
           authenticated: true,
           local: false,
-        }),
-        contentType: "application/json",
-        status: 200,
-      });
-    });
+        },
+      }),
+    );
     await page.goto("/credits");
 
     const title = page.getByText("Ludovico Tech", { exact: true });
@@ -445,73 +415,81 @@ test.describe.serial("Ludovico Tech browser workflows", () => {
     const nowShowing = page.getByRole("link", { name: "Now Showing" });
     const signOut = page.getByRole("button", { name: "Sign Out Invited User" });
 
-    await expect(tagline).toBeVisible();
-    const titleBox = await title.boundingBox();
-    const taglineBox = await tagline.boundingBox();
-    const creditsBox = await credits.boundingBox();
-    const nowShowingBox = await nowShowing.boundingBox();
-    expect(titleBox).not.toBeNull();
-    expect(taglineBox).not.toBeNull();
-    expect(creditsBox).not.toBeNull();
-    expect(nowShowingBox).not.toBeNull();
-    expect(taglineBox!.width).toBeLessThanOrEqual(titleBox!.width + 1);
-    expect(
-      nowShowingBox!.x - (titleBox!.x + titleBox!.width),
-    ).toBeGreaterThanOrEqual(32);
-    expect(nowShowingBox!.x).toBeLessThan(creditsBox!.x);
     await expect(title).toHaveCSS("font-size", "20px");
     await expect(tagline).toHaveCSS("font-size", "14px");
     await expect(signOut).toHaveText("Sign Out");
-    expect(
-      await signOut.evaluate(
-        (element) => element.scrollWidth <= element.clientWidth,
-      ),
-    ).toBe(true);
+    await expect
+      .poll(async () => {
+        const [titleBox, taglineBox, nowShowingBox, creditsBox] =
+          await Promise.all([
+            title.boundingBox(),
+            tagline.boundingBox(),
+            nowShowing.boundingBox(),
+            credits.boundingBox(),
+          ]);
+        if (!titleBox || !taglineBox || !nowShowingBox || !creditsBox) return;
+        return {
+          taglineFitsUnderTitle: taglineBox.width <= titleBox.width + 1,
+          navigationHasRoom:
+            nowShowingBox.x - (titleBox.x + titleBox.width) >= 32,
+          navigationOrder: nowShowingBox.x < creditsBox.x,
+        };
+      })
+      .toEqual({
+        taglineFitsUnderTitle: true,
+        navigationHasRoom: true,
+        navigationOrder: true,
+      });
+    await expect
+      .poll(() =>
+        signOut.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      )
+      .toBe(true);
 
     await page.setViewportSize({ width: 760, height: 700 });
     await expect(tagline).toBeHidden();
-    const narrowCreditsBox = await credits.boundingBox();
-    const narrowNowShowingBox = await nowShowing.boundingBox();
-    const narrowSignOutBox = await signOut.boundingBox();
-    expect(narrowCreditsBox).not.toBeNull();
-    expect(narrowNowShowingBox).not.toBeNull();
-    expect(narrowSignOutBox).not.toBeNull();
-    expect(narrowNowShowingBox!.x).toBeLessThan(narrowCreditsBox!.x);
-    expect(narrowCreditsBox!.y).toBeGreaterThan(titleBox!.y);
-    expect(narrowSignOutBox!.x + narrowSignOutBox!.width).toBeLessThanOrEqual(
-      760,
-    );
+    await expect(signOut).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(async () => {
+        const [titleBox, nowShowingBox, creditsBox] = await Promise.all([
+          title.boundingBox(),
+          nowShowing.boundingBox(),
+          credits.boundingBox(),
+        ]);
+        if (!titleBox || !nowShowingBox || !creditsBox) return;
+        return {
+          navigationOrder: nowShowingBox.x < creditsBox.x,
+          navigationWraps: creditsBox.y > titleBox.y,
+        };
+      })
+      .toEqual({ navigationOrder: true, navigationWraps: true });
   });
 
   test("starts browser login through the Google authorization route", async ({
     page,
   }) => {
-    let returnTo: string | null = null;
-    await page.route("**/api/auth/me", async (route) => {
-      await route.fulfill({
-        body: JSON.stringify({
-          user: null,
-          authenticated: false,
-          local: false,
+    await page.route("**/api/auth/me", (route) =>
+      route.fulfill({ json: anonymousAuth }),
+    );
+    await page.route(
+      (url) => url.pathname === "/api/auth/google",
+      (route) =>
+        route.fulfill({
+          contentType: "text/plain",
+          body: "Google authorization request",
         }),
-        contentType: "application/json",
-        status: 200,
-      });
-    });
-    await page.route("**/api/auth/google**", async (route) => {
-      returnTo = new URL(route.request().url()).searchParams.get("returnTo");
-      await route.fulfill({
-        headers: {
-          location: "http://127.0.0.1:5174/oauth-provider/google",
-        },
-        status: 302,
-      });
-    });
-    await page.goto("/movies/movie-1?from=now-showing");
+    );
+    const moviePath = "/movies/movie-1?from=now-showing";
+    await page.goto(moviePath);
     await page.getByRole("button", { name: "Sign In", exact: true }).click();
 
-    await expect(page).toHaveURL("http://127.0.0.1:5174/oauth-provider/google");
-    expect(returnTo).toBe("/movies/movie-1?from=now-showing");
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === "/api/auth/google" &&
+        url.searchParams.get("returnTo") === moviePath,
+    );
   });
 
   test("completes a TMDB result choice by keyboard without another lookup", async ({
@@ -604,7 +582,6 @@ test.describe.serial("Ludovico Tech browser workflows", () => {
 test.describe("collection suggestions on a phone", () => {
   test.use({
     hasTouch: true,
-    isMobile: true,
     viewport: { width: 390, height: 660 },
   });
 

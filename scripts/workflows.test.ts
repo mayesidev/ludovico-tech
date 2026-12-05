@@ -64,7 +64,7 @@ describe("complete CI and deployment gates", () => {
   it("keeps expensive application checks behind conservative path classification", () => {
     const source = workflow("ci.yml");
     const fullVerificationSteps = [
-      "Install Playwright browser",
+      "Install Playwright browsers",
       "Validate Cloudflare configuration isolation",
       "Lint",
       "Typecheck",
