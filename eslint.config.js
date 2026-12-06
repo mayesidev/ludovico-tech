@@ -1,4 +1,5 @@
 import js from "@eslint/js";
+import json from "@eslint/json";
 import hono from "@hono/eslint-config";
 import { plugin as shadcn } from "@shadcn/lint";
 import vitest from "@vitest/eslint-plugin";
@@ -7,10 +8,11 @@ import reactDoctor from "eslint-plugin-react-doctor";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import testingLibrary from "eslint-plugin-testing-library";
+import { defineConfig } from "eslint/config";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
-export default tseslint.config(
+export default defineConfig(
   {
     ignores: [
       ".agents/**",
@@ -26,8 +28,10 @@ export default tseslint.config(
       "test-results/**",
     ],
   },
-  js.configs.recommended,
-  ...tseslint.configs.recommended,
+  {
+    files: ["**/*.{js,mjs,cjs,ts,tsx,mts,cts}"],
+    extends: [js.configs.recommended, tseslint.configs.recommended],
+  },
   {
     files: ["src/worker/**/*.ts"],
     extends: hono,
@@ -54,6 +58,20 @@ export default tseslint.config(
         { allowConstantExport: true },
       ],
     },
+  },
+  {
+    files: ["**/*.json"],
+    ignores: ["tsconfig.json"],
+    plugins: { json },
+    language: "json/json",
+    extends: ["json/recommended"],
+  },
+  {
+    files: ["**/*.jsonc", "tsconfig.json"],
+    plugins: { json },
+    language: "json/jsonc",
+    languageOptions: { allowTrailingCommas: true },
+    extends: ["json/recommended"],
   },
   {
     ...reactDoctor.configs.recommended,
