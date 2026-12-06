@@ -98,7 +98,6 @@ button {
 .feature-title {
   font-size: clamp(1.75rem, var(--movie-title-size), 3rem);
   line-height: 0.96;
-  /* eslint-disable-next-line css/use-baseline -- Normal wrapping is the fallback. */
   text-wrap: balance;
 }
 
@@ -171,7 +170,6 @@ button {
   }
 
   .feature-credits {
-    /* eslint-disable-next-line css/use-baseline -- Grid track sizing supports fit-content(). */
     grid-template-columns: fit-content(30%) minmax(0, 1fr);
   }
 
@@ -306,12 +304,10 @@ button {
   *,
   *::before,
   *::after {
-    /* eslint-disable css/no-important -- Reduced motion must override component motion styles. */
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-    /* eslint-enable css/no-important */
   }
 
   .reveal {
