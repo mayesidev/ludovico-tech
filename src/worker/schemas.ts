@@ -25,9 +25,9 @@ const versionReferenceUrl = z
   .string()
   .trim()
   .max(2048)
-  .url()
+  .check(z.url())
   .refine((value) => ["http:", "https:"].includes(new URL(value).protocol), {
-    message: "Use an HTTP or HTTPS version reference URL",
+    error: "Use an HTTP or HTTPS version reference URL",
   })
   .optional()
   .nullable();
@@ -80,7 +80,7 @@ export const libraryQueryInput = z.object({
     .number()
     .int()
     .refine((value) => [25, 50, 100].includes(value), {
-      message: "Page size must be 25, 50, or 100",
+      error: "Page size must be 25, 50, or 100",
     })
     .default(50),
   search: z.string().trim().max(200).default(""),

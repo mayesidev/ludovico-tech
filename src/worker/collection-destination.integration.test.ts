@@ -1,9 +1,11 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { overrideD1 } from "../../test/override-d1";
 import type { AppEnv } from "./env";
-import { createApp } from "./index";
 import type { TmdbMovieResult } from "./tmdb";
 import { replaceTmdbDataStatements } from "./tmdb-data";
+
+import { createApp } from "./index";
 
 const app = createApp();
 const timestamp = "2026-09-14T00:00:00.000Z";
@@ -99,17 +101,16 @@ const pauseNextBatch = () => {
     release: released.resolve,
     bindings: {
       ...bindings(),
-      DB: {
-        prepare: (query: string) => env.DB.prepare(query),
-        batch: async (statements: D1PreparedStatement[]) => {
+      DB: overrideD1(env.DB, {
+        batch: async <T>(statements: D1PreparedStatement[]) => {
           if (!paused) {
             paused = true;
             entered.resolve();
             await released.promise;
           }
-          return env.DB.batch(statements);
+          return env.DB.batch<T>(statements);
         },
-      } as D1Database,
+      }),
     },
   };
 };
@@ -456,10 +457,11 @@ describe("explicit collection destinations", () => {
     "rolls back mixed metadata, attribution, and source cleanup on membership failure with sole source=%s",
     async (soleSource) => {
       await seed(true);
-      if (soleSource)
+      if (soleSource) {
         await env.DB.prepare(
           "DELETE FROM collection_memberships WHERE movie_id = 'source-anchor'",
         ).run();
+      }
       // Warm auth before the snapshot; user creation and provider cache are outside
       // the catalog mutation batch and are not part of its rollback contract.
       expect((await request({ imdbId: "tt1000001" })).status).toBe(200);

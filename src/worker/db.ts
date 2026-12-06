@@ -2,7 +2,7 @@ import { attributionDisplayName } from "./attribution";
 import type { AppEnv } from "./env";
 import { createRandomIndexSampler } from "./random-sample";
 
-export type MovieRow = {
+export interface MovieRow {
   id: string;
   title: string;
   added_at: string;
@@ -23,17 +23,17 @@ export type MovieRow = {
   collection_name?: string | null;
   collection_position?: number | null;
   collection_order_confirmed?: number | null;
-};
+}
 
-export type CollectionRow = {
+export interface CollectionRow {
   id: string;
   name: string;
   order_confirmed: number;
   created_at: string;
   updated_at: string;
-};
+}
 
-export type NowShowingRow = {
+export interface NowShowingRow {
   id: number;
   movie_id: string | null;
   collection_id: string | null;
@@ -48,14 +48,14 @@ export type NowShowingRow = {
   rating_phrase: string | null;
   watched_at: string | null;
   collection_name: string | null;
-};
+}
 
-type AttributionRow = {
+interface AttributionRow {
   attribution_key: string | null;
   occurred_at: string | null;
   user_display_name: string | null;
   user_email: string | null;
-};
+}
 
 const mapAttribution = (row: AttributionRow) => ({
   at: row.occurred_at,
@@ -66,7 +66,7 @@ const mapAttribution = (row: AttributionRow) => ({
   ),
 });
 
-export type HomeMovieRow = {
+export interface HomeMovieRow {
   id: string;
   title: string;
   poster_path: string | null;
@@ -74,23 +74,23 @@ export type HomeMovieRow = {
   rating_score: number | null;
   rating_phrase: string | null;
   watched_at: string | null;
-};
+}
 
-export type RandomMovieRow = {
+export interface RandomMovieRow {
   collection_id: string | null;
   id: string;
   title: string;
-};
+}
 
-export type TmdbPersonReference = {
+export interface TmdbPersonReference {
   tmdbId: number;
   name: string;
-};
+}
 
-export type MovieCredits = {
+export interface MovieCredits {
   cast: TmdbPersonReference[];
   directors: TmdbPersonReference[];
-};
+}
 
 export const movieFrom = `
   FROM movies
@@ -194,7 +194,9 @@ const getMovieAudit = async (env: AppEnv["Bindings"], id: string) => {
       updated_by_display_name: string | null;
       updated_by_email: string | null;
     }>();
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
   return {
     added: mapAttribution({
       attribution_key: row.added_by,
@@ -229,7 +231,9 @@ export const getMovieDetail = async (
   includeAudit = false,
 ) => {
   const movie = await getMovie(env, id);
-  if (!movie) return null;
+  if (!movie) {
+    return null;
+  }
   return {
     ...movie,
     ...(await getMovieCredits(env, id)),
@@ -277,7 +281,9 @@ export const getNowShowingDetail = async (
 ) => {
   const current =
     selection === undefined ? await getNowShowing(env) : selection;
-  if (!current) return null;
+  if (!current) {
+    return null;
+  }
   const [credits, selectionAudit, movieAudit] = await Promise.all([
     current.movie_id
       ? getMovieCredits(env, current.movie_id)
@@ -296,8 +302,8 @@ export const getNowShowingDetail = async (
         : current.rating_score === null
           ? ("ready" as const)
           : ("watched" as const),
-    ...(includeAudit
-      ? { audit: { movie: movieAudit, rolled: selectionAudit! } }
+    ...(selectionAudit
+      ? { audit: { movie: movieAudit, rolled: selectionAudit } }
       : {}),
   };
 };
@@ -328,10 +334,14 @@ const getRandomRollCandidateRows = async <Row>(
     const slots: number[] = [];
     while (slots.length < limit - selected.length) {
       const index = sampleIndex();
-      if (index === null) break;
+      if (index === null) {
+        break;
+      }
       slots.push(index + 1);
     }
-    if (slots.length === 0) break;
+    if (slots.length === 0) {
+      break;
+    }
     const sampled = await env.DB.batch<Row>(
       slots.map((slot) =>
         env.DB.prepare(`${select} WHERE roll_candidates.slot = ?`).bind(slot),
@@ -372,13 +382,17 @@ export const getWatchedHistory = async (
     const rowIds: number[] = [];
     while (rowIds.length < limit - previous.length) {
       const index = sampleIndex();
-      if (index === null) break;
+      if (index === null) {
+        break;
+      }
       const rowId = index + 1;
       rowIds.push(
         excludedRowId !== null && rowId >= excludedRowId ? rowId + 1 : rowId,
       );
     }
-    if (rowIds.length === 0) break;
+    if (rowIds.length === 0) {
+      break;
+    }
     const sampled = await env.DB.batch<HomeMovieRow>(
       rowIds.map((rowId) =>
         env.DB.prepare(`${homeMovieSelect} WHERE ratings.rowid = ?`).bind(
@@ -401,13 +415,13 @@ export const getRandomUnwatchedMovie = async (
     JOIN movies ON movies.id = roll_candidates.movie_id
     LEFT JOIN collection_memberships ON collection_memberships.movie_id = movies.id
   `;
-  const [movie] = await getRandomRollCandidateRows<RandomMovieRow>(
+  const movies = await getRandomRollCandidateRows<RandomMovieRow>(
     env,
     select,
     1,
     randomIndex,
   );
-  return movie ?? null;
+  return movies.at(0) ?? null;
 };
 
 export const getPosterReelMovies = async (

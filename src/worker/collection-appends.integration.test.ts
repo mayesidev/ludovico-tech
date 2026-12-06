@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { overrideD1 } from "../../test/override-d1";
 import type { AppEnv } from "./env";
 import { createApp } from "./index";
 
@@ -44,17 +45,16 @@ const pauseNextBatch = () => {
     release: released.resolve,
     bindings: {
       ...env,
-      DB: {
-        prepare: (query: string) => env.DB.prepare(query),
-        batch: async (statements: D1PreparedStatement[]) => {
+      DB: overrideD1(env.DB, {
+        batch: async <T>(statements: D1PreparedStatement[]) => {
           if (!paused) {
             paused = true;
             entered.resolve();
             await released.promise;
           }
-          return env.DB.batch(statements);
+          return env.DB.batch<T>(statements);
         },
-      } as D1Database,
+      }),
     } as AppEnv["Bindings"],
   };
 };

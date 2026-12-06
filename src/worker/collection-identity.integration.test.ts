@@ -16,7 +16,7 @@ const request = async (path: string, body?: unknown, method = "POST") => {
     response,
     body: await response.json<{
       movie: { id: string; collection_id: string; collection_name: string };
-      collections: Array<{ id: string; name: string }>;
+      collections: { id: string; name: string }[];
     }>(),
   };
 };

@@ -1,5 +1,5 @@
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { getWatchedHistory } from "./db";
 
 const rate = async (movieId: string, score: number, phrase: string) => {
@@ -47,11 +47,10 @@ describe("rating watch history", () => {
         score: 5,
         phrase: "Corrected",
       });
-      expect(Date.parse(corrected!.recorded_at)).toBeGreaterThanOrEqual(before);
-      expect(Date.parse(corrected!.recorded_at)).toBeLessThanOrEqual(
-        Date.now(),
-      );
-      expect(corrected!.recorded_by).toBeTruthy();
+      assert.exists(corrected);
+      expect(Date.parse(corrected.recorded_at)).toBeGreaterThanOrEqual(before);
+      expect(Date.parse(corrected.recorded_at)).toBeLessThanOrEqual(Date.now());
+      expect(corrected.recorded_by).toBeTruthy();
       expect((await getWatchedHistory(env))[0].id).toBe("latest");
     },
   );
@@ -63,12 +62,15 @@ describe("rating watch history", () => {
     ).run();
     const before = Date.now();
     const first = await rate("first-watch", 3, "First rating");
-    expect(first!.watched_at).toBe(first!.recorded_at);
-    expect(Date.parse(first!.watched_at!)).toBeGreaterThanOrEqual(before);
-    expect(Date.parse(first!.watched_at!)).toBeLessThanOrEqual(Date.now());
+    assert.exists(first);
+    assert.exists(first.watched_at);
+    expect(first.watched_at).toBe(first.recorded_at);
+    expect(Date.parse(first.watched_at)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(first.watched_at)).toBeLessThanOrEqual(Date.now());
     const corrected = await rate("first-watch", 4, "Corrected");
-    expect(corrected!.watched_at).toBe(first!.watched_at);
-    expect(corrected!.recorded_by).toBe(first!.recorded_by);
+    assert.exists(corrected);
+    expect(corrected.watched_at).toBe(first.watched_at);
+    expect(corrected.recorded_by).toBe(first.recorded_by);
     expect((await getWatchedHistory(env))[0].id).toBe("first-watch");
   });
 });

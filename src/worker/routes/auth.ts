@@ -1,5 +1,6 @@
-import { type Hono } from "hono";
+import type { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import type { AppEnv } from "../env";
 import {
   createCodeVerifier,
   createSessionId,
@@ -15,7 +16,6 @@ import {
   sessionCookie,
   sessionIdFromRequest,
   sha256Base64Url,
-  type AppEnv,
 } from "../env";
 
 const OAUTH_LIFETIME_SECONDS = 10 * 60;
@@ -32,7 +32,9 @@ const googleJson = async (
 ): Promise<Record<string, unknown> | null> => {
   try {
     const response = await fetch(url, init);
-    if (!response.ok) return null;
+    if (!response.ok) {
+      return null;
+    }
     const value = await response.json<unknown>();
     return value && typeof value === "object"
       ? (value as Record<string, unknown>)
@@ -43,12 +45,16 @@ const googleJson = async (
 };
 
 const normalizeReturnTo = (value: string | undefined): string => {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) return "/";
+  if (!value || !value.startsWith("/") || value.startsWith("//")) {
+    return "/";
+  }
 
   try {
     const base = "https://ludovico-tech.invalid";
     const url = new URL(value, base);
-    if (url.origin !== base) return "/";
+    if (url.origin !== base) {
+      return "/";
+    }
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
     return "/";
@@ -67,7 +73,9 @@ export const registerAuthRoutes = (app: Hono<AppEnv>) => {
   });
 
   app.get("/auth/google", async (c) => {
-    if (isDevelopmentAuth(c.env)) return c.redirect("/");
+    if (isDevelopmentAuth(c.env)) {
+      return c.redirect("/");
+    }
     c.header("Cache-Control", "no-store");
     if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_REDIRECT_URI) {
       return c.text("Google OAuth is not configured", 503);
@@ -114,7 +122,9 @@ export const registerAuthRoutes = (app: Hono<AppEnv>) => {
   });
 
   app.get("/auth/google/callback", async (c) => {
-    if (isDevelopmentAuth(c.env)) return c.redirect("/");
+    if (isDevelopmentAuth(c.env)) {
+      return c.redirect("/");
+    }
     c.header("Cache-Control", "no-store");
 
     const code = c.req.query("code");
@@ -145,7 +155,9 @@ export const registerAuthRoutes = (app: Hono<AppEnv>) => {
     if (!oauthState) {
       return c.text("OAuth state expired", 400);
     }
-    if (!code) return c.text("Invalid OAuth callback", 400);
+    if (!code) {
+      return c.text("Invalid OAuth callback", 400);
+    }
 
     const tokens = await googleJson("https://oauth2.googleapis.com/token", {
       method: "POST",
@@ -176,7 +188,9 @@ export const registerAuthRoutes = (app: Hono<AppEnv>) => {
         },
       },
     );
-    if (!profile) return c.text("Authentication provider unavailable", 502);
+    if (!profile) {
+      return c.text("Authentication provider unavailable", 502);
+    }
 
     const email =
       typeof profile.email === "string"
@@ -210,7 +224,9 @@ export const registerAuthRoutes = (app: Hono<AppEnv>) => {
     const user = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?")
       .bind(email)
       .first<{ id: string }>();
-    if (!user) return c.text("Unable to create user session", 500);
+    if (!user) {
+      return c.text("Unable to create user session", 500);
+    }
 
     const sessionId = createSessionId();
     await c.env.DB.batch([

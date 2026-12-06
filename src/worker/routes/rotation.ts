@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator";
-import { type Hono } from "hono";
+import type { Hono } from "hono";
 import {
   COLLECTION_LIMIT_MESSAGE,
   MAX_COLLECTION_TITLES,
@@ -11,7 +11,8 @@ import {
   getRandomUnwatchedMovie,
   hasRemainingCollectionMovie,
 } from "../db";
-import { type AppEnv, now } from "../env";
+import type { AppEnv } from "../env";
+import { now } from "../env";
 import { mutationUser } from "../middleware";
 import { orderInput } from "../schemas";
 
@@ -51,7 +52,9 @@ const validCollectionOrder = `
 export const registerRotationRoutes = (app: Hono<AppEnv>) => {
   app.post("/roll", async (c) => {
     const user = await mutationUser(c);
-    if (!user) return c.json({ error: "Authentication required" }, 401);
+    if (!user) {
+      return c.json({ error: "Authentication required" }, 401);
+    }
 
     const current = await getNowShowing(c.env);
     if (current?.movie_id && current.rating_score === null) {
@@ -128,7 +131,9 @@ export const registerRotationRoutes = (app: Hono<AppEnv>) => {
     }),
     async (c) => {
       const user = await mutationUser(c);
-      if (!user) return c.json({ error: "Authentication required" }, 401);
+      if (!user) {
+        return c.json({ error: "Authentication required" }, 401);
+      }
 
       const collectionId = c.req.param("id");
       const input = c.req.valid("json");
@@ -223,7 +228,9 @@ export const registerRotationRoutes = (app: Hono<AppEnv>) => {
 
   app.post("/next", async (c) => {
     const user = await mutationUser(c);
-    if (!user) return c.json({ error: "Authentication required" }, 401);
+    if (!user) {
+      return c.json({ error: "Authentication required" }, 401);
+    }
 
     const current = await getNowShowing(c.env);
     if (

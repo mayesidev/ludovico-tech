@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { createApp } from "./index";
 
-type Library = {
-  movies: Array<{ id: string }>;
+interface Library {
+  movies: { id: string }[];
   counts: { total: number; unwatched: number };
   pagination: {
     page: number;
@@ -11,7 +11,7 @@ type Library = {
     total: number;
     totalPages: number;
   };
-};
+}
 
 const app = createApp();
 const requestLibrary = async (query = "") => {
@@ -51,7 +51,9 @@ const requestLibrary = async (query = "") => {
 };
 
 const seedMovies = async (count: number) => {
-  if (!count) return;
+  if (!count) {
+    return;
+  }
   await env.DB.prepare(
     `WITH RECURSIVE sequence(n) AS (
        SELECT 1 UNION ALL SELECT n + 1 FROM sequence WHERE n < ?

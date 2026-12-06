@@ -1,9 +1,11 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { overrideD1 } from "../../test/override-d1";
 import type { AppEnv } from "./env";
-import { createApp } from "./index";
 import type { TmdbMovieResult } from "./tmdb";
 import { replaceTmdbDataStatements } from "./tmdb-data";
+
+import { createApp } from "./index";
 
 const app = createApp();
 const timestamp = "2026-09-14T00:00:00.000Z";
@@ -65,10 +67,11 @@ const seed = async (linked = false) => {
       "UPDATE now_showing SET movie_id = 'movie', rolled_at = '2026-01-01' WHERE id = 1",
     ),
   ]);
-  if (linked)
+  if (linked) {
     await env.DB.batch(
       await replaceTmdbDataStatements(env, "movie", snapshot(1)),
     );
+  }
   vi.stubGlobal(
     "fetch",
     vi.fn((input: string) =>
@@ -110,17 +113,16 @@ const pauseNextBatch = () => {
     release: released.resolve,
     bindings: {
       ...bindings(),
-      DB: {
-        prepare: (query: string) => env.DB.prepare(query),
-        batch: async (statements: D1PreparedStatement[]) => {
+      DB: overrideD1(env.DB, {
+        batch: async <T>(statements: D1PreparedStatement[]) => {
           if (!paused) {
             paused = true;
             entered.resolve();
             await released.promise;
           }
-          return env.DB.batch(statements);
+          return env.DB.batch<T>(statements);
         },
-      } as D1Database,
+      }),
     },
   };
 };

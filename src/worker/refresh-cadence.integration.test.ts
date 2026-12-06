@@ -1,8 +1,9 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { TMDB_REFRESH_ATTRIBUTION } from "./attribution";
-import { createApp } from "./index";
 import { claimTmdbRefresh, executeTmdbRefreshClaim } from "./tmdb-refresh";
+
+import { createApp } from "./index";
 
 const startedAt = "2026-08-24T01:30:00.123Z";
 const failure = new Error("Synthetic refresh read failure");
@@ -11,7 +12,9 @@ const failingDatabase = () =>
     get(target, property): unknown {
       if (property === "prepare") {
         return (sql: string) => {
-          if (sql.includes("FROM movie_tmdb_data")) throw failure;
+          if (sql.includes("FROM movie_tmdb_data")) {
+            throw failure;
+          }
           return target.prepare(sql);
         };
       }
@@ -34,7 +37,7 @@ describe("refresh cadence changes during an active claim", () => {
         .bind(previous)
         .run();
       const claim = await claimTmdbRefresh(env, true, startedAt);
-      expect(claim).not.toBeNull();
+      assert.exists(claim);
       const response = await createApp().fetch(
         new Request("https://ludovico-tech.test/api/tmdb-refresh/schedule", {
           method: "PATCH",
@@ -50,7 +53,7 @@ describe("refresh cadence changes during an active claim", () => {
       expect(response.status).toBe(200);
       const execution = executeTmdbRefreshClaim(
         failed ? { ...env, DB: failingDatabase() } : env,
-        claim!,
+        claim,
       );
       const [result] = await Promise.allSettled([execution]);
       expect(result).toMatchObject(
@@ -82,7 +85,7 @@ describe("refresh cadence changes during an active claim", () => {
     "does not overwrite a replacement lease, failure=%s",
     async (failed) => {
       const claim = await claimTmdbRefresh(env, true, startedAt);
-      expect(claim).not.toBeNull();
+      assert.exists(claim);
       const replacementLease = "2099-01-01T00:00:00.000Z";
       await env.DB.prepare(
         `UPDATE tmdb_refresh_schedule SET interval_minutes = 15,
@@ -92,7 +95,7 @@ describe("refresh cadence changes during an active claim", () => {
         .run();
       const execution = executeTmdbRefreshClaim(
         failed ? { ...env, DB: failingDatabase() } : env,
-        claim!,
+        claim,
       );
       const [result] = await Promise.allSettled([execution]);
       expect(result).toMatchObject(

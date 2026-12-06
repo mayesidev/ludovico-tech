@@ -2,8 +2,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { normalizeTitle } from "../shared/normalize-title";
 import { getTmdbMetadataContractId } from "../shared/tmdb-metadata-contract";
-import { createApp } from "./index";
 import { literalSubstringSearch } from "./sqlite-search";
+
+import { createApp } from "./index";
 
 const timestamp = "2026-06-01T12:30:00.000Z";
 const app = createApp();
@@ -14,9 +15,9 @@ const request = async (path: string, search: string, parameters = {}) => {
     env,
   );
   const body = await response.json<{
-    movies?: Array<{ id: string }>;
-    items?: Array<{ movieId: string }>;
-    collections?: Array<{ id: string; name: string }>;
+    movies?: { id: string }[];
+    items?: { movieId: string }[];
+    collections?: { id: string; name: string }[];
     pagination?: {
       page: number;
       pageSize: number;
@@ -24,7 +25,7 @@ const request = async (path: string, search: string, parameters = {}) => {
       totalPages: number;
     };
     queue?: {
-      items: Array<{ movieId: string }>;
+      items: { movieId: string }[];
       pagination: {
         page: number;
         pageSize: number;
@@ -37,7 +38,7 @@ const request = async (path: string, search: string, parameters = {}) => {
 };
 const movieIds = (body: Awaited<ReturnType<typeof request>>["body"]) =>
   body.movies?.map(({ id }) => id) ??
-  (body.items ?? body.queue!.items).map(({ movieId }) => movieId);
+  (body.items ?? body.queue?.items)?.map(({ movieId }) => movieId);
 const insertMovie = (id: string, title: string) =>
   env.DB.prepare("INSERT INTO movies (id, title, added_at) VALUES (?, ?, ?)")
     .bind(id, title, timestamp)
@@ -68,7 +69,7 @@ describe("D1 literal searches", () => {
         ids: ["match"],
       });
       expect(
-        (result.body.pagination ?? result.body.queue!.pagination).total,
+        (result.body.pagination ?? result.body.queue?.pagination)?.total,
       ).toBe(1);
     }
   });
@@ -93,7 +94,7 @@ describe("D1 literal searches", () => {
       expect({ path, status: result.status }).toEqual({ path, status: 200 });
       expect({ path, ids: movieIds(result.body) }).toEqual({ path, ids: [] });
       expect(
-        result.body.pagination ?? result.body.queue!.pagination,
+        result.body.pagination ?? result.body.queue?.pagination,
       ).toMatchObject({
         page: 1,
         total: 0,
@@ -147,7 +148,7 @@ describe("D1 literal searches", () => {
       });
       expect(result.status).toBe(200);
       expect(movieIds(result.body)).toEqual(["movie-0"]);
-      expect(result.body.pagination ?? result.body.queue!.pagination).toEqual({
+      expect(result.body.pagination ?? result.body.queue?.pagination).toEqual({
         page: 2,
         pageSize: 25,
         total: 26,

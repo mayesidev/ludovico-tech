@@ -1,8 +1,9 @@
 import { zValidator } from "@hono/zod-validator";
-import { type Hono } from "hono";
+import type { Hono } from "hono";
 import { COLLECTION_LIMIT_MESSAGE } from "../../shared/collection-limits";
 import { normalizeCollectionName } from "../../shared/normalize-collection-name";
 import { attributionDisplayName } from "../attribution";
+import type { MovieRow } from "../db";
 import {
   getMovie,
   getMovieDetail,
@@ -12,7 +13,6 @@ import {
   getWatchedHistory,
   hasRemainingCollectionMovie,
   movieSelect,
-  type MovieRow,
 } from "../db";
 import type { AppEnv } from "../env";
 import { getAuthenticatedUser, newId, now } from "../env";
@@ -25,7 +25,8 @@ import {
   ratingInput,
 } from "../schemas";
 import { literalSubstringSearch, sqliteSearchText } from "../sqlite-search";
-import { getTmdbMovie, type TmdbMovieResult } from "../tmdb";
+import type { TmdbMovieResult } from "../tmdb";
+import { getTmdbMovie } from "../tmdb";
 import {
   getTmdbCreditSnapshots,
   replaceTmdbDataStatements,
@@ -36,10 +37,10 @@ const isCollectionLimitError = (error: unknown) =>
   error instanceof Error &&
   error.message.includes("Collection title limit exceeded");
 
-type MovieWriteGuard = {
+interface MovieWriteGuard {
   condition: string;
   bindings: string[];
-};
+}
 
 const collectionAppendStatements = (
   env: AppEnv["Bindings"],
@@ -116,10 +117,13 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
   app.get("/library", zValidator("query", libraryQueryInput), async (c) => {
     const input = c.req.valid("query");
     const filters: string[] = [];
-    const bindings: Array<string | number> = [];
-    if (input.status === "watched")
+    const bindings: (string | number)[] = [];
+    if (input.status === "watched") {
       filters.push("ratings.movie_id IS NOT NULL");
-    if (input.status === "unwatched") filters.push("ratings.movie_id IS NULL");
+    }
+    if (input.status === "unwatched") {
+      filters.push("ratings.movie_id IS NULL");
+    }
     if (input.search) {
       const search = literalSubstringSearch(input.search);
       const fields = [
@@ -169,7 +173,9 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
       counts: { total: globalTotal, unwatched: globalUnwatched },
       pagination: { page, pageSize: input.pageSize, total, totalPages },
     };
-    if (total === 0) return c.json({ movies: [], ...metadata });
+    if (total === 0) {
+      return c.json({ movies: [], ...metadata });
+    }
     const sortExpressions = {
       title: "movies.title COLLATE NOCASE",
       collection: "collections.name COLLATE NOCASE",
@@ -230,7 +236,9 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
       const normalizedSearch = normalizeCollectionName(
         c.req.valid("query").search,
       );
-      if (!normalizedSearch) return c.json({ collections: [] });
+      if (!normalizedSearch) {
+        return c.json({ collections: [] });
+      }
       const search = literalSubstringSearch(normalizedSearch);
       const collections = await c.env.DB.prepare(
         `SELECT id, name
@@ -282,7 +290,9 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
         updated_by_display_name?: string | null;
         updated_by_email?: string | null;
       }>();
-    if (!collection) return c.json({ error: "Collection not found" }, 404);
+    if (!collection) {
+      return c.json({ error: "Collection not found" }, 404);
+    }
 
     const movies = await c.env.DB.prepare(
       `${movieSelect}
@@ -297,19 +307,10 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
       .all<MovieRow>();
     const tmdbCollections = [
       ...new Map(
-        movies.results
-          .filter(
-            (movie) =>
-              movie.tmdb_collection_id !== null &&
-              movie.tmdb_collection_name !== null,
-          )
-          .map((movie) => [
-            movie.tmdb_collection_id,
-            {
-              id: movie.tmdb_collection_id!,
-              name: movie.tmdb_collection_name!,
-            },
-          ]),
+        movies.results.flatMap(
+          ({ tmdb_collection_id: id, tmdb_collection_name: name }) =>
+            id === null || name === null ? [] : [[id, { id, name }] as const],
+        ),
       ).values(),
     ].sort((left, right) => left.name.localeCompare(right.name));
     const publicCollection = {
@@ -384,7 +385,9 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
 
   app.post("/movies", zValidator("json", movieInput), async (c) => {
     const user = await mutationUser(c);
-    if (!user) return c.json({ error: "Authentication required" }, 401);
+    if (!user) {
+      return c.json({ error: "Authentication required" }, 401);
+    }
 
     const input = c.req.valid("json");
     const version = input.version ?? null;
@@ -451,7 +454,9 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
         )
       : null;
     const statements: D1PreparedStatement[] = [];
-    if (collectionAppend) statements.push(collectionAppend.collection);
+    if (collectionAppend) {
+      statements.push(collectionAppend.collection);
+    }
 
     statements.push(
       c.env.DB.prepare(
@@ -491,12 +496,15 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
       }
     }
 
-    if (collectionAppend) statements.push(collectionAppend.membership);
+    if (collectionAppend) {
+      statements.push(collectionAppend.membership);
+    }
     try {
       await c.env.DB.batch(statements);
     } catch (error) {
-      if (isCollectionLimitError(error))
+      if (isCollectionLimitError(error)) {
         return c.json({ error: COLLECTION_LIMIT_MESSAGE }, 409);
+      }
       throw error;
     }
     return c.json({ movie: await getMovieDetail(c.env, id, true) }, 201);
@@ -504,12 +512,16 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
 
   app.patch("/movies/:id", zValidator("json", movieEditInput), async (c) => {
     const user = await mutationUser(c);
-    if (!user) return c.json({ error: "Authentication required" }, 401);
+    if (!user) {
+      return c.json({ error: "Authentication required" }, 401);
+    }
 
     const movieId = c.req.param("id");
     const input = c.req.valid("json");
     const existing = await getMovie(c.env, movieId);
-    if (!existing) return c.json({ error: "Movie not found" }, 404);
+    if (!existing) {
+      return c.json({ error: "Movie not found" }, 404);
+    }
 
     const timestamp = now();
     const titleChanged =
@@ -607,7 +619,7 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
     }
 
     const collectionChangeRequested = input.collectionName !== undefined;
-    const targetCollectionName = input.collectionName || null;
+    const targetCollectionName = input.collectionName ?? null;
     const targetCollectionKey = targetCollectionName
       ? normalizeCollectionName(targetCollectionName)
       : null;
@@ -630,7 +642,7 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
     const guardCondition = titleGuard ? `AND ${titleGuard.condition}` : "";
     const guardBindings = titleGuard?.bindings ?? [];
     const assignments = ["updated_at = ?", "updated_by = ?"];
-    const values: Array<string | number | null> = [timestamp, user.id];
+    const values: (string | number | null)[] = [timestamp, user.id];
     const assign = (
       column:
         | "title"
@@ -643,11 +655,16 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
       assignments.push(`${column} = ?`);
       values.push(value);
     };
-    if (metadata || input.title !== undefined) {
-      assign("title", metadata?.title ?? input.title!);
+    const title = metadata?.title ?? input.title;
+    if (title !== undefined) {
+      assign("title", title);
     }
-    if (input.imdbId !== undefined) assign("imdb_id", input.imdbId);
-    if (input.version !== undefined) assign("version", input.version);
+    if (input.imdbId !== undefined) {
+      assign("imdb_id", input.imdbId);
+    }
+    if (input.version !== undefined) {
+      assign("version", input.version);
+    }
     if (input.versionRuntime !== undefined || input.version === null) {
       assign("version_runtime", input.versionRuntime ?? null);
     }
@@ -697,7 +714,9 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
             { guard: titleGuard, replaceMembership: true },
           )
         : null;
-      if (collectionAppend) statements.push(collectionAppend.collection);
+      if (collectionAppend) {
+        statements.push(collectionAppend.collection);
+      }
       // Resolve the actual source in this batch. Deleting its sole membership
       // by cascade leaves the movie intact and avoids stale source cleanup.
       statements.push(
@@ -793,8 +812,9 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
         );
       }
     } catch (error) {
-      if (isCollectionLimitError(error))
+      if (isCollectionLimitError(error)) {
         return c.json({ error: COLLECTION_LIMIT_MESSAGE }, 409);
+      }
       if (
         error instanceof Error &&
         (error.message.includes("Movie version requires a TMDB link") ||
@@ -817,11 +837,15 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
 
   app.delete("/movies/:id", async (c) => {
     const user = await mutationUser(c);
-    if (!user) return c.json({ error: "Authentication required" }, 401);
+    if (!user) {
+      return c.json({ error: "Authentication required" }, 401);
+    }
 
     const movieId = c.req.param("id");
     const existing = await getMovie(c.env, movieId);
-    if (!existing) return c.json({ error: "Movie not found" }, 404);
+    if (!existing) {
+      return c.json({ error: "Movie not found" }, 404);
+    }
     if (existing.rating_score !== null) {
       return c.json({ error: "Watched movies cannot be deleted" }, 409);
     }
@@ -879,7 +903,7 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
     }
 
     const results = await c.env.DB.batch(statements);
-    const movieDelete = results[1];
+    const movieDelete = results.at(1);
     if (!movieDelete?.meta.changes) {
       return c.json({ error: "Watched movies cannot be deleted" }, 409);
     }
@@ -888,12 +912,16 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
 
   app.post("/movies/:id/rate", zValidator("json", ratingInput), async (c) => {
     const user = await mutationUser(c);
-    if (!user) return c.json({ error: "Authentication required" }, 401);
+    if (!user) {
+      return c.json({ error: "Authentication required" }, 401);
+    }
 
     const movieId = c.req.param("id");
     const input = c.req.valid("json");
     const movie = await getMovie(c.env, movieId);
-    if (!movie) return c.json({ error: "Movie not found" }, 404);
+    if (!movie) {
+      return c.json({ error: "Movie not found" }, 404);
+    }
 
     const timestamp = now();
     await c.env.DB.prepare(

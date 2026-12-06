@@ -1,14 +1,16 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { overrideD1 } from "../../test/override-d1";
 import { getTmdbMetadataContractId } from "../shared/tmdb-metadata-contract";
 import type { AppEnv } from "./env";
-import { getTmdbMovie, type TmdbMovieResult } from "./tmdb";
+import type { TmdbMovieResult } from "./tmdb";
+import { getTmdbMovie } from "./tmdb";
+import type { TmdbCreditSnapshot } from "./tmdb-data";
 import {
   getTmdbCreditSnapshots,
   purgeExpiredTmdbData,
   refreshDueTmdbData,
   replaceTmdbDataStatements,
-  type TmdbCreditSnapshot,
 } from "./tmdb-data";
 import { claimTmdbRefresh } from "./tmdb-refresh";
 
@@ -25,9 +27,7 @@ const trackOrphanCleanup = () => {
   return {
     bindings: {
       ...bindings,
-      DB: {
-        batch: (statements: D1PreparedStatement[]) =>
-          bindings.DB.batch(statements),
+      DB: overrideD1(bindings.DB, {
         prepare: (query: string) => {
           if (
             query.includes("DELETE FROM tmdb_people") ||
@@ -37,7 +37,7 @@ const trackOrphanCleanup = () => {
           }
           return bindings.DB.prepare(query);
         },
-      } as D1Database,
+      }),
     },
     prepared: () => preparedQueries.length,
     preparedQueries,
@@ -52,16 +52,16 @@ const trackDatabaseCalls = () => {
     batches: () => batches,
     bindings: {
       ...bindings,
-      DB: {
-        batch: (statements: D1PreparedStatement[]) => {
+      DB: overrideD1(bindings.DB, {
+        batch: <T>(statements: D1PreparedStatement[]) => {
           batches += 1;
-          return bindings.DB.batch(statements);
+          return bindings.DB.batch<T>(statements);
         },
         prepare: (query: string) => {
           preparedQueries.push(query);
           return bindings.DB.prepare(query);
         },
-      } as D1Database,
+      }),
     },
     preparedQueries,
   };
@@ -618,10 +618,10 @@ describe("scheduled TMDB enrichment refresh", () => {
     let batchCall = 0;
     const failingBindings = {
       ...bindings,
-      DB: {
-        batch: (statements: D1PreparedStatement[]) => {
+      DB: overrideD1(bindings.DB, {
+        batch: <T>(statements: D1PreparedStatement[]) => {
           batchCall += 1;
-          return bindings.DB.batch(
+          return bindings.DB.batch<T>(
             batchCall === 1
               ? [
                   ...statements,
@@ -633,8 +633,7 @@ describe("scheduled TMDB enrichment refresh", () => {
               : statements,
           );
         },
-        prepare: (query: string) => bindings.DB.prepare(query),
-      } as D1Database,
+      }),
     };
 
     await expect(

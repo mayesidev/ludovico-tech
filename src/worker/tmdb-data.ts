@@ -3,20 +3,16 @@ import {
   tmdbMovieDetailSchema,
 } from "../shared/tmdb-metadata-contract";
 import { TMDB_REFRESH_ATTRIBUTION } from "./attribution";
-import {
-  recordD1BatchUsage,
-  recordD1Usage,
-  type D1ProcessingUsage,
-} from "./d1-usage";
+import type { D1ProcessingUsage } from "./d1-usage";
+import { recordD1BatchUsage, recordD1Usage } from "./d1-usage";
 import type { AppEnv } from "./env";
+import type { TmdbMovieCacheLookup, TmdbMovieResult } from "./tmdb";
 import {
   fetchTmdbMovie,
   getTmdbMovieCacheKey,
   readTmdbMovieCacheBatch,
   tmdbMovieCachePersistenceStatements,
   TmdbServiceError,
-  type TmdbMovieCacheLookup,
-  type TmdbMovieResult,
 } from "./tmdb";
 
 const REFRESH_AFTER_MS = 150 * 24 * 60 * 60 * 1000;
@@ -97,7 +93,9 @@ export const purgeExpiredTmdbData = async (
     .bind(timestamp)
     .all<{ movie_id: string; tmdb_collection_id: number | null }>();
   const movieIds = expired.results.map((row) => row.movie_id);
-  if (movieIds.length === 0) return 0;
+  if (movieIds.length === 0) {
+    return 0;
+  }
 
   const creditSnapshots = await getTmdbCreditSnapshots(env, movieIds);
   const orphanCandidates = {
@@ -147,32 +145,32 @@ export const purgeExpiredTmdbData = async (
   return movieIds.length;
 };
 
-export type TmdbCreditSnapshot = {
+export interface TmdbCreditSnapshot {
   creditType: "cast" | "director";
   personId: number;
   position: number;
-};
+}
 
-type TmdbStoredSnapshot = {
+interface TmdbStoredSnapshot {
   collectionId: number | null;
   posterPath: string | null;
   releaseDate: string | null;
   runtimeMinutes: number | null;
   title: string | null;
   tmdbId: number;
-};
+}
 
-type TmdbRefreshSnapshot = {
+interface TmdbRefreshSnapshot {
   movieId: string;
   revision: string | null;
   tmdbId: number;
-};
+}
 
-type TmdbSharedObservation = {
+interface TmdbSharedObservation {
   fetchedAt: string;
   name: string;
   snapshot?: TmdbRefreshSnapshot;
-};
+}
 
 const sharedEntityStatement = (
   env: AppEnv["Bindings"],
@@ -274,7 +272,9 @@ export const getTmdbCreditSnapshots = async (
   const snapshots = new Map<string, TmdbCreditSnapshot[]>(
     movieIds.map((movieId) => [movieId, []]),
   );
-  if (movieIds.length === 0) return snapshots;
+  if (movieIds.length === 0) {
+    return snapshots;
+  }
   const rows = await env.DB.prepare(
     `SELECT movie_id, tmdb_person_id, credit_type, position
      FROM movie_credits
@@ -360,7 +360,8 @@ export const replaceTmdbDataStatements = async (
 
   const data = tmdbMovieDetailSchema.parse(result.data);
   const snapshotRevision = crypto.randomUUID();
-  const refreshOnly = options.expectedRevision !== undefined;
+  const { expectedRevision } = options;
+  const refreshOnly = expectedRevision !== undefined;
   const { fetchedAt } = result;
   const updatedAt = options.updatedAt ?? options.attemptedAt ?? fetchedAt;
   const attributionKey = options.attributedBy ?? TMDB_REFRESH_ATTRIBUTION;
@@ -427,7 +428,7 @@ export const replaceTmdbDataStatements = async (
           attributionKey,
           movieId,
           data.id,
-          ...(refreshOnly ? [options.expectedRevision!] : []),
+          ...(refreshOnly ? [expectedRevision] : []),
           fetchedAt,
         )
       : env.DB.prepare(
@@ -474,7 +475,7 @@ export const replaceTmdbDataStatements = async (
           updatedAt,
           attributionKey,
           snapshotRevision,
-          ...(refreshOnly ? [movieId, data.id, options.expectedRevision!] : []),
+          ...(refreshOnly ? [movieId, data.id, expectedRevision] : []),
         );
   statements.push(metadataStatement);
 
@@ -526,14 +527,14 @@ export const replaceTmdbDataStatements = async (
   return statements;
 };
 
-export type TmdbRefreshReport = {
+export interface TmdbRefreshReport {
   attempted: number;
   failed: number;
   haltedReason?: string;
   refreshed: number;
   rateLimited: boolean;
   skipped?: number;
-};
+}
 
 type TmdbFetchOutcome =
   | { lookup: TmdbMovieCacheLookup; result: TmdbMovieResult }
@@ -649,7 +650,9 @@ export const refreshDueTmdbData = async (
             result: await fetchTmdbMovie(env, lookup.tmdbId),
           };
         } catch (error) {
-          if (!(error instanceof TmdbServiceError)) throw error;
+          if (!(error instanceof TmdbServiceError)) {
+            throw error;
+          }
           return { error, lookup };
         }
       }),
@@ -674,7 +677,9 @@ export const refreshDueTmdbData = async (
     if (sharedFailure) {
       const error = chunkFailures[0];
       for (const outcome of outcomes) {
-        if ("error" in outcome) sharedFailureIds.add(outcome.lookup.tmdbId);
+        if ("error" in outcome) {
+          sharedFailureIds.add(outcome.lookup.tmdbId);
+        }
       }
       if (!report.rateLimited) {
         report.haltedReason = refreshErrorMessage(error);
@@ -765,7 +770,9 @@ export const refreshDueTmdbData = async (
     } else if (failure) {
       report.attempted += 1;
       report.failed += 1;
-      if (sharedFailureIds.has(row.tmdb_id)) continue;
+      if (sharedFailureIds.has(row.tmdb_id)) {
+        continue;
+      }
       failedWrites.push(persistenceStatements.length);
       persistenceStatements.push(
         env.DB.prepare(
@@ -806,6 +813,8 @@ export const refreshDueTmdbData = async (
   ).length;
   report.failed -= skippedFailures;
   const skipped = successfulWrites.length - report.refreshed + skippedFailures;
-  if (skipped > 0) report.skipped = skipped;
+  if (skipped > 0) {
+    report.skipped = skipped;
+  }
   return report;
 };

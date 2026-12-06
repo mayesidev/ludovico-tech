@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { createApp } from "./index";
 
 const app = createApp();
@@ -198,9 +198,12 @@ describe("collection reorder commits against current members and ratings", () =>
           .bind(collectionId)
           .first();
       try {
-        if (change === "remove" || change === "replace")
+        if (change === "remove" || change === "replace") {
           await remove(movieIds[2]);
-        if (change === "reassign") await move(movieIds[2]);
+        }
+        if (change === "reassign") {
+          await move(movieIds[2]);
+        }
         if (appends) {
           const response = await request("/movies", {
             title: "New chapter",
@@ -220,8 +223,9 @@ describe("collection reorder commits against current members and ratings", () =>
       expect(await response.json()).toEqual({
         error: "The collection changed before its order could be saved",
       });
-      expect(await state()).toEqual(afterChange!);
-      expect((await getMembers()).results).toEqual(members!.results);
+      assert.exists(afterChange);
+      expect(await state()).toEqual(afterChange);
+      expect((await getMembers()).results).toEqual(members.results);
       expect(await getCollection()).toEqual(collection);
     },
   );
@@ -250,14 +254,14 @@ describe("collection reorder commits against current members and ratings", () =>
     );
     await seed(true, ids);
     await select(ids[0]);
-    const measurements: Array<{
+    const measurements: {
       read: number;
       written: number;
       statements: number;
-    }> = [];
+    }[] = [];
     const DB = new Proxy(env.DB, {
       get(target, property): unknown {
-        if (property === "batch")
+        if (property === "batch") {
           return async (statements: D1PreparedStatement[]) => {
             const results = await target.batch(statements);
             measurements.push({
@@ -273,6 +277,7 @@ describe("collection reorder commits against current members and ratings", () =>
             });
             return results;
           };
+        }
         const value: unknown = Reflect.get(target, property);
         return typeof value === "function" ? value.bind(target) : value;
       },

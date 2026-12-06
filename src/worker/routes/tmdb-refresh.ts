@@ -2,7 +2,8 @@ import { zValidator } from "@hono/zod-validator";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { getTmdbMetadataContractId } from "../../shared/tmdb-metadata-contract";
-import { now, type AppEnv } from "../env";
+import type { AppEnv } from "../env";
+import { now } from "../env";
 import { mutationUser } from "../middleware";
 import {
   claimTmdbRefresh,
@@ -30,7 +31,7 @@ const scheduleInput = z
       batchSize !== undefined ||
       enabled !== undefined ||
       intervalMinutes !== undefined,
-    { message: "Provide at least one schedule setting" },
+    { error: "Provide at least one schedule setting" },
   );
 
 const queueInput = z.object({
@@ -38,7 +39,7 @@ const queueInput = z.object({
     .string()
     .max(40)
     .refine((value) => value === "" || Number.isFinite(Date.parse(value)), {
-      message: "Date search must be an ISO timestamp",
+      error: "Date search must be an ISO timestamp",
     })
     .default(""),
   direction: z.enum(["asc", "desc"]).default("asc"),
@@ -47,7 +48,7 @@ const queueInput = z.object({
     .number()
     .int()
     .refine((value) => [25, 50, 100].includes(value), {
-      message: "Page size must be 25, 50, or 100",
+      error: "Page size must be 25, 50, or 100",
     })
     .default(50),
   search: z.string().trim().max(200).default(""),
@@ -79,7 +80,9 @@ const queueInput = z.object({
 export const registerTmdbRefreshRoutes = (app: Hono<AppEnv>) => {
   app.get("/tmdb-refresh/run-status", async (c) => {
     const user = await mutationUser(c);
-    if (!user) return c.json({ error: "Authentication required" }, 401);
+    if (!user) {
+      return c.json({ error: "Authentication required" }, 401);
+    }
     return c.json(await getTmdbRefreshRunStatus(c.env));
   });
 
@@ -88,20 +91,26 @@ export const registerTmdbRefreshRoutes = (app: Hono<AppEnv>) => {
     zValidator("query", queueInput),
     async (c) => {
       const user = await mutationUser(c);
-      if (!user) return c.json({ error: "Authentication required" }, 401);
+      if (!user) {
+        return c.json({ error: "Authentication required" }, 401);
+      }
       return c.json(await getTmdbRefreshOverview(c.env, c.req.valid("query")));
     },
   );
 
   app.get("/tmdb-refresh/items", zValidator("query", queueInput), async (c) => {
     const user = await mutationUser(c);
-    if (!user) return c.json({ error: "Authentication required" }, 401);
+    if (!user) {
+      return c.json({ error: "Authentication required" }, 401);
+    }
     return c.json(await getTmdbRefreshQueue(c.env, c.req.valid("query")));
   });
 
   app.post("/tmdb-refresh/items/:movieId/refetch", async (c) => {
     const user = await mutationUser(c);
-    if (!user) return c.json({ error: "Authentication required" }, 401);
+    if (!user) {
+      return c.json({ error: "Authentication required" }, 401);
+    }
 
     const movieId = c.req.param("movieId");
     const timestamp = now();
@@ -139,7 +148,9 @@ export const registerTmdbRefreshRoutes = (app: Hono<AppEnv>) => {
     zValidator("json", scheduleInput),
     async (c) => {
       const user = await mutationUser(c);
-      if (!user) return c.json({ error: "Authentication required" }, 401);
+      if (!user) {
+        return c.json({ error: "Authentication required" }, 401);
+      }
 
       const input = c.req.valid("json");
       const timestamp = now();
@@ -176,7 +187,9 @@ export const registerTmdbRefreshRoutes = (app: Hono<AppEnv>) => {
 
   app.post("/tmdb-refresh/run", async (c) => {
     const user = await mutationUser(c);
-    if (!user) return c.json({ error: "Authentication required" }, 401);
+    if (!user) {
+      return c.json({ error: "Authentication required" }, 401);
+    }
 
     const claim = await claimTmdbRefresh(c.env, true, undefined, user.id);
     if (!claim) {

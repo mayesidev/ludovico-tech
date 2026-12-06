@@ -1,11 +1,11 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import type { AppEnv } from "./env";
 import {
   getRuntimeConfig,
   isDeploymentReady,
   isMaintenanceMode,
   RuntimeConfigurationError,
-  type AppEnv,
 } from "./env";
 import { registerAuthRoutes } from "./routes/auth";
 import { registerMovieRoutes } from "./routes/movies";
@@ -22,7 +22,9 @@ export const createApp = () => {
     if (c.env.CF_VERSION_METADATA?.id) {
       c.header("X-Ludovico-Worker-Version", c.env.CF_VERSION_METADATA.id);
     }
-    if (!isMaintenanceMode(c.env)) return next();
+    if (!isMaintenanceMode(c.env)) {
+      return next();
+    }
     const config = getRuntimeConfig(c.env);
     const metadata = {
       commit: c.env.GIT_SHA ?? "unknown",
@@ -33,7 +35,9 @@ export const createApp = () => {
     } as const;
     c.header("Cache-Control", "no-store");
     c.header("Retry-After", "300");
-    if (c.req.path === "/api/health") return c.json(metadata, 503);
+    if (c.req.path === "/api/health") {
+      return c.json(metadata, 503);
+    }
     if (c.req.path.startsWith("/api/")) {
       return c.json(
         {
@@ -73,7 +77,9 @@ export const createApp = () => {
   app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 
   app.get("*", async (c) => {
-    if (c.env.ASSETS) return c.env.ASSETS.fetch(c.req.raw);
+    if (c.env.ASSETS) {
+      return c.env.ASSETS.fetch(c.req.raw);
+    }
     return c.text("Ludovico Tech API is running. Start Vite for the UI.", 404);
   });
 
@@ -92,11 +98,15 @@ const app = createApp();
 const worker: ExportedHandler<AppEnv["Bindings"]> = {
   fetch: app.fetch,
   scheduled: async (controller, env) => {
-    if (isMaintenanceMode(env)) return;
+    if (isMaintenanceMode(env)) {
+      return;
+    }
     const result = await runTmdbRefresh(env, {
       timestamp: new Date(controller.scheduledTime).toISOString(),
     });
-    if (result.started) console.info("TMDB refresh completed", result);
+    if (result.started) {
+      console.info("TMDB refresh completed", result);
+    }
   },
 };
 
