@@ -1,5 +1,6 @@
 import css from "@eslint/css";
 import js from "@eslint/js";
+import json from "@eslint/json";
 import hono from "@hono/eslint-config";
 import { plugin as shadcn } from "@shadcn/lint";
 import vitest from "@vitest/eslint-plugin";
@@ -59,6 +60,20 @@ export default defineConfig(
         { allowConstantExport: true },
       ],
     },
+  },
+  {
+    files: ["**/*.json"],
+    ignores: ["tsconfig.json"],
+    plugins: { json },
+    language: "json/json",
+    extends: ["json/recommended"],
+  },
+  {
+    files: ["**/*.jsonc", "tsconfig.json"],
+    plugins: { json },
+    language: "json/jsonc",
+    languageOptions: { allowTrailingCommas: true },
+    extends: ["json/recommended"],
   },
   {
     ...reactDoctor.configs.recommended,
