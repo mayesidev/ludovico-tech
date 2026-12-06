@@ -1,3 +1,4 @@
+import css from "@eslint/css";
 import js from "@eslint/js";
 import hono from "@hono/eslint-config";
 import { plugin as shadcn } from "@shadcn/lint";
@@ -7,10 +8,12 @@ import reactDoctor from "eslint-plugin-react-doctor";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import testingLibrary from "eslint-plugin-testing-library";
+import { defineConfig } from "eslint/config";
 import globals from "globals";
+import { tailwind4 } from "tailwind-csstree";
 import tseslint from "typescript-eslint";
 
-export default tseslint.config(
+export default defineConfig(
   {
     ignores: [
       ".agents/**",
@@ -26,8 +29,10 @@ export default tseslint.config(
       "test-results/**",
     ],
   },
-  js.configs.recommended,
-  ...tseslint.configs.recommended,
+  {
+    files: ["**/*.{js,mjs,cjs,ts,tsx,mts,cts}"],
+    extends: [js.configs.recommended, tseslint.configs.recommended],
+  },
   {
     files: ["src/worker/**/*.ts"],
     extends: hono,
@@ -109,5 +114,16 @@ export default tseslint.config(
   {
     ...jestDom.configs["flat/recommended"],
     files: ["src/client/**/*.test.{ts,tsx}"],
+  },
+  {
+    files: ["**/*.css"],
+    plugins: { css },
+    language: "css/css",
+    languageOptions: { customSyntax: tailwind4 },
+    extends: ["css/recommended"],
+    rules: {
+      // Tailwind theme tokens and inline styles can supply custom properties.
+      "css/no-invalid-properties": ["error", { allowUnknownVariables: true }],
+    },
   },
 );
