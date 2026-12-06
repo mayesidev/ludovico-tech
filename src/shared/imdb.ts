@@ -20,7 +20,7 @@ export const parseImdbId = (value: string) => {
     return undefined;
   }
 
-  const match = url.pathname.match(/^\/title\/(tt\d{6,9})\/?$/i);
+  const match = /^\/title\/(tt\d{6,9})\/?$/i.exec(url.pathname);
   return match?.[1]?.toLowerCase();
 };
 

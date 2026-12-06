@@ -28,10 +28,10 @@ type Collection = z.infer<typeof collectionSchema>;
 
 export class CollectionNameBackfillError extends Error {}
 
-export type CollectionNameBackfillDatabase = {
+export interface CollectionNameBackfillDatabase {
   query: (sql: string) => Promise<unknown[]>;
   execute: (sql: string) => Promise<void>;
-};
+}
 
 const fail = (message: string): never => {
   throw new CollectionNameBackfillError(message);
@@ -128,8 +128,7 @@ export const backfillCollectionNames = async (
     after.some((collection) => {
       const target = expected.get(collection.id);
       return (
-        !target ||
-        target.name !== collection.name ||
+        target?.name !== collection.name ||
         target.name_key !== collection.name_key
       );
     })

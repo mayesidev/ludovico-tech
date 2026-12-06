@@ -1,23 +1,23 @@
 import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
 
-export type D1Binding = {
+export interface D1Binding {
   binding?: string;
   database_id?: string;
   database_name?: string;
   preview_database_id?: string;
-};
+}
 
-export type WorkerEnvironment = {
+export interface WorkerEnvironment {
   d1_databases?: D1Binding[];
   name?: string;
-  routes?: Array<{ custom_domain?: boolean; pattern?: string }>;
+  routes?: { custom_domain?: boolean; pattern?: string }[];
   secrets?: { required?: string[] };
   triggers?: { crons?: string[] };
   vars?: Record<string, string>;
   workers_dev?: boolean;
-};
+}
 
-export type WranglerConfig = {
+export interface WranglerConfig {
   assets?: {
     run_worker_first?: boolean | string[];
   };
@@ -26,7 +26,7 @@ export type WranglerConfig = {
   name?: string;
   preview_urls?: boolean;
   workers_dev?: boolean;
-};
+}
 
 const DEVELOPMENT_DATABASE_ID = "00000000-0000-0000-0000-000000000000";
 export const DEPLOYMENT_DATABASE_ID_SENTINELS = {

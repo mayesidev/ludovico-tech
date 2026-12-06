@@ -1,17 +1,17 @@
 declare module "@semantic-release/commit-analyzer" {
   type ReleaseType = "major" | "minor" | "patch" | null;
 
-  type AnalyzeContext = {
-    commits: Array<{ message: string }>;
+  interface AnalyzeContext {
+    commits: { message: string }[];
     cwd?: string;
     logger: { log: (...arguments_: unknown[]) => void };
-  };
+  }
 
-  type AnalyzeOptions = {
+  interface AnalyzeOptions {
     config?: string;
     preset?: string;
-    releaseRules?: Array<Record<string, unknown>>;
-  };
+    releaseRules?: Record<string, unknown>[];
+  }
 
   export const analyzeCommits: (
     options: AnalyzeOptions,

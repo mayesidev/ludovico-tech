@@ -1,10 +1,10 @@
 import { Slider, SliderLabel } from "./ui/slider";
 
-type RatingSliderProps = {
+interface RatingSliderProps {
   disabled?: boolean;
   onChange: (score: number) => void;
   value: number;
-};
+}
 
 export function RatingSlider({
   disabled = false,

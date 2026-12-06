@@ -10,7 +10,10 @@ import {
 } from "./ui/combobox";
 import { Label } from "./ui/label";
 
-type CollectionSuggestion = { id: string; name: string };
+interface CollectionSuggestion {
+  id: string;
+  name: string;
+}
 
 export function CollectionNameField({
   label,

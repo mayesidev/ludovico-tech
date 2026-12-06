@@ -12,7 +12,7 @@ import { AuditDetails } from "./audit-details";
 import { Button } from "./ui/button";
 import { Link } from "./ui/link";
 
-type CollectionDetailPageProps = {
+interface CollectionDetailPageProps {
   busy: boolean;
   audit?: {
     created: AuditAttribution;
@@ -25,7 +25,7 @@ type CollectionDetailPageProps = {
   onNavigate: Navigate;
   returnTo: ReturnTarget;
   run: RunAction;
-};
+}
 
 const byCollectionOrder = (left: Movie, right: Movie) => {
   if (!left.collection_order_confirmed) {

@@ -9,14 +9,14 @@ import { Poster } from "./poster";
 import { Button } from "./ui/button";
 import { Link } from "./ui/link";
 
-type MovieDetailPageProps = {
+interface MovieDetailPageProps {
   canMutate?: boolean;
   movie: MovieDetail | null;
   onDelete?: (movie: Movie) => void;
   onEdit?: (movie: Movie) => void;
   onNavigate: (path: string) => void;
   returnTo: ReturnTarget;
-};
+}
 
 export function MovieDetailPage({
   canMutate = false,
@@ -238,7 +238,7 @@ function MovieActions({
   const remove = canMutate && !watched ? onDelete : undefined;
   const audit = canMutate ? movie.audit : undefined;
   const hasExternalLinks = movie.tmdb_id !== null || movie.imdb_id !== null;
-  const hasActions = Boolean(edit || remove);
+  const hasActions = Boolean(edit ?? remove);
   if (!hasExternalLinks && !hasActions && !audit) return null;
 
   return (

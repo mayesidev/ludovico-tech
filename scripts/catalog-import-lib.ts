@@ -207,11 +207,11 @@ export const parseCatalogCsv = (source: string): CatalogCsvResult => {
     diagnostics.push(diagnostic("TEMPLATE_MISSING_TITLE", 1));
   }
 
-  const parsedRows: Array<{
+  const parsedRows: {
     movie: CatalogImportMovie;
     nowShowing: boolean;
     row: number;
-  }> = [];
+  }[] = [];
   for (const [index, record] of records.slice(1).entries()) {
     const row = index + 2;
     if (record.length !== headers.length) {
@@ -356,7 +356,7 @@ export const parseCatalogCsv = (source: string): CatalogCsvResult => {
 
   const collections = new Map<
     string,
-    Array<{ movie: CatalogImportMovie; row: number }>
+    { movie: CatalogImportMovie; row: number }[]
   >();
   for (const parsedRow of parsedRows) {
     if (!parsedRow.movie.collection) continue;
@@ -398,10 +398,10 @@ export const parseCatalogCsv = (source: string): CatalogCsvResult => {
     if (positioned.length === 0) continue;
     const positions = new Set<number>();
     for (const { movie, row } of positioned) {
-      if (positions.has(movie.collectionPosition as number)) {
+      if (positions.has(movie.collectionPosition!)) {
         diagnostics.push(diagnostic("DUPLICATE_COLLECTION_POSITION", row));
       }
-      positions.add(movie.collectionPosition as number);
+      positions.add(movie.collectionPosition!);
     }
     if (
       positions.size !== members.length ||
@@ -543,7 +543,7 @@ export const buildCatalogImportPlan = (
   const movieRows: string[] = [];
   const tmdbRows: string[] = [];
   for (const movie of movies) {
-    const movieId = movieIds.get(normalizeTitle(movie.title)) as string;
+    const movieId = movieIds.get(normalizeTitle(movie.title))!;
     movieRows.push(
       `(${sql(movieId)}, ${sql(movie.title)}, ${sql(movie.addedAt ?? importedAt)}, ${userAttributionSql(movie.addedByEmail)}, ${sql(importedAt)}, ${sql(CATALOG_IMPORT_ATTRIBUTION)})`,
     );
@@ -572,13 +572,12 @@ export const buildCatalogImportPlan = (
   )) {
     const members = [...collection.members].sort((left, right) =>
       collection.orderConfirmed
-        ? (left.collectionPosition as number) -
-          (right.collectionPosition as number)
+        ? left.collectionPosition! - right.collectionPosition!
         : compareText(normalizeTitle(left.title), normalizeTitle(right.title)),
     );
     for (const [index, movie] of members.entries()) {
       membershipRows.push(
-        `(${sql(collection.id)}, ${sql(movieIds.get(normalizeTitle(movie.title)) as string)}, ${index + 1})`,
+        `(${sql(collection.id)}, ${sql(movieIds.get(normalizeTitle(movie.title))!)}, ${index + 1})`,
       );
     }
   }
@@ -593,7 +592,7 @@ export const buildCatalogImportPlan = (
   const ratingRows: string[] = [];
   for (const movie of movies) {
     if (!movie.rating) continue;
-    const movieId = movieIds.get(normalizeTitle(movie.title)) as string;
+    const movieId = movieIds.get(normalizeTitle(movie.title))!;
     ratingRows.push(
       `(${sql(movieId)}, NULL, ${movie.rating.score}, ${sql(movie.rating.phrase)}, ${sql(movie.rating.recordedAt)}, ${userAttributionSql(movie.rating.recordedByEmail)})`,
     );
@@ -614,7 +613,7 @@ export const buildCatalogImportPlan = (
   );
 
   const selectedMovieId = selectedMovie
-    ? (movieIds.get(normalizeTitle(selectedMovie.title)) as string)
+    ? movieIds.get(normalizeTitle(selectedMovie.title))!
     : null;
   const selectedCollectionId = selectedMovie?.collection
     ? (collections.get(normalizeCollectionName(selectedMovie.collection))?.id ??

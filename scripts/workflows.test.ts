@@ -264,7 +264,7 @@ describe("complete CI and deployment gates", () => {
 
       expect(workflowStep(source, gates[0].name)).not.toContain("        if:");
       const active = workflowStep(source, gates[1].name);
-      expect(active.match(/^ {8}if:.*$/m)?.[0].trim()).toBe(
+      expect(/^ {8}if:.*$/m.exec(active)?.[0].trim()).toBe(
         target === "production-family-bonding"
           ? "if: inputs.mode == 'activate' || inputs.mode == 'deploy'"
           : undefined,

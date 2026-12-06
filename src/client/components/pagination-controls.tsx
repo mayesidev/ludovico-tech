@@ -4,7 +4,7 @@ import { Label } from "./ui/label";
 import { NativeSelect, NativeSelectOption } from "./ui/native-select";
 import { Pagination } from "./ui/pagination";
 
-type PaginationControlsProps = {
+interface PaginationControlsProps {
   context: string;
   itemLabel: string;
   onPageChange: (page: number) => void;
@@ -14,7 +14,7 @@ type PaginationControlsProps = {
   refreshing: boolean;
   total: number;
   totalPages: number;
-};
+}
 
 export function PaginationControls({
   context,

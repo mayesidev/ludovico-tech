@@ -13,7 +13,7 @@ import { Card } from "./ui/card";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 
-type HomePageProps = {
+interface HomePageProps {
   nowShowing: NowShowing | null;
   hasNextCollectionMovie: boolean;
   watchedMovies: HomeMovie[];
@@ -23,7 +23,7 @@ type HomePageProps = {
   onNavigate: Navigate;
   roll: () => void;
   run: RunAction;
-};
+}
 
 export function HomePage({
   nowShowing,

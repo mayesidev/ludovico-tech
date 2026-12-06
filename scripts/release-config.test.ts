@@ -2,21 +2,21 @@ import { analyzeCommits } from "@semantic-release/commit-analyzer";
 import { generateNotes } from "@semantic-release/release-notes-generator";
 import { describe, expect, it, vi } from "vitest";
 
-type ReleaseRule = {
+interface ReleaseRule extends Record<string, unknown> {
   breaking?: boolean;
   release: "major" | "minor" | "patch" | false;
   type?: string;
-};
-type AnalyzerOptions = {
+}
+interface AnalyzerOptions {
   config: string;
   releaseRules: ReleaseRule[];
-};
-type NotesOptions = {
+}
+interface NotesOptions {
   config: string;
-};
-type ReleaseConfig = {
-  plugins: Array<string | [string, AnalyzerOptions | NotesOptions]>;
-};
+}
+interface ReleaseConfig {
+  plugins: (string | [string, AnalyzerOptions | NotesOptions])[];
+}
 
 const releaseModule = (await import(
   new URL("../release.config.mjs", import.meta.url).href

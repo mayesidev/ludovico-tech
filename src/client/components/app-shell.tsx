@@ -12,7 +12,7 @@ import { Poster } from "./poster";
 import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 
-type AppHeaderProps = {
+interface AppHeaderProps {
   action?: ReactNode;
   tab: Tab;
   auth: AuthState | null;
@@ -20,7 +20,7 @@ type AppHeaderProps = {
   onNavigate: Navigate;
   onLogout: () => void;
   showTmdbStatus?: boolean;
-};
+}
 
 export function AppHeader({
   action,
@@ -203,7 +203,10 @@ export function ErrorNotice({
   );
 }
 
-type RevealMovie = { posterPath: string | null; title: string };
+interface RevealMovie {
+  posterPath: string | null;
+  title: string;
+}
 type ReelPoster = RevealMovie & { imageWidth: PosterImageWidth; key: string };
 
 const resolveReelPoster = (

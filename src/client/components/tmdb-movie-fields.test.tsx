@@ -31,8 +31,8 @@ const deferred = <T,>() => {
 };
 
 function Harness({
-  onAuthExpired = async () => {},
-  onSave = () => {},
+  onAuthExpired = () => Promise.resolve(),
+  onSave,
 }: {
   onAuthExpired?: () => Promise<void>;
   onSave?: (value: { title: string; tmdbId: string }) => void;
@@ -44,7 +44,7 @@ function Harness({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        onSave({ title, tmdbId });
+        onSave?.({ title, tmdbId });
       }}
     >
       <TmdbMovieFields
