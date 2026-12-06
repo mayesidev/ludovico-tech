@@ -1,4 +1,4 @@
-export const overrideD1 = (
+export const overrideD1ForTest = (
   database: D1Database,
   overrides: Partial<Pick<D1Database, "batch" | "prepare">>,
 ) =>

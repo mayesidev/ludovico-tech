@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { overrideD1 } from "../../test/override-d1";
+import { overrideD1ForTest } from "../../test/override-d1-for-test";
 import type { AppEnv } from "./env";
 import type { TmdbMovieResult } from "./tmdb";
 import { replaceTmdbDataStatements } from "./tmdb-data";
@@ -92,7 +92,7 @@ const pauseNextBatch = () => {
     },
     bindings: {
       ...bindings(),
-      DB: overrideD1(env.DB, {
+      DB: overrideD1ForTest(env.DB, {
         batch: async <T>(statements: D1PreparedStatement[]) => {
           if (!paused) {
             paused = true;
