@@ -3,11 +3,10 @@ import {
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { getTmdbMetadataContractId } from "../shared/tmdb-metadata-contract";
 import { TMDB_REFRESH_ATTRIBUTION } from "./attribution";
 import type { AppEnv } from "./env";
-import { createApp } from "./index";
 import { refreshDueTmdbData } from "./tmdb-data";
 import {
   claimTmdbRefresh,
@@ -18,6 +17,8 @@ import {
   getTmdbRefreshSummary,
   runTmdbRefresh,
 } from "./tmdb-refresh";
+
+import { createApp } from "./index";
 
 const timestamp = "2026-08-24T01:30:00.000Z";
 
@@ -182,10 +183,10 @@ describe("TMDB refresh operations", () => {
     await insertUnlinkedMovie();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(tmdbResponse()));
     const claim = await claimTmdbRefresh(bindings(), true, timestamp);
-    expect(claim).not.toBeNull();
+    assert.exists(claim);
 
     await expect(
-      executeTmdbRefreshClaim(bindings(), claim!),
+      executeTmdbRefreshClaim(bindings(), claim),
     ).resolves.toMatchObject({
       remaining: 0,
       report: { attempted: 1, failed: 0, refreshed: 1 },

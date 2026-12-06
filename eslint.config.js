@@ -1,4 +1,5 @@
 import js from "@eslint/js";
+import hono from "@hono/eslint-config";
 import { plugin as shadcn } from "@shadcn/lint";
 import vitest from "@vitest/eslint-plugin";
 import jestDom from "eslint-plugin-jest-dom";
@@ -27,6 +28,10 @@ export default tseslint.config(
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  {
+    files: ["src/worker/**/*.ts"],
+    extends: hono,
+  },
   {
     files: ["**/*.{ts,tsx,mts,cts}"],
     extends: tseslint.configs.recommendedTypeChecked,

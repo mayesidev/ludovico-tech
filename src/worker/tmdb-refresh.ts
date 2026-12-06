@@ -3,14 +3,15 @@ import {
   attributionDisplayName,
   TMDB_REFRESH_ATTRIBUTION,
 } from "./attribution";
-import { createD1ProcessingUsage, type D1ProcessingUsage } from "./d1-usage";
+import type { D1ProcessingUsage } from "./d1-usage";
+import { createD1ProcessingUsage } from "./d1-usage";
 import type { AppEnv } from "./env";
 import { literalSubstringSearch } from "./sqlite-search";
+import type { TmdbRefreshReport } from "./tmdb-data";
 import {
   countDueTmdbData,
   purgeExpiredTmdbData,
   refreshDueTmdbData,
-  type TmdbRefreshReport,
 } from "./tmdb-data";
 
 const SCHEDULE_ID = 1;
@@ -19,13 +20,13 @@ const LEASE_MS = 20 * 60 * 1000;
 const addMilliseconds = (timestamp: string, milliseconds: number) =>
   new Date(new Date(timestamp).getTime() + milliseconds).toISOString();
 
-type TmdbRefreshClaim = {
+interface TmdbRefreshClaim {
   batchSize: number;
   leaseExpiresAt: string;
   startedAt: string;
-};
+}
 
-type ScheduleRow = {
+interface ScheduleRow {
   batch_size: number;
   enabled: number;
   interval_minutes: number;
@@ -46,7 +47,7 @@ type ScheduleRow = {
   updated_by: string | null;
   updated_by_display_name: string | null;
   updated_by_email: string | null;
-};
+}
 
 type ScheduleSummaryRow = ScheduleRow & {
   contract_stale_count: number | null;
@@ -71,11 +72,11 @@ type TmdbRefreshState =
 
 type TmdbRefreshStateCounts = Record<TmdbRefreshState, number>;
 
-export type TmdbRefreshRunResult = {
+export interface TmdbRefreshRunResult {
   report: TmdbRefreshReport | null;
   remaining: number | null;
   started: boolean;
-};
+}
 
 export const claimTmdbRefresh = async (
   env: AppEnv["Bindings"],
@@ -234,13 +235,17 @@ export const runTmdbRefresh = async (
 ): Promise<TmdbRefreshRunResult> => {
   const timestamp = options.timestamp ?? new Date().toISOString();
   const purged = await purgeExpiredTmdbData(env, timestamp);
-  if (purged > 0) console.info("Expired TMDB metadata purged", { purged });
+  if (purged > 0) {
+    console.info("Expired TMDB metadata purged", { purged });
+  }
   const claim = await claimTmdbRefresh(env, options.force, timestamp);
-  if (!claim) return { report: null, remaining: null, started: false };
+  if (!claim) {
+    return { report: null, remaining: null, started: false };
+  }
   return executeTmdbRefreshClaim(env, claim);
 };
 
-export type TmdbRefreshQueueInput = {
+export interface TmdbRefreshQueueInput {
   dateSearch: string;
   direction: "asc" | "desc";
   page: number;
@@ -255,7 +260,7 @@ export type TmdbRefreshQueueInput = {
     | "refreshAfter"
     | "contractId";
   state: "all" | TmdbRefreshState;
-};
+}
 
 const mapSchedule = (schedule: ScheduleRow, timestamp: string) => ({
   audit: {
@@ -367,7 +372,9 @@ const getTmdbRefreshSummaryData = async (
       SCHEDULE_ID,
     )
     .first<ScheduleSummaryRow>();
-  if (!schedule) throw new Error("TMDB refresh schedule is missing");
+  if (!schedule) {
+    throw new Error("TMDB refresh schedule is missing");
+  }
   const stateCounts: TmdbRefreshStateCounts = {
     contract_stale: schedule.contract_stale_count ?? 0,
     current: schedule.current_count ?? 0,
@@ -414,7 +421,9 @@ export const getTmdbRefreshRunStatus = async (
   )
     .bind(SCHEDULE_ID)
     .first<ScheduleRow>();
-  if (!schedule) throw new Error("TMDB refresh schedule is missing");
+  if (!schedule) {
+    throw new Error("TMDB refresh schedule is missing");
+  }
   return { schedule: mapSchedule(schedule, timestamp) };
 };
 
@@ -457,7 +466,7 @@ const tmdbRefreshQueueCte = `
   )
 `;
 
-type TmdbRefreshQueueRow = {
+interface TmdbRefreshQueueRow {
   contract_id: string | null;
   fetched_at: string | null;
   last_refresh_attempt_at: string | null;
@@ -469,7 +478,7 @@ type TmdbRefreshQueueRow = {
   state_rank: number;
   title: string;
   tmdb_id: number | null;
-};
+}
 
 const mapTmdbRefreshQueueRow = (item: TmdbRefreshQueueRow) => ({
   contractId: item.contract_id,
@@ -501,7 +510,7 @@ const stateQuery = (
 ) => {
   if (state === "unlinked") {
     return {
-      bindings: [] as Array<string>,
+      bindings: [] as string[],
       sql: `SELECT
         NULL AS contract_id,
         NULL AS fetched_at,
@@ -543,13 +552,13 @@ const stateQuery = (
       AND movie_tmdb_data.refresh_after > ?`,
   } as const;
   const bindings = {
-    expired: [] as Array<string>,
-    failed: [] as Array<string>,
-    never_fetched: [] as Array<string>,
+    expired: [] as string[],
+    failed: [] as string[],
+    never_fetched: [] as string[],
     contract_stale: [currentContractId],
     due: [currentContractId, timestamp],
     current: [currentContractId, timestamp],
-  } satisfies Record<Exclude<TmdbRefreshState, "unlinked">, Array<string>>;
+  } satisfies Record<Exclude<TmdbRefreshState, "unlinked">, string[]>;
   return {
     bindings: bindings[state],
     sql: `SELECT
@@ -579,11 +588,13 @@ const getStateSortedTmdbRefreshQueue = async (
 ) => {
   const states =
     input.state === "all"
-      ? (Object.keys(stateRank) as Array<TmdbRefreshState>).sort(
+      ? (Object.keys(stateRank) as TmdbRefreshState[]).sort(
           (left, right) => stateRank[left] - stateRank[right],
         )
       : [input.state];
-  if (input.state === "all" && input.direction === "desc") states.reverse();
+  if (input.state === "all" && input.direction === "desc") {
+    states.reverse();
+  }
   const total = states.reduce((sum, state) => sum + stateCounts[state], 0);
   const totalPages = Math.max(1, Math.ceil(total / input.pageSize));
   const page = Math.min(input.page, totalPages);
@@ -612,7 +623,9 @@ const getStateSortedTmdbRefreshQueue = async (
       items.push(...result.results);
     }
     stateStart = stateEnd;
-    if (stateStart >= pageEnd) break;
+    if (stateStart >= pageEnd) {
+      break;
+    }
   }
 
   return {
@@ -641,7 +654,7 @@ export const getTmdbRefreshQueue = async (
   }
   const currentContractId = await getTmdbMetadataContractId();
   const filters: string[] = [];
-  const bindings: Array<string | number> = [];
+  const bindings: (string | number)[] = [];
   if (input.state !== "all") {
     filters.push("state = ?");
     bindings.push(input.state);
@@ -694,32 +707,32 @@ export const getTmdbRefreshQueue = async (
     const simpleCounts = {
       all: {
         sql: "SELECT COUNT(*) AS total FROM movies",
-        bindings: [] as Array<string>,
+        bindings: [] as string[],
       },
       unlinked: {
         sql: `SELECT COUNT(*) AS total
               FROM movies
               LEFT JOIN movie_tmdb_data ON movie_tmdb_data.movie_id = movies.id
               WHERE movie_tmdb_data.movie_id IS NULL`,
-        bindings: [] as Array<string>,
+        bindings: [] as string[],
       },
       failed: {
         sql: `SELECT COUNT(*) AS total FROM movie_tmdb_data
               WHERE expired_at IS NULL
                 AND last_refresh_status = 'failed'`,
-        bindings: [] as Array<string>,
+        bindings: [] as string[],
       },
       expired: {
         sql: `SELECT COUNT(*) AS total FROM movie_tmdb_data
               WHERE expired_at IS NOT NULL`,
-        bindings: [] as Array<string>,
+        bindings: [] as string[],
       },
       never_fetched: {
         sql: `SELECT COUNT(*) AS total FROM movie_tmdb_data
               WHERE COALESCE(last_refresh_status, '') <> 'failed'
                 AND expired_at IS NULL
                 AND fetched_at IS NULL`,
-        bindings: [] as Array<string>,
+        bindings: [] as string[],
       },
       contract_stale: {
         sql: `SELECT COUNT(*) AS total FROM movie_tmdb_data

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { getTmdbMetadataContractId } from "../shared/tmdb-metadata-contract";
 import { movieSelect } from "./db";
 
-const queryPlan = async (sql: string, bindings: Array<string | number> = []) =>
+const queryPlan = async (sql: string, bindings: (string | number)[] = []) =>
   (
     await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
       .bind(...bindings)

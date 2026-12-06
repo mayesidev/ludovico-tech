@@ -2,13 +2,14 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getTmdbMetadataContractId } from "../shared/tmdb-metadata-contract";
 import type { AppEnv } from "./env";
-import { createApp } from "./index";
+import type { TmdbMovieResult } from "./tmdb";
 import {
   getTmdbMovieCacheKey,
   tmdbMovieCachePersistenceStatements,
-  type TmdbMovieResult,
 } from "./tmdb";
 import { refreshDueTmdbData, replaceTmdbDataStatements } from "./tmdb-data";
+
+import { createApp } from "./index";
 
 const timestamp = "2026-09-13T12:00:00.000Z";
 const yesterday = "2026-09-12T12:00:00.000Z";
@@ -179,10 +180,10 @@ describe("member TMDB identity changes", () => {
         await env.DB.prepare(
           "UPDATE movie_tmdb_data SET refresh_after = '1970-01-01T00:00:00.000Z'",
         ).run();
-        const started = deferred<void>();
+        const started = deferred<undefined>();
         const pending = deferred<Response>();
         const fetchMock = vi.fn(() => {
-          started.resolve();
+          started.resolve(undefined);
           return pending.promise;
         });
         vi.stubGlobal("fetch", fetchMock);
@@ -270,12 +271,12 @@ describe("member TMDB identity changes", () => {
         "INSERT INTO movie_tmdb_data (movie_id, tmdb_id, refresh_after) VALUES ('member-movie', 1, '1970-01-01T00:00:00.000Z')",
       ),
     ]);
-    const started = deferred<void>();
+    const started = deferred<undefined>();
     const pending = deferred<Response>();
     vi.stubGlobal(
       "fetch",
       vi.fn(() => {
-        started.resolve();
+        started.resolve(undefined);
         return pending.promise;
       }),
     );
@@ -303,12 +304,12 @@ describe("member TMDB identity changes", () => {
     await env.DB.prepare(
       "UPDATE movie_tmdb_data SET refresh_after = '1970-01-01T00:00:00.000Z'",
     ).run();
-    const started = deferred<void>();
+    const started = deferred<undefined>();
     const pending = deferred<Response>();
     vi.stubGlobal(
       "fetch",
       vi.fn(() => {
-        started.resolve();
+        started.resolve(undefined);
         return pending.promise;
       }),
     );
@@ -341,7 +342,7 @@ describe("member TMDB identity changes", () => {
     await env.DB.prepare(
       "UPDATE movie_tmdb_data SET refresh_after = '1970-01-01T00:00:00.000Z'",
     ).run();
-    const bothStarted = deferred<void>();
+    const bothStarted = deferred<undefined>();
     const pending = deferred<Response>();
     let startedCount = 0;
     const valid = snapshot(2, "Valid B");
@@ -350,7 +351,9 @@ describe("member TMDB identity changes", () => {
       "fetch",
       vi.fn((input: string) => {
         startedCount += 1;
-        if (startedCount === 2) bothStarted.resolve();
+        if (startedCount === 2) {
+          bothStarted.resolve(undefined);
+        }
         return input.includes("/movie/1?")
           ? pending.promise
           : Promise.resolve(providerResponse(valid));

@@ -197,7 +197,7 @@ Starting Movie,Synthetic Saga,2,true
       new Request("https://ludovico-tech.test/api/library"),
     );
     const body = await response.json<{
-      movies: Array<{ rating_score: number | null; title: string }>;
+      movies: { rating_score: number | null; title: string }[];
     }>();
 
     expect(response.status).toBe(200);

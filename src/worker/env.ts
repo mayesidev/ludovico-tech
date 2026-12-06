@@ -1,4 +1,4 @@
-export type AppEnv = {
+export interface AppEnv {
   Bindings: {
     DB: D1Database;
     CF_VERSION_METADATA?: { id: string };
@@ -14,15 +14,15 @@ export type AppEnv = {
     GOOGLE_REDIRECT_URI?: string;
     ALLOWED_EMAILS?: string;
   };
-};
+}
 
 export type AppEnvironment = "development" | "production" | "staging" | "test";
 export type AuthMode = "development" | "google";
 
-export type RuntimeConfig = {
+export interface RuntimeConfig {
   authMode: AuthMode;
   environment: AppEnvironment;
-};
+}
 
 export class RuntimeConfigurationError extends Error {
   constructor() {
@@ -31,11 +31,11 @@ export class RuntimeConfigurationError extends Error {
   }
 }
 
-export type AuthenticatedUser = {
+export interface AuthenticatedUser {
   id: string;
   email: string;
   displayName: string;
-};
+}
 
 export const SESSION_COOKIE_NAME = "ludovico_tech_session";
 export const SESSION_ABSOLUTE_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
@@ -88,7 +88,9 @@ export const getAllowedEmails = (env: AppEnv["Bindings"]) =>
 
 export const isDeploymentReady = (env: AppEnv["Bindings"]) => {
   const config = getRuntimeConfig(env);
-  if (!isSecureEnvironment(config.environment)) return true;
+  if (!isSecureEnvironment(config.environment)) {
+    return true;
+  }
   return Boolean(
     env.TMDB_READ_ACCESS_TOKEN &&
     env.GOOGLE_CLIENT_ID &&
@@ -106,7 +108,9 @@ export { normalizeTitle } from "../shared/normalize-title";
 
 const base64Url = (bytes: Uint8Array) => {
   let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
   return btoa(binary)
     .replaceAll("+", "-")
     .replaceAll("/", "_")
@@ -140,7 +144,9 @@ const getCookie = (request: Request, name: string) => {
 
 const isTrustedDevelopmentRequest = (request: Request) => {
   const origin = request.headers.get("Origin");
-  if (origin !== null) return origin === new URL(request.url).origin;
+  if (origin !== null) {
+    return origin === new URL(request.url).origin;
+  }
 
   const fetchSite = request.headers.get("Sec-Fetch-Site");
   return (
@@ -154,7 +160,9 @@ export const getAuthenticatedUser = async (
 ): Promise<AuthenticatedUser | null> => {
   const config = getRuntimeConfig(env);
   if (config.authMode === "development") {
-    if (!isTrustedDevelopmentRequest(request)) return null;
+    if (!isTrustedDevelopmentRequest(request)) {
+      return null;
+    }
     return {
       id: "local-developer",
       email: "local@example.test",
@@ -163,7 +171,9 @@ export const getAuthenticatedUser = async (
   }
 
   const sessionId = getCookie(request, SESSION_COOKIE_NAME);
-  if (!sessionId) return null;
+  if (!sessionId) {
+    return null;
+  }
   const session = await env.DB.prepare(
     `SELECT users.id, users.email, users.display_name,
             auth_sessions.expires_at, auth_sessions.last_active_at
@@ -178,7 +188,9 @@ export const getAuthenticatedUser = async (
       expires_at: string;
       last_active_at: string;
     }>();
-  if (!session) return null;
+  if (!session) {
+    return null;
+  }
   const timestamp = now();
   const timestampMs = Date.parse(timestamp);
   const expiresAtMs = Date.parse(session.expires_at);
@@ -195,7 +207,9 @@ export const getAuthenticatedUser = async (
       .run();
     return null;
   }
-  if (!getAllowedEmails(env).has(session.email.toLowerCase())) return null;
+  if (!getAllowedEmails(env).has(session.email.toLowerCase())) {
+    return null;
+  }
   if (
     lastActiveAtMs <=
     timestampMs - SESSION_ACTIVITY_TOUCH_INTERVAL_SECONDS * 1000

@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { createApp } from "./index";
 
 const app = createApp();
@@ -108,13 +108,15 @@ const deferredSelection = () => {
   ): D1PreparedStatement =>
     new Proxy(statement, {
       get(target, property): unknown {
-        if (property === "bind")
+        if (property === "bind") {
           return (...values: Parameters<D1PreparedStatement["bind"]>) => {
-            if (sql.includes("WITH eligible_roll"))
+            if (sql.includes("WITH eligible_roll")) {
               sampledId = String(values[0]);
+            }
             return wrap(target.bind(...values), sql);
           };
-        if (property === "run")
+        }
+        if (property === "run") {
           return async () => {
             if (sql.includes("UPDATE now_showing")) {
               reached();
@@ -122,14 +124,16 @@ const deferredSelection = () => {
             }
             return target.run();
           };
+        }
         const value: unknown = Reflect.get(target, property);
         return typeof value === "function" ? value.bind(target) : value;
       },
     });
   const DB = new Proxy(env.DB, {
     get(target, property): unknown {
-      if (property === "prepare")
+      if (property === "prepare") {
         return (sql: string) => wrap(target.prepare(sql), sql);
+      }
       const value: unknown = Reflect.get(target, property);
       return typeof value === "function" ? value.bind(target) : value;
     },
@@ -185,10 +189,17 @@ describe("selection uses current collection eligibility", () => {
     async (change) => {
       await seed();
       const response = await duringSelection("/roll", async (sampledId) => {
+        assert.exists(sampledId);
         expect(sampledId).toBeTruthy();
-        if (change === "rate") await rate(sampledId!);
-        if (change === "remove") await remove(sampledId!);
-        if (change === "reassign") await move(sampledId!);
+        if (change === "rate") {
+          await rate(sampledId);
+        }
+        if (change === "remove") {
+          await remove(sampledId);
+        }
+        if (change === "reassign") {
+          await move(sampledId);
+        }
       });
       expect(response.status).toBe(409);
       expect(await response.json()).toEqual({
@@ -206,7 +217,8 @@ describe("selection uses current collection eligibility", () => {
     await seed();
     await env.DB.prepare("DELETE FROM collection_memberships").run();
     const response = await duringSelection("/roll", async (sampledId) => {
-      await rate(sampledId!);
+      assert.exists(sampledId);
+      await rate(sampledId);
     });
     expect(response.status).toBe(409);
     expect((await state())?.movie_id).toBeNull();
@@ -216,17 +228,25 @@ describe("selection uses current collection eligibility", () => {
     "rolls past a changed first member when the sampled movie stays eligible: %s",
     async (change) => {
       await seed();
-      let expectedId: string;
+      let expectedId: string | undefined;
       const response = await duringSelection("/roll", async (sampledId) => {
+        assert.exists(sampledId);
         const otherIds = movieIds.filter((id) => id !== sampledId);
-        expect((await reorder([...otherIds, sampledId!])).status).toBe(200);
-        if (change === "rate") await rate(otherIds[0]);
-        if (change === "remove") await remove(otherIds[0]);
-        if (change === "reassign") await move(otherIds[0]);
+        expect((await reorder([...otherIds, sampledId])).status).toBe(200);
+        if (change === "rate") {
+          await rate(otherIds[0]);
+        }
+        if (change === "remove") {
+          await remove(otherIds[0]);
+        }
+        if (change === "reassign") {
+          await move(otherIds[0]);
+        }
         expectedId = otherIds[1];
       });
       expect(response.status).toBe(200);
-      expect((await state())?.movie_id).toBe(expectedId!);
+      assert.exists(expectedId);
+      expect((await state())?.movie_id).toBe(expectedId);
     },
   );
 
@@ -249,9 +269,15 @@ describe("selection uses current collection eligibility", () => {
       await select(movieIds[0]);
       await rate(movieIds[0]);
       const response = await duringSelection("/next", async () => {
-        if (change === "rate") await rate(movieIds[1]);
-        if (change === "remove") await remove(movieIds[1]);
-        if (change === "reassign") await move(movieIds[1]);
+        if (change === "rate") {
+          await rate(movieIds[1]);
+        }
+        if (change === "remove") {
+          await remove(movieIds[1]);
+        }
+        if (change === "reassign") {
+          await move(movieIds[1]);
+        }
       });
       expect(response.status).toBe(200);
       expect((await state())?.movie_id).toBe(movieIds[2]);
@@ -285,7 +311,7 @@ describe("selection uses current collection eligibility", () => {
       await seed();
       await select(movieIds[0]);
       await rate(movieIds[0]);
-      let afterChange: Awaited<ReturnType<typeof state>>;
+      let afterChange: Awaited<ReturnType<typeof state>> | undefined;
       const response = await duringSelection("/next", async () => {
         const changed = await request(
           `/movies/${movieIds[0]}`,
@@ -296,7 +322,8 @@ describe("selection uses current collection eligibility", () => {
         afterChange = await state();
       });
       expect(response.status).toBe(409);
-      expect(await state()).toEqual(afterChange!);
+      assert.exists(afterChange);
+      expect(await state()).toEqual(afterChange);
     },
   );
 
@@ -308,14 +335,15 @@ describe("selection uses current collection eligibility", () => {
         await select(movieIds[0]);
         await rate(movieIds[0]);
       }
-      let committed: Awaited<ReturnType<typeof state>>;
+      let committed: Awaited<ReturnType<typeof state>> | undefined;
       const response = await duringSelection(path, async () => {
         const first = await request(path);
         expect(first.status).toBe(200);
         committed = await state();
       });
       expect(response.status).toBe(409);
-      expect(await state()).toEqual(committed!);
+      assert.exists(committed);
+      expect(await state()).toEqual(committed);
     },
   );
 });

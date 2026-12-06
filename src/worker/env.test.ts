@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { AppEnv } from "./env";
 import {
   getAuthenticatedUser,
   getRuntimeConfig,
@@ -9,7 +10,6 @@ import {
   RuntimeConfigurationError,
   sessionCookie,
   sessionIdFromRequest,
-  type AppEnv,
 } from "./env";
 
 describe("movie identity helpers", () => {
@@ -62,8 +62,12 @@ describe("development authentication", () => {
     "trusts %s only when it is local",
     async (_, origin, fetchSite, trusted) => {
       const headers = new Headers();
-      if (origin !== undefined) headers.set("Origin", origin);
-      if (fetchSite !== undefined) headers.set("Sec-Fetch-Site", fetchSite);
+      if (origin !== undefined) {
+        headers.set("Origin", origin);
+      }
+      if (fetchSite !== undefined) {
+        headers.set("Sec-Fetch-Site", fetchSite);
+      }
       const user = await getAuthenticatedUser(
         bindings,
         new Request("https://example.test/api/auth/me", { headers }),

@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import {
   COLLECTION_LIMIT_MESSAGE,
   MAX_COLLECTION_TITLES,
@@ -10,7 +10,8 @@ const app = createApp();
 const timestamp = "2026-09-14T00:00:00.000Z";
 const migration = env.TEST_MIGRATIONS.find(
   ({ name }) => name === "0030_collection_title_limit.sql",
-)!;
+);
+assert.exists(migration, "Collection title limit migration is required");
 const restoreLimit = () =>
   env.DB.batch(migration.queries.map((query) => env.DB.prepare(query)));
 const dropLimit = () =>
@@ -64,10 +65,11 @@ const snapshot = async () => {
     "roll_candidates",
   ];
   const result: Record<string, unknown> = {};
-  for (const table of tables)
+  for (const table of tables) {
     result[table] = (
       await env.DB.prepare(`SELECT * FROM ${table} ORDER BY 1`).all()
     ).results;
+  }
   return result;
 };
 

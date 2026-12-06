@@ -1,9 +1,11 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { withD1Overrides } from "../../test/d1-overrides";
 import type { AppEnv } from "./env";
-import { createApp } from "./index";
 import type { TmdbMovieResult } from "./tmdb";
 import { replaceTmdbDataStatements } from "./tmdb-data";
+
+import { createApp } from "./index";
 
 const app = createApp();
 const timestamp = "2026-09-14T00:00:00.000Z";
@@ -80,35 +82,36 @@ const deferred = <T>() => {
   return { promise, resolve };
 };
 const pauseNextBatch = () => {
-  const entered = deferred<void>();
-  const released = deferred<void>();
+  const entered = deferred<undefined>();
+  const released = deferred<undefined>();
   let paused = false;
   return {
     entered: entered.promise,
-    release: () => released.resolve(),
+    release: () => {
+      released.resolve(undefined);
+    },
     bindings: {
       ...bindings(),
-      DB: {
-        prepare: (query: string) => env.DB.prepare(query),
-        batch: async (statements: D1PreparedStatement[]) => {
+      DB: withD1Overrides(env.DB, {
+        batch: async <T>(statements: D1PreparedStatement[]) => {
           if (!paused) {
             paused = true;
-            entered.resolve();
+            entered.resolve(undefined);
             await released.promise;
           }
-          return env.DB.batch(statements);
+          return env.DB.batch<T>(statements);
         },
-      } as D1Database,
+      }),
     },
   };
 };
 const pauseProvider = () => {
-  const entered = deferred<void>();
+  const entered = deferred<undefined>();
   const result = deferred<Response>();
   vi.stubGlobal(
     "fetch",
     vi.fn(() => {
-      entered.resolve();
+      entered.resolve(undefined);
       return result.promise;
     }),
   );
@@ -297,14 +300,14 @@ describe("partial movie edits", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(timestamp);
     await seed(true);
-    const entered = deferred<void>();
+    const entered = deferred<undefined>();
     const result = deferred<Response>();
     vi.stubGlobal(
       "fetch",
       vi
         .fn()
         .mockImplementationOnce(() => {
-          entered.resolve();
+          entered.resolve(undefined);
           return result.promise;
         })
         .mockResolvedValueOnce(providerResponse(2)),

@@ -3,15 +3,18 @@ import {
   parseTmdbCredits,
   parseTmdbPerson,
 } from "../shared/tmdb-credits";
+import type {
+  TmdbCollection,
+  TmdbMovieDetail,
+} from "../shared/tmdb-metadata-contract";
 import {
   getTmdbMetadataContractId,
   TMDB_METADATA_RULES,
   TMDB_REQUEST_OPTIONS,
   tmdbMovieDetailSchema,
-  type TmdbCollection,
-  type TmdbMovieDetail,
 } from "../shared/tmdb-metadata-contract";
-import { recordD1Usage, type D1ProcessingUsage } from "./d1-usage";
+import type { D1ProcessingUsage } from "./d1-usage";
+import { recordD1Usage } from "./d1-usage";
 import type { AppEnv } from "./env";
 
 const TMDB_API_ORIGIN = "https://api.themoviedb.org";
@@ -19,22 +22,22 @@ const TMDB_MAX_REDIRECTS = 2;
 const TMDB_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const SEARCH_TTL_MS = 6 * 60 * 60 * 1000;
 const DETAIL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-export type TmdbMovie = {
+export interface TmdbMovie {
   id: number;
   posterPath: string | null;
   releaseDate: string | null;
   title: string;
-};
+}
 
 export type {
   TmdbCollection,
   TmdbMovieDetail,
 } from "../shared/tmdb-metadata-contract";
 
-export type TmdbMovieResult = {
+export interface TmdbMovieResult {
   data: TmdbMovieDetail;
   fetchedAt: string;
-};
+}
 
 export type TmdbFailureKind =
   | "authentication"
@@ -88,17 +91,20 @@ const cacheKey = async (scope: string, value: string) => {
 export const getTmdbMovieCacheKey = (contractId: string, movieId: number) =>
   cacheKey(`movie:${contractId}`, String(movieId));
 
-const readCache = async <T>(env: AppEnv["Bindings"], key: string) => {
+const readCache = async (env: AppEnv["Bindings"], key: string) => {
   const cached = await env.DB.prepare(
     "SELECT payload_json, fetched_at FROM tmdb_cache WHERE cache_key = ? AND expires_at > ?",
   )
     .bind(key, new Date().toISOString())
     .first<{ fetched_at: string; payload_json: string }>();
-  if (!cached) return null;
+  if (!cached) {
+    return null;
+  }
   try {
+    const value: unknown = JSON.parse(cached.payload_json);
     return {
       fetchedAt: cached.fetched_at,
-      value: JSON.parse(cached.payload_json) as T,
+      value,
     };
   } catch {
     await env.DB.prepare("DELETE FROM tmdb_cache WHERE cache_key = ?")
@@ -132,10 +138,10 @@ const writeCache = async (
   return fetchedAt;
 };
 
-export type TmdbMovieCacheLookup = {
+export interface TmdbMovieCacheLookup {
   cacheKey: string;
   tmdbId: number;
-};
+}
 
 export const readTmdbMovieCacheBatch = async (
   env: AppEnv["Bindings"],
@@ -145,7 +151,9 @@ export const readTmdbMovieCacheBatch = async (
 ) => {
   const results = new Map<number, TmdbMovieResult>();
   const invalidKeys: string[] = [];
-  if (lookups.length === 0) return { invalidKeys, results };
+  if (lookups.length === 0) {
+    return { invalidKeys, results };
+  }
 
   const lookupByKey = new Map(
     lookups.map((lookup) => [lookup.cacheKey, lookup]),
@@ -166,14 +174,16 @@ export const readTmdbMovieCacheBatch = async (
 
   for (const row of cached.results) {
     const lookup = lookupByKey.get(row.cache_key);
-    if (!lookup) continue;
+    if (!lookup) {
+      continue;
+    }
     let movie: TmdbMovieDetail | null = null;
     try {
       movie = mapCachedMovieDetail(JSON.parse(row.payload_json));
     } catch {
       // The invalid row is removed with the claim's other cache maintenance.
     }
-    if (!movie || movie.id !== lookup.tmdbId) {
+    if (movie?.id !== lookup.tmdbId) {
       invalidKeys.push(row.cache_key);
       continue;
     }
@@ -184,7 +194,7 @@ export const readTmdbMovieCacheBatch = async (
 
 export const tmdbMovieCachePersistenceStatements = (
   env: AppEnv["Bindings"],
-  fetched: Array<TmdbMovieCacheLookup & { result: TmdbMovieResult }>,
+  fetched: (TmdbMovieCacheLookup & { result: TmdbMovieResult })[],
   invalidKeys: string[],
   timestamp = new Date().toISOString(),
 ) => {
@@ -269,7 +279,9 @@ const fetchTmdb = async (
         diagnostic: safeFetchDiagnostic(error, env.TMDB_READ_ACCESS_TOKEN),
       });
     }
-    if (!TMDB_REDIRECT_STATUSES.has(response.status)) break;
+    if (!TMDB_REDIRECT_STATUSES.has(response.status)) {
+      break;
+    }
     const location = response.headers.get("Location");
     if (!location || redirectCount === TMDB_MAX_REDIRECTS) {
       throw new TmdbServiceError("provider_rejected", {
@@ -294,7 +306,9 @@ const fetchTmdb = async (
     }
     url = redirectedUrl;
   }
-  if (!response) throw new TmdbServiceError("network");
+  if (!response) {
+    throw new TmdbServiceError("network");
+  }
 
   if (response.status === 429) {
     throw new TmdbServiceError("rate_limited", {
@@ -327,7 +341,9 @@ const nullableProviderString = (value: unknown) =>
   typeof value === "string" && value.trim() ? value : null;
 
 const mapCachedMovie = (value: unknown): TmdbMovie | null => {
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== "object") {
+    return null;
+  }
   const movie = value as Record<string, unknown>;
   if (
     !Number.isInteger(movie.id) ||
@@ -345,8 +361,12 @@ const mapCachedMovie = (value: unknown): TmdbMovie | null => {
 const mapTmdbCollection = (
   value: unknown,
 ): TmdbCollection | null | undefined => {
-  if (value === null) return null;
-  if (!value || typeof value !== "object") return undefined;
+  if (value === null) {
+    return null;
+  }
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
   const collection = value as Record<string, unknown>;
   if (
     !Number.isInteger(collection.id) ||
@@ -365,16 +385,22 @@ const mapTmdbCollection = (
 };
 
 const mapCachedPeople = (value: unknown, limit: number) => {
-  if (!Array.isArray(value) || value.length > limit) return null;
+  if (!Array.isArray(value) || value.length > limit) {
+    return null;
+  }
   const people = value.map(parseTmdbPerson);
-  if (people.some((person) => person === null)) return null;
+  if (people.some((person) => person === null)) {
+    return null;
+  }
   const distinct = distinctTmdbPeople(value, limit);
   return distinct.length === value.length ? distinct : null;
 };
 
 const mapCachedMovieDetail = (value: unknown): TmdbMovieDetail | null => {
   const movie = mapCachedMovie(value);
-  if (!movie || !value || typeof value !== "object") return null;
+  if (!movie || !value || typeof value !== "object") {
+    return null;
+  }
   const detail = value as Record<string, unknown>;
   const cast = mapCachedPeople(
     detail.cast,
@@ -406,7 +432,9 @@ const mapCachedMovieDetail = (value: unknown): TmdbMovieDetail | null => {
 };
 
 const mapMovie = (value: unknown): TmdbMovie | null => {
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== "object") {
+    return null;
+  }
   const movie = value as Record<string, unknown>;
   if (
     !Number.isInteger(movie.id) ||
@@ -436,11 +464,15 @@ const mapMovie = (value: unknown): TmdbMovie | null => {
 
 const mapMovieDetail = (value: unknown): TmdbMovieDetail | null => {
   const movie = mapMovie(value);
-  if (!movie || !value || typeof value !== "object") return null;
+  if (!movie || !value || typeof value !== "object") {
+    return null;
+  }
   const detail = value as Record<string, unknown>;
   const collection = mapTmdbCollection(detail.belongs_to_collection);
   const credits = parseTmdbCredits(detail.credits);
-  if (!credits) return null;
+  if (!credits) {
+    return null;
+  }
   const runtime = detail.runtime;
   if (
     collection === undefined ||
@@ -466,7 +498,7 @@ export const searchTmdbMovies = async (
 ) => {
   const normalizedQuery = query.trim().replace(/\s+/g, " ").slice(0, 100);
   const key = await cacheKey("search", normalizedQuery.toLowerCase());
-  const cached = await readCache<unknown>(env, key);
+  const cached = await readCache(env, key);
   if (Array.isArray(cached?.value)) {
     const movies = cached.value.map(mapCachedMovie);
     if (movies.every((movie): movie is TmdbMovie => Boolean(movie))) {
@@ -489,7 +521,9 @@ export const searchTmdbMovies = async (
       : null;
   const source =
     response && Array.isArray(response.results) ? response.results : null;
-  if (!source) throw new TmdbServiceError("invalid_response");
+  if (!source) {
+    throw new TmdbServiceError("invalid_response");
+  }
   const results = source
     .map((movie: unknown) => mapMovie(movie))
     .filter((movie): movie is TmdbMovie => Boolean(movie))
@@ -504,7 +538,7 @@ export const getTmdbMovie = async (
 ): Promise<TmdbMovieResult> => {
   const contractId = await getTmdbMetadataContractId();
   const key = await getTmdbMovieCacheKey(contractId, movieId);
-  const cached = await readCache<unknown>(env, key);
+  const cached = await readCache(env, key);
   const cachedMovie = mapCachedMovieDetail(cached?.value);
   if (cached && cachedMovie) {
     return { data: cachedMovie, fetchedAt: cached.fetchedAt };
@@ -534,7 +568,7 @@ export const fetchTmdbMovie = async (
     }),
   );
   const movie = mapMovieDetail(value);
-  if (!movie || movie.id !== movieId) {
+  if (movie?.id !== movieId) {
     throw new TmdbServiceError("invalid_response");
   }
   return { data: movie, fetchedAt: new Date().toISOString() };

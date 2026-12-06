@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { getTmdbMetadataContractId } from "../shared/tmdb-metadata-contract";
-import { sha256Base64Url, type AppEnv } from "./env";
+import type { AppEnv } from "./env";
+import { sha256Base64Url } from "./env";
 import { createApp } from "./index";
 
 const app = createApp();
@@ -36,14 +37,16 @@ const request = async (
   path: string,
   bindings: AppEnv["Bindings"],
   init?: RequestInit,
-) =>
-  app.fetch(
-    new Request(`https://ludovico-tech.test${path}`, {
-      ...init,
-      headers: { "Content-Type": "application/json", ...init?.headers },
-    }),
+) => {
+  const headers = new Headers(init?.headers);
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  return app.fetch(
+    new Request(`https://ludovico-tech.test${path}`, { ...init, headers }),
     bindings,
   );
+};
 
 const testCodeVerifier = "v".repeat(43);
 const oauthCookie = (state: string) =>
@@ -245,12 +248,12 @@ describe("Google authentication", () => {
         expires_at: string;
         return_to: string;
       }>();
-    expect(stored).toBeTruthy();
-    expect(await sha256Base64Url(stored!.code_verifier)).toBe(
+    assert.exists(stored);
+    expect(await sha256Base64Url(stored.code_verifier)).toBe(
       location.searchParams.get("code_challenge"),
     );
-    expect(stored!.expires_at > new Date().toISOString()).toBe(true);
-    expect(stored!.return_to).toBe("/movies/movie-1?from=now-showing");
+    expect(stored.expires_at > new Date().toISOString()).toBe(true);
+    expect(stored.return_to).toBe("/movies/movie-1?from=now-showing");
   });
 
   it.each([
@@ -282,9 +285,10 @@ describe("Google authentication", () => {
       `/api/auth/google?returnTo=${encodeURIComponent(returnTo)}`,
       productionEnv(googleConfiguration),
     );
-    const state = new URL(response.headers.get("Location")!).searchParams.get(
-      "state",
-    )!;
+    const location = response.headers.get("Location");
+    assert.exists(location);
+    const state = new URL(location).searchParams.get("state");
+    assert.exists(state);
     const cookie = response.headers.getSetCookie()[0].split(";")[0];
     return { state, cookie };
   };
@@ -592,7 +596,7 @@ describe("Google authentication", () => {
     expect(cookie).toContain("SameSite=Lax");
     expect(cookie).toContain("Max-Age=604800");
     expect(cookie).toContain("Secure");
-    const sessionId = cookie.match(/^ludovico_tech_session=([^;]+)/)?.[1];
+    const sessionId = /^ludovico_tech_session=([^;]+)/.exec(cookie)?.[1];
     expect(sessionId).toBeTruthy();
     expect(
       await env.DB.prepare(
@@ -1127,6 +1131,7 @@ describe("TMDB routes and metadata attachment", () => {
     )
       .bind('%"id":201%')
       .first<{ cache_key: string }>();
+    assert.exists(detailCache);
     await env.DB.prepare(
       "UPDATE tmdb_cache SET payload_json = ? WHERE cache_key = ?",
     )
@@ -1138,7 +1143,7 @@ describe("TMDB routes and metadata attachment", () => {
           releaseDate: "2026-08-05",
           title: "Authoritative Movie",
         }),
-        detailCache!.cache_key,
+        detailCache.cache_key,
       )
       .run();
     const refreshed = await request("/api/tmdb/movies/201", session.bindings, {
@@ -1342,7 +1347,7 @@ describe("TMDB routes and metadata attachment", () => {
 
     const compactList = await (
       await request("/api/library", session.bindings)
-    ).json<{ movies: Array<Record<string, unknown>> }>();
+    ).json<{ movies: Record<string, unknown>[] }>();
     const compactMovie = compactList.movies.find(
       (candidate) => candidate.id === movie.id,
     );
@@ -1531,7 +1536,7 @@ describe("production authorization boundary", () => {
       401,
     );
 
-    const mutations: Array<[string, string, unknown?]> = [
+    const mutations: [string, string, unknown?][] = [
       ["/api/movies", "POST", { title: "Unauthorized Movie" }],
       [
         "/api/movies/00000000-0000-4000-8000-000000000001",

@@ -5,7 +5,7 @@ const secureRandomIndex: RandomIndex = (upperBound) => {
   const unbiasedLimit = range - (range % upperBound);
   let value: number;
   do {
-    value = crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
+    value = crypto.getRandomValues(new Uint32Array(1))[0];
   } while (value >= unbiasedLimit);
   return value % upperBound;
 };
@@ -18,7 +18,9 @@ export const createRandomIndexSampler = (
   let remaining = populationSize;
 
   return () => {
-    if (remaining === 0) return null;
+    if (remaining === 0) {
+      return null;
+    }
     const pickedOffset = randomIndex(remaining);
     const selectedOffset = swaps.get(pickedOffset) ?? pickedOffset;
     const lastOffset = swaps.get(remaining - 1) ?? remaining - 1;

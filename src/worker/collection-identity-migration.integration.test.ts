@@ -1,10 +1,11 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const timestamp = "2026-08-01T00:00:00.000Z";
 const migration = env.TEST_MIGRATIONS.find(
   ({ name }) => name === "0029_collection_name_backfill.sql",
-)!;
+);
+assert.exists(migration, "Collection name backfill migration is required");
 const applyCutover = () =>
   env.DB.batch(migration.queries.map((query) => env.DB.prepare(query)));
 
@@ -70,14 +71,15 @@ describe("D1 collection identity cutover", () => {
     const collection = await env.DB.prepare(
       "SELECT id FROM collections WHERE name_normalized = ''",
     ).first<{ id: string }>();
-    expect(collection?.id).toBe("retained-collection");
+    assert.exists(collection);
+    expect(collection.id).toBe("retained-collection");
     const statements = [
       env.DB.prepare(
         "INSERT INTO movies (id, title, added_at) VALUES ('old-movie', 'Delayed movie', ?)",
       ).bind(timestamp),
       env.DB.prepare(
         "INSERT INTO collection_movies (collection_id, movie_id, position) VALUES (?, 'old-movie', 1)",
-      ).bind(collection!.id),
+      ).bind(collection.id),
     ];
     const resume = deferred();
     const pending = resume.promise.then(() => env.DB.batch(statements));
@@ -85,7 +87,7 @@ describe("D1 collection identity cutover", () => {
     await env.DB.prepare(
       "UPDATE collections SET name_key = '東宝' WHERE id = ?",
     )
-      .bind(collection!.id)
+      .bind(collection.id)
       .run();
     resume.resolve();
     await expect(pending).rejects.toThrow();
@@ -97,7 +99,7 @@ describe("D1 collection identity cutover", () => {
     ).toMatchObject({ results: [] });
     expect(
       await env.DB.prepare("SELECT id, name_key FROM collections").first(),
-    ).toEqual({ id: collection!.id, name_key: "東宝" });
+    ).toEqual({ id: collection.id, name_key: "東宝" });
   });
 
   it("preserves relationship constraints, maintained counts, and roll eligibility", async () => {

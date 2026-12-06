@@ -94,7 +94,9 @@ describe("catalog schema", () => {
 
   it("keeps a dense candidate slot for every unwatched movie", async () => {
     const movieIds = ["candidate-one", "candidate-two", "candidate-three"];
-    for (const movieId of movieIds) await insertMovie(movieId);
+    for (const movieId of movieIds) {
+      await insertMovie(movieId);
+    }
 
     await env.DB.prepare(
       `INSERT INTO ratings (movie_id, score, phrase)
@@ -571,7 +573,7 @@ describe("catalog schema", () => {
       env,
     );
     const body = await response.json<{
-      movies: Array<Record<string, unknown>>;
+      movies: Record<string, unknown>[];
     }>();
     const movie = body.movies.find((entry) => entry.id === "movie-public");
 
