@@ -22,11 +22,11 @@ const usage =
   "Usage: pnpm backfill:collection-names -- --environment <configured-environment> --database <exact-name> [--persist-to <local-directory>] --execute";
 // Reads contain at most 1,000 rows, including names that expand during NFKD.
 export const COLLECTION_BACKFILL_MAX_BUFFER = 32 * 1024 * 1024;
-type Options = {
+interface Options {
   environment: string;
   database: string;
   persistTo: string | null;
-};
+}
 type CommandRunner = (
   executable: string,
   arguments_: string[],

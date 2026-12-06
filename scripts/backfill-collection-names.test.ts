@@ -114,7 +114,7 @@ describe("collection backfill operator boundary", () => {
     "verifies %s writes privately and removes temporary files",
     async (target) => {
       const database = createDatabase();
-      const files: Array<{ path: string; mode: number }> = [];
+      const files: { path: string; mode: number }[] = [];
       try {
         const runner = vi.fn((_executable: string, args: string[]) => {
           expect(args).toContain(`--${target}`);

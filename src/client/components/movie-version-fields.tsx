@@ -3,7 +3,7 @@ import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 
-type MovieVersionFieldsProps = {
+interface MovieVersionFieldsProps {
   attempted: boolean;
   onSpecifiedChange: (specified: boolean) => void;
   onVersionChange: (version: string) => void;
@@ -16,7 +16,7 @@ type MovieVersionFieldsProps = {
   versionReferenceUrlInvalid: boolean;
   versionRuntime: string;
   versionRuntimeInvalid: boolean;
-};
+}
 
 export function MovieVersionFields({
   attempted,

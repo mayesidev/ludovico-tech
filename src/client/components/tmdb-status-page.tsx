@@ -749,7 +749,7 @@ function ScheduleRunDetails({
           ? " D1 retried at least one operation, so the totals reflect last attempts and may be lower than billed usage."
           : ""}
       </p>
-      {(schedule.lastError || schedule.lastRateLimited) && (
+      {(Boolean(schedule.lastError) || schedule.lastRateLimited) && (
         <p className="mt-4 text-sm text-danger">
           {schedule.lastError ?? "The last run was rate limited."}
         </p>

@@ -6,10 +6,10 @@ import {
 
 export type { TmdbPerson } from "./tmdb-metadata-contract";
 
-export type TmdbCredits = {
+export interface TmdbCredits {
   cast: TmdbPerson[];
   directors: TmdbPerson[];
-};
+}
 
 export const parseTmdbPerson = (value: unknown): TmdbPerson | null => {
   if (!value || typeof value !== "object") return null;

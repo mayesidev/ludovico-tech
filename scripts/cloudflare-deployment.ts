@@ -43,14 +43,14 @@ const uuid = (value: unknown): value is string =>
   typeof value === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 
-export type DeploymentExpectation = {
+export interface DeploymentExpectation {
   phase: "maintenance" | "active";
   baseUrl: string;
   releaseTag: string;
   gitSha: string;
   target: string;
   versionId: string;
-};
+}
 
 export const validateExpectation = (expected: DeploymentExpectation) => {
   try {
@@ -93,10 +93,10 @@ export const deploymentVersion = (source: string, target: string) => {
 };
 
 export type CloudflareReader = (path: string) => Promise<unknown>;
-export type WorkerConnection = {
+export interface WorkerConnection {
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
   dispose: () => Promise<void>;
-};
+}
 
 export const assertCloudflareDeployment = async (
   expected: DeploymentExpectation,

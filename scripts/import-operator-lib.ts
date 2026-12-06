@@ -19,13 +19,13 @@ export class ImportOperatorError extends Error {
   }
 }
 
-export type ImportOperatorOptions = {
+export interface ImportOperatorOptions {
   csvPath: string;
   database: string;
   environment: string;
   execute: boolean;
   persistTo: string | null;
-};
+}
 
 const configuredDatabase = (environment: string) => {
   try {
@@ -120,7 +120,7 @@ export type CommandRunner = (
   arguments_: string[],
 ) => Promise<string>;
 
-type DatabaseSummary = {
+interface DatabaseSummary {
   collectionMemberships: number;
   collections: number;
   movies: number;
@@ -129,7 +129,7 @@ type DatabaseSummary = {
   nowShowingStatus: "empty" | "ready" | "watched";
   ratings: number;
   tmdbLinks: number;
-};
+}
 
 const databaseSummaryQuery = `SELECT
   (SELECT COUNT(*) FROM movies) AS movies,

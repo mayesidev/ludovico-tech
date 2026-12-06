@@ -1,4 +1,4 @@
-export type Movie = {
+export interface Movie {
   id: string;
   title: string;
   added_at: string;
@@ -19,24 +19,24 @@ export type Movie = {
   rating_score: number | null;
   rating_phrase: string | null;
   watched_at: string | null;
-};
+}
 
-export type AuditAttribution = {
+export interface AuditAttribution {
   at: string | null;
   by: string | null;
-};
+}
 
-export type MovieAudit = {
+export interface MovieAudit {
   added: AuditAttribution;
   metadata: AuditAttribution;
   rating: AuditAttribution;
   updated: AuditAttribution;
-};
+}
 
-export type TmdbPersonReference = {
+export interface TmdbPersonReference {
   tmdbId: number;
   name: string;
-};
+}
 
 export type MovieDetail = Movie & {
   audit?: MovieAudit;
@@ -44,7 +44,7 @@ export type MovieDetail = Movie & {
   directors: TmdbPersonReference[];
 };
 
-export type NowShowing = {
+export interface NowShowing {
   added_at?: string | null;
   cast: TmdbPersonReference[];
   id: number;
@@ -66,16 +66,16 @@ export type NowShowing = {
     movie: MovieAudit | null;
     rolled: AuditAttribution;
   };
-};
+}
 
-export type CollectionDetail = {
+export interface CollectionDetail {
   audit?: {
     created: AuditAttribution;
     updated: AuditAttribution;
   };
   id: string;
   name: string;
-};
+}
 
 export type HomeMovie = Pick<
   Movie,
@@ -88,23 +88,23 @@ export type HomeMovie = Pick<
   | "watched_at"
 >;
 
-export type HomeResponse = {
+export interface HomeResponse {
   hasNextCollectionMovie: boolean;
   nowShowing: NowShowing | null;
   posterReelMovies: HomeMovie[];
   watchedMovies: HomeMovie[];
-};
+}
 
-export type LibraryQuery = {
+export interface LibraryQuery {
   direction: "asc" | "desc";
   page: number;
   pageSize: 25 | 50 | 100;
   search: string;
   sort: "title" | "collection" | "releaseDate" | "addedAt" | "rating";
   status: "all" | "watched" | "unwatched";
-};
+}
 
-export type LibraryResponse = {
+export interface LibraryResponse {
   counts: { total: number; unwatched: number };
   movies: Movie[];
   pagination: {
@@ -113,35 +113,35 @@ export type LibraryResponse = {
     total: number;
     totalPages: number;
   };
-};
+}
 
-export type TmdbResult = {
+export interface TmdbResult {
   id: number;
   title: string;
   releaseDate: string | null;
   posterPath: string | null;
-};
+}
 export type TmdbMovieDetail = TmdbResult & {
   collection: TmdbCollectionReference | null;
   runtimeMinutes: number | null;
 };
-export type TmdbCollectionReference = {
+export interface TmdbCollectionReference {
   id: number;
   name: string;
-};
-export type AuthState = {
+}
+export interface AuthState {
   authenticated: boolean;
   user: { email: string; displayName: string } | null;
   local: boolean;
-};
-export type HealthState = {
+}
+export interface HealthState {
   ok: boolean;
   environment: string;
   version: string;
   commit: string;
-};
+}
 
-export type TmdbRefreshItem = {
+export interface TmdbRefreshItem {
   contractId: string | null;
   fetchedAt: string | null;
   lastAttemptAt: string | null;
@@ -159,9 +159,9 @@ export type TmdbRefreshItem = {
     | "contract_stale";
   title: string;
   tmdbId: number | null;
-};
+}
 
-export type TmdbRefreshSchedule = {
+export interface TmdbRefreshSchedule {
   audit?: { updated: AuditAttribution };
   batchSize: number;
   enabled: boolean;
@@ -180,9 +180,9 @@ export type TmdbRefreshSchedule = {
   leaseExpiresAt: string | null;
   nextRunAt: string;
   running: boolean;
-};
+}
 
-export type TmdbRefreshSummary = {
+export interface TmdbRefreshSummary {
   currentContractId: string;
   counts: {
     current: number;
@@ -193,11 +193,13 @@ export type TmdbRefreshSummary = {
     unlinked: number;
   };
   schedule: TmdbRefreshSchedule;
-};
+}
 
-export type TmdbRefreshRunStatus = { schedule: TmdbRefreshSchedule };
+export interface TmdbRefreshRunStatus {
+  schedule: TmdbRefreshSchedule;
+}
 
-export type TmdbRefreshQueueQuery = {
+export interface TmdbRefreshQueueQuery {
   dateSearch: string;
   direction: "asc" | "desc";
   page: number;
@@ -212,9 +214,9 @@ export type TmdbRefreshQueueQuery = {
     | "refreshAfter"
     | "contractId";
   state: TmdbRefreshItem["state"] | "all";
-};
+}
 
-export type TmdbRefreshQueueResponse = {
+export interface TmdbRefreshQueueResponse {
   items: TmdbRefreshItem[];
   pagination: {
     page: number;
@@ -222,12 +224,12 @@ export type TmdbRefreshQueueResponse = {
     total: number;
     totalPages: number;
   };
-};
+}
 
-export type TmdbRefreshOverview = {
+export interface TmdbRefreshOverview {
   queue: TmdbRefreshQueueResponse;
   summary: TmdbRefreshSummary;
-};
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -301,7 +303,7 @@ export const api = {
       tmdbCollections: TmdbCollectionReference[];
     }>(`/api/collections/${id}`),
   collectionSuggestions: (search: string) =>
-    request<{ collections: Array<{ id: string; name: string }> }>(
+    request<{ collections: { id: string; name: string }[] }>(
       `/api/collections/suggestions?search=${encodeURIComponent(search)}`,
     ),
   roll: () =>

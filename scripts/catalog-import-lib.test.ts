@@ -307,7 +307,7 @@ describe("catalog import template", () => {
     for (const plan of [firstPlan, secondPlan]) {
       const movieInsert = plan.statements.find((statement) =>
         statement.startsWith("INSERT INTO movies "),
-      ) as string;
+      )!;
       expect(movieInsert.indexOf("First Movie")).toBeLessThan(
         movieInsert.indexOf("Second Movie"),
       );

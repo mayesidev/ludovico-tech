@@ -14,11 +14,11 @@ import {
 } from "./poster-reel";
 import { formatMovieTitle } from "./utils";
 
-type RollRevealState = {
+interface RollRevealState {
   reel: HomeMovie[];
   starting: { posterPath: string | null; title: string } | null;
   selected: { posterPath: string | null; title: string } | null;
-};
+}
 
 export function usePosterRoll({
   authenticated,

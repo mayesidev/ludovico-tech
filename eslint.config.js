@@ -40,7 +40,10 @@ export default defineConfig(
   },
   {
     files: ["**/*.{ts,tsx,mts,cts}"],
-    extends: tseslint.configs.recommendedTypeChecked,
+    extends: [
+      tseslint.configs.recommendedTypeChecked,
+      tseslint.configs.stylisticTypeChecked,
+    ],
     languageOptions: {
       ecmaVersion: 2022,
       globals: { ...globals.browser, ...globals.node },

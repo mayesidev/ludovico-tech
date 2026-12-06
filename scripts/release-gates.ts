@@ -227,9 +227,8 @@ export const assertTmdbRefreshIdle = (response: unknown) => {
 
 export const assertTmdbRefreshDisabled = (response: unknown) => {
   assertTmdbRefreshIdle(response);
-  const row = (
-    response as Array<{ results: Array<Record<string, unknown>> }>
-  )[0].results[0];
+  const row = (response as { results: Record<string, unknown>[] }[])[0]
+    .results[0];
   if (row?.enabled !== 0) {
     throw new Error("TMDB refresh schedule must be disabled");
   }

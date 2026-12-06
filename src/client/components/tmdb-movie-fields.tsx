@@ -9,7 +9,7 @@ import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Toggle } from "./ui/toggle";
 
-type TmdbMovieFieldsProps = {
+interface TmdbMovieFieldsProps {
   onAuthExpired: () => Promise<void>;
   onTitleChange: (title: string) => void;
   onTmdbIdChange: (tmdbId: string) => void;
@@ -18,7 +18,7 @@ type TmdbMovieFieldsProps = {
   titleInputRef: RefObject<HTMLInputElement | null>;
   titleInvalid?: boolean;
   tmdbId: string;
-};
+}
 
 export function TmdbMovieFields({
   onAuthExpired,

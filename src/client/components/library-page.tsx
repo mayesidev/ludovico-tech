@@ -25,12 +25,12 @@ import {
   TableRow,
 } from "./ui/table";
 
-type LibraryPageProps = {
+interface LibraryPageProps {
   canMutate: boolean;
   onEdit: (movie: Movie) => void;
   onNavigate: Navigate;
   reloadToken: number;
-};
+}
 
 const initialQuery: LibraryQuery = {
   direction: "asc",

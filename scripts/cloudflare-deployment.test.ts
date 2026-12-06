@@ -127,9 +127,11 @@ const fixture = (scenario: Scenario = scenarios[0]) => {
       );
     },
   );
-  const dispose = vi.fn(async () => {});
+  const dispose = vi.fn(() => Promise.resolve());
   const connect = vi.fn(() => Promise.resolve({ fetch, dispose }));
-  const sleep = vi.fn<(milliseconds: number) => Promise<void>>(async () => {});
+  const sleep = vi
+    .fn<(milliseconds: number) => Promise<void>>()
+    .mockResolvedValue(undefined);
   const verify = (attempts = 1) =>
     verifyCloudflareDeployment(expected, read, connect, sleep, attempts);
   return {

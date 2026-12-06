@@ -33,7 +33,7 @@ const productionOptions = (): ImportOperatorOptions => ({
   persistTo: null,
 });
 
-const d1Response = (results: Array<Record<string, unknown>>) =>
+const d1Response = (results: Record<string, unknown>[]) =>
   JSON.stringify([{ results, success: true }]);
 
 const summary = (overrides: Record<string, unknown> = {}) =>
@@ -134,8 +134,8 @@ describe("catalog import input and target confirmation", () => {
 
 describe("catalog import execution", () => {
   it("checks the target, applies temporary SQL, and verifies durable state", async () => {
-    const calls: Array<{ arguments_: string[]; executable: string }> = [];
-    const temporaryFiles: Array<{ path: string; contents: string }> = [];
+    const calls: { arguments_: string[]; executable: string }[] = [];
+    const temporaryFiles: { path: string; contents: string }[] = [];
     let summaryCall = 0;
     const runner = commandRunner((executable, arguments_) => {
       calls.push({ arguments_, executable });
@@ -144,7 +144,7 @@ describe("catalog import execution", () => {
         return migrationResponse();
       }
       if (arguments_.includes("--file")) {
-        const path = arguments_.at(-1) as string;
+        const path = arguments_.at(-1)!;
         temporaryFiles.push({ path, contents: readFileSync(path, "utf8") });
         return "[]";
       }

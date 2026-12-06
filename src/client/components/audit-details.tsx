@@ -7,13 +7,13 @@ import {
   CollapsibleTrigger,
 } from "./ui/collapsible";
 
-type AuditDetailsProps = {
+interface AuditDetailsProps {
   className?: string;
-  entries: Array<{
+  entries: {
     attribution: AuditAttribution;
     label: string;
-  }>;
-};
+  }[];
+}
 
 export function AuditDetails({ className, entries }: AuditDetailsProps) {
   const visibleEntries = entries.filter(
