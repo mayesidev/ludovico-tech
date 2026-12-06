@@ -33,20 +33,6 @@ export default defineConfig(
     extends: [js.configs.recommended, tseslint.configs.recommended],
   },
   {
-    files: ["**/*.json"],
-    ignores: ["tsconfig.json"],
-    plugins: { json },
-    language: "json/json",
-    extends: ["json/recommended"],
-  },
-  {
-    files: ["**/*.jsonc", "tsconfig.json"],
-    plugins: { json },
-    language: "json/jsonc",
-    languageOptions: { allowTrailingCommas: true },
-    extends: ["json/recommended"],
-  },
-  {
     files: ["src/worker/**/*.ts"],
     extends: hono,
   },
@@ -72,6 +58,20 @@ export default defineConfig(
         { allowConstantExport: true },
       ],
     },
+  },
+  {
+    files: ["**/*.json"],
+    ignores: ["tsconfig.json"],
+    plugins: { json },
+    language: "json/json",
+    extends: ["json/recommended"],
+  },
+  {
+    files: ["**/*.jsonc", "tsconfig.json"],
+    plugins: { json },
+    language: "json/jsonc",
+    languageOptions: { allowTrailingCommas: true },
+    extends: ["json/recommended"],
   },
   {
     ...reactDoctor.configs.recommended,
