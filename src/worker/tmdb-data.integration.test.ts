@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mockD1 } from "../../test/mock-d1";
+import { withD1Overrides } from "../../test/d1-overrides";
 import { getTmdbMetadataContractId } from "../shared/tmdb-metadata-contract";
 import type { AppEnv } from "./env";
 import type { TmdbMovieResult } from "./tmdb";
@@ -27,7 +27,7 @@ const trackOrphanCleanup = () => {
   return {
     bindings: {
       ...bindings,
-      DB: mockD1(bindings.DB, {
+      DB: withD1Overrides(bindings.DB, {
         prepare: (query: string) => {
           if (
             query.includes("DELETE FROM tmdb_people") ||
@@ -52,7 +52,7 @@ const trackDatabaseCalls = () => {
     batches: () => batches,
     bindings: {
       ...bindings,
-      DB: mockD1(bindings.DB, {
+      DB: withD1Overrides(bindings.DB, {
         batch: <T>(statements: D1PreparedStatement[]) => {
           batches += 1;
           return bindings.DB.batch<T>(statements);
@@ -618,7 +618,7 @@ describe("scheduled TMDB enrichment refresh", () => {
     let batchCall = 0;
     const failingBindings = {
       ...bindings,
-      DB: mockD1(bindings.DB, {
+      DB: withD1Overrides(bindings.DB, {
         batch: <T>(statements: D1PreparedStatement[]) => {
           batchCall += 1;
           return bindings.DB.batch<T>(

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { mockD1 } from "../../test/mock-d1";
+import { withD1Overrides } from "../../test/d1-overrides";
 import type { AppEnv } from "./env";
 import { createApp } from "./index";
 
@@ -45,7 +45,7 @@ const pauseNextBatch = () => {
     release: released.resolve,
     bindings: {
       ...env,
-      DB: mockD1(env.DB, {
+      DB: withD1Overrides(env.DB, {
         batch: async <T>(statements: D1PreparedStatement[]) => {
           if (!paused) {
             paused = true;
