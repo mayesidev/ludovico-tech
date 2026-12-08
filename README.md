@@ -40,8 +40,7 @@ pnpm dev
 ```
 
 Open the local URL reported by `pnpm dev`. When updating an existing local
-database, rerun the migration and backfill commands against the same state
-directory before starting the app. The backfill can be rerun safely.
+database, rerun the migrations and backfill against its state directory.
 
 For local TMDB searches, copy
 [`.dev.vars.development.example`](.dev.vars.development.example) to
