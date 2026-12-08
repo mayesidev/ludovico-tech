@@ -8,10 +8,7 @@
   "type": "module",
   "scripts": {
     "dev": "cf dev --mode dev --host 127.0.0.1",
-    "build": "pnpm build:production",
-    "build:production": "cf build --mode prod",
-    "build:staging": "cf build --mode staging",
-    "build:production-family-bonding": "cf build --mode production-family-bonding",
+    "build": "cf build",
     "preview": "vite preview",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

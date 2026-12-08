@@ -7,8 +7,7 @@ maintenance=$3
 shift 3
 
 case "$target" in
-  production) mode=prod ;;
-  staging|production-family-bonding) mode=$target ;;
+  staging|production|production-family-bonding) ;;
   *) printf 'Unknown deployment target: %s\n' "$target" >&2; exit 1 ;;
 esac
 case "$maintenance" in
@@ -20,7 +19,7 @@ cf="$PWD/node_modules/.bin/cf"
 deployment=$(mktemp -d)
 trap 'rm -rf -- "$deployment"' EXIT
 mkdir "$deployment/.cloudflare"
-cp -R .cloudflare/output "$deployment/.cloudflare/output"
+cp -R "${RELEASE_DIR:?}/.cloudflare/output" "$deployment/.cloudflare/output"
 
 # Add deployment values to a private copy so every phase uses the same build.
 config="$deployment/.cloudflare/output/v1/workers/default/worker.config.json"
@@ -38,5 +37,5 @@ jq -e --arg worker "ludovico-tech-$target" --arg tag "$RELEASE_TAG" \
 mv "$config.tmp" "$config"
 
 cd "$deployment"
-"$cf" deploy --prebuilt --mode "$mode" --no-provision \
+"$cf" deploy --prebuilt --no-provision \
   --secrets-file "$secrets_file" "$@"

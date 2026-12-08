@@ -133,7 +133,7 @@ export const runCollectionNameBackfill = async (
     const migrations = await read("SELECT name FROM d1_migrations ORDER BY id");
     try {
       assertReleaseMigrationsApplied(
-        readdirSync("migrations")
+        readdirSync(join(process.env.RELEASE_DIR ?? ".", "migrations"))
           .filter((name) => /^\d+.*\.sql$/.test(name))
           .sort(),
         migrations,
