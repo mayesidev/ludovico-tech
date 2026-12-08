@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -39,11 +39,10 @@ export const deploymentTarget = (value: string) => {
 
 export const isReleaseTag = (value: string) => releaseTagPattern.test(value);
 
-export const resolveReleaseNodeVersion = (value?: string): string => {
-  const version = value?.trim();
-  // Freeze the runtime for tags published before exact Node.js pins.
-  if (version === "24") return "24.22.2";
-  if (version === undefined || version === "26") return "26.13.1";
+export const resolveReleaseNodeVersion = (value: string): string => {
+  const version = value.trim();
+  // Releases with Worker version verification used Node 26 before exact pins.
+  if (version === "26") return "26.13.1";
   if (!isReleaseTag(`v${version}`)) {
     throw new Error("Release Node.js version must be an exact stable version");
   }
@@ -489,8 +488,7 @@ export const runReleaseGate = async (args: string[]) => {
     return;
   }
   if (command === "resolve-node-version" && values.length === 1) {
-    const path = resolve(values[0]);
-    const version = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+    const version = readFileSync(resolve(values[0]), "utf8");
     console.log(resolveReleaseNodeVersion(version));
     return;
   }

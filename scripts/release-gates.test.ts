@@ -36,13 +36,11 @@ describe("release input validation", () => {
     }
   });
 
-  it("keeps the tag's exact Node.js pin and uses a fixed version for older tags", () => {
+  it("uses the exact Node.js pin or the fallback for major-only Node 26 tags", () => {
     expect(resolveReleaseNodeVersion("26.14.0\n")).toBe("26.14.0");
     expect(resolveReleaseNodeVersion("26\n")).toBe("26.13.1");
-    expect(resolveReleaseNodeVersion("24\n")).toBe("24.22.2");
-    expect(resolveReleaseNodeVersion()).toBe("26.13.1");
 
-    for (const value of ["", "27", "^26.13.1", "lts/*", "26.13.1-rc.1"]) {
+    for (const value of ["", "24", "27", "^26.13.1", "lts/*", "26.13.1-rc.1"]) {
       expect(() => resolveReleaseNodeVersion(value)).toThrow(
         "Release Node.js version must be an exact stable version",
       );
