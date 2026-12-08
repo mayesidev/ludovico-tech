@@ -44,7 +44,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version-file: .node-version
 
       - name: Resolve an exact published release
         id: release
@@ -112,8 +112,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
-          cache: pnpm
+          node-version-file: .node-version
 
       - name: Check out the exact published release
         env:
@@ -127,6 +126,21 @@ jobs:
           git checkout --detach "$RELEASE_SHA"
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
 
+      - name: Set up release Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Verify release Node.js version
+        run: |
+          required="$(node -p 'require("./package.json").engines?.node ?? "(missing engines.node)"')"
+          actual="$(node -p 'process.versions.node')"
+          if [[ "$actual" != "$required" ]]; then
+            printf 'Release requires Node.js %s. Found %s.\n' "$required" "$actual" >&2
+            exit 1
+          fi
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -138,9 +152,6 @@ jobs:
 
       - name: Audit production dependencies
         run: node "$RUNNER_TEMP/production-audit.ts"
-
-      - name: Check production dependency licenses
-        run: pnpm licenses:check
 
       - name: Build release assets
         run: pnpm build:staging

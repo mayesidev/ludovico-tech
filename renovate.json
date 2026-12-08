@@ -30,6 +30,13 @@
       "automerge": false
     },
     {
+      "description": "Update the Node.js runtime pin and engine version together",
+      "matchManagers": ["nodenv", "npm"],
+      "matchDatasources": ["node-version"],
+      "matchPackageNames": ["node"],
+      "groupName": "Node.js runtime"
+    },
+    {
       "description": "Review package manager and release tooling updates",
       "matchPackageNames": [
         "pnpm",
