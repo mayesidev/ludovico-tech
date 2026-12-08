@@ -22,8 +22,8 @@ make changes.
 
 ## Tech stack
 
-The app is written in TypeScript. The client uses React and Vite, and the Hono API
-runs on Cloudflare Workers. Cloudflare D1 stores the catalog and viewing state.
+Ludovico Tech is built with TypeScript, React, Vite, and Hono. It runs on
+Cloudflare Workers with D1.
 
 ## Develop
 
