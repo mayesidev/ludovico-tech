@@ -33,15 +33,7 @@ pnpm exec playwright install chromium firefox webkit
 pnpm test:e2e
 ```
 
-## Commits and delivery
+## Commits
 
 Use Conventional Commits for commit messages and pull-request titles. Squash
-merges use the title as the default commit subject. See the
-[release configuration](release.config.mjs) for what triggers a release.
-
-Required CI checks gate merges to `main`. After merge, maintainers check every
-applicable [release and deployment workflow](.github/workflows) through completion.
-Keep a rollback release that reports its Worker version in
-`X-Ludovico-Worker-Version`, which the
-[deployment verifier](scripts/verify-cloudflare-deployment.ts) uses to confirm
-which upload is serving requests.
+merges use the title as the default commit subject.

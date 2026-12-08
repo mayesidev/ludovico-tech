@@ -49,6 +49,6 @@ For local TMDB searches, copy
 
 ## Contribute
 
-See the [contributor guide](CONTRIBUTING.md) for checks and delivery, the
+See the [contributor guide](CONTRIBUTING.md) for checks and pull requests, the
 [catalog import runbook](docs/private-import.md) to load an existing library,
 and the [security policy](SECURITY.md) to report a vulnerability.
