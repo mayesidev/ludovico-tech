@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -38,6 +38,17 @@ export const deploymentTarget = (value: string) => {
 };
 
 export const isReleaseTag = (value: string) => releaseTagPattern.test(value);
+
+export const resolveReleaseNodeVersion = (value?: string): string => {
+  const version = value?.trim();
+  // Freeze the runtime for tags published before exact Node.js pins.
+  if (version === "24") return "24.22.2";
+  if (version === undefined || version === "26") return "26.13.1";
+  if (!isReleaseTag(`v${version}`)) {
+    throw new Error("Release Node.js version must be an exact stable version");
+  }
+  return version;
+};
 
 const deploymentBaseUrl = (value: string) => {
   let url: URL;
@@ -467,7 +478,7 @@ const migrationNames = (directory: string) =>
 
 const usage = () => {
   throw new Error(
-    "Usage: release-gates.ts <validate-tag|validate-target|check-migration-compatibility|check-migrations|check-refresh-idle|check-refresh-disabled|check-production-family-bonding-empty|check-production-family-bonding-initial|check-production-family-bonding-populated|verify-deployment|verify-maintenance> ...",
+    "Usage: release-gates.ts <validate-tag|validate-target|resolve-node-version|check-migration-compatibility|check-migrations|check-refresh-idle|check-refresh-disabled|check-production-family-bonding-empty|check-production-family-bonding-initial|check-production-family-bonding-populated|verify-deployment|verify-maintenance> ...",
   );
 };
 
@@ -475,6 +486,12 @@ export const runReleaseGate = async (args: string[]) => {
   const [command, ...values] = args;
   if (command === "validate-tag" && values.length === 1) {
     if (!isReleaseTag(values[0])) throw new Error("Release tag is invalid");
+    return;
+  }
+  if (command === "resolve-node-version" && values.length === 1) {
+    const path = resolve(values[0]);
+    const version = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+    console.log(resolveReleaseNodeVersion(version));
     return;
   }
   if (command === "validate-target" && values.length === 4) {

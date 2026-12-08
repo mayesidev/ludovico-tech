@@ -8,6 +8,8 @@ const workflow = (name: string) =>
 const workflowSources = readdirSync(workflowDirectory)
   .filter((name) => name.endsWith(".yml"))
   .map(workflow);
+const releaseNodeVersionFile =
+  "node-version-file: ${{ runner.temp }}/release-node-version";
 
 const workflowJob = (source: string, id: string) => {
   const start = source.indexOf(`\n  ${id}:\n`);
@@ -38,7 +40,7 @@ describe("GitHub Actions supply-chain boundary", () => {
 });
 
 describe("complete CI and deployment gates", () => {
-  it("uses one exact Node.js version and aligns the engine minimum", () => {
+  it("uses exact Node.js pins for project and release workflows", () => {
     const nodeVersion = readFileSync(".node-version", "utf8").trim();
     const manifest = JSON.parse(readFileSync("package.json", "utf8")) as {
       engines: { node: string };
@@ -50,10 +52,13 @@ describe("complete CI and deployment gates", () => {
     );
 
     expect(nodeVersion).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(manifest.engines.node).toBe(`^${nodeVersion}`);
+    expect(manifest.engines.node).toBe(nodeVersion);
     expect(nodeSetupSteps.length).toBeGreaterThan(0);
     for (const step of nodeSetupSteps) {
-      expect(step).toMatch(/^\s+node-version-file: \.node-version$/m);
+      const versionFile = step.startsWith("name: Set up release Node.js\n")
+        ? releaseNodeVersionFile
+        : "node-version-file: .node-version";
+      expect(step).toContain(`${versionFile}\n`);
       expect(step).not.toMatch(/^\s+node-version:/m);
     }
   });
@@ -219,6 +224,11 @@ describe("complete CI and deployment gates", () => {
       );
       const preserveIndex = source.indexOf(preserve);
       const checkoutIndex = source.indexOf("git checkout --detach");
+      const resolveNode = workflowStep(
+        source,
+        "Resolve release Node.js version",
+      );
+      const setupNode = workflowStep(source, "Set up release Node.js");
       const installIndex = source.indexOf(
         "run: pnpm install --frozen-lockfile",
       );
@@ -256,7 +266,18 @@ describe("complete CI and deployment gates", () => {
         );
       }
       expect(preserveIndex).toBeLessThan(checkoutIndex);
-      expect(checkoutIndex).toBeLessThan(installIndex);
+      expect(checkoutIndex).toBeLessThan(source.indexOf(resolveNode));
+      expect(resolveNode).toContain(
+        'node "$RUNNER_TEMP/release-gates.ts" resolve-node-version',
+      );
+      expect(resolveNode).toContain(
+        '.node-version > "$RUNNER_TEMP/release-node-version"',
+      );
+      expect(source.indexOf(resolveNode)).toBeLessThan(
+        source.indexOf(setupNode),
+      );
+      expect(setupNode).toContain(releaseNodeVersionFile);
+      expect(source.indexOf(setupNode)).toBeLessThan(installIndex);
       expect(
         source.match(/node "\$RUNNER_TEMP\/verify-cloudflare-deployment\.ts"/g),
       ).toHaveLength(gates.length);

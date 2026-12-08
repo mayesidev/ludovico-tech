@@ -56,7 +56,6 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          cache: pnpm
 
       - name: Validate the published release tag
         env:
@@ -71,6 +70,17 @@ jobs:
           git checkout --detach "$release_sha"
           test "$(git rev-parse HEAD)" = "$release_sha"
           printf 'RELEASE_SHA=%s\n' "$release_sha" >> "$GITHUB_ENV"
+
+      - name: Resolve release Node.js version
+        run: >-
+          node "$RUNNER_TEMP/release-gates.ts" resolve-node-version
+          .node-version > "$RUNNER_TEMP/release-node-version"
+
+      - name: Set up release Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ${{ runner.temp }}/release-node-version
+          cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

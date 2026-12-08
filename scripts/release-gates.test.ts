@@ -11,6 +11,7 @@ import {
   assertTmdbRefreshDisabled,
   assertTmdbRefreshIdle,
   isReleaseTag,
+  resolveReleaseNodeVersion,
   runReleaseGate,
   validateDeploymentTarget,
   verifyDeployment,
@@ -32,6 +33,19 @@ describe("release input validation", () => {
       "refs/tags/v1.2.3",
     ]) {
       expect(isReleaseTag(value)).toBe(false);
+    }
+  });
+
+  it("keeps the tag's exact Node.js pin and uses a fixed version for older tags", () => {
+    expect(resolveReleaseNodeVersion("26.14.0\n")).toBe("26.14.0");
+    expect(resolveReleaseNodeVersion("26\n")).toBe("26.13.1");
+    expect(resolveReleaseNodeVersion("24\n")).toBe("24.22.2");
+    expect(resolveReleaseNodeVersion()).toBe("26.13.1");
+
+    for (const value of ["", "27", "^26.13.1", "lts/*", "26.13.1-rc.1"]) {
+      expect(() => resolveReleaseNodeVersion(value)).toThrow(
+        "Release Node.js version must be an exact stable version",
+      );
     }
   });
 
