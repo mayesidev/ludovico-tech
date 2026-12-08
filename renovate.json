@@ -30,6 +30,14 @@
       "automerge": false
     },
     {
+      "description": "Update the Node.js runtime pin and supported range together",
+      "matchManagers": ["nodenv", "npm"],
+      "matchDatasources": ["node-version"],
+      "matchPackageNames": ["node"],
+      "groupName": "Node.js runtime",
+      "rangeStrategy": "bump"
+    },
+    {
       "description": "Review package manager and release tooling updates",
       "matchPackageNames": [
         "pnpm",

@@ -5,6 +5,9 @@ import { describe, expect, it } from "vitest";
 const workflowDirectory = resolve(".github/workflows");
 const workflow = (name: string) =>
   readFileSync(join(workflowDirectory, name), "utf8");
+const workflowSources = readdirSync(workflowDirectory)
+  .filter((name) => name.endsWith(".yml"))
+  .map(workflow);
 
 const workflowJob = (source: string, id: string) => {
   const start = source.indexOf(`\n  ${id}:\n`);
@@ -23,10 +26,7 @@ const workflowStep = (source: string, name: string) => {
 
 describe("GitHub Actions supply-chain boundary", () => {
   it("pins every third-party action to a full commit SHA", () => {
-    const sources = readdirSync(workflowDirectory)
-      .filter((name) => name.endsWith(".yml"))
-      .map(workflow);
-    const references = sources.flatMap((source) =>
+    const references = workflowSources.flatMap((source) =>
       [...source.matchAll(/^\s*uses:\s+\S+@(\S+)/gm)].map((match) => match[1]),
     );
 
@@ -38,6 +38,26 @@ describe("GitHub Actions supply-chain boundary", () => {
 });
 
 describe("complete CI and deployment gates", () => {
+  it("uses one exact Node.js version and aligns the engine minimum", () => {
+    const nodeVersion = readFileSync(".node-version", "utf8").trim();
+    const manifest = JSON.parse(readFileSync("package.json", "utf8")) as {
+      engines: { node: string };
+    };
+    const nodeSetupSteps = workflowSources.flatMap((source) =>
+      source
+        .split("\n      - ")
+        .filter((step) => step.includes("uses: actions/setup-node@")),
+    );
+
+    expect(nodeVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(manifest.engines.node).toBe(`^${nodeVersion}`);
+    expect(nodeSetupSteps.length).toBeGreaterThan(0);
+    for (const step of nodeSetupSteps) {
+      expect(step).toMatch(/^\s+node-version-file: \.node-version$/m);
+      expect(step).not.toMatch(/^\s+node-version:/m);
+    }
+  });
+
   it.each([
     ["deploy-staging.yml", "staging"],
     ["deploy.yml", "production"],
