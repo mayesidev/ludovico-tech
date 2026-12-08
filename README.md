@@ -44,8 +44,12 @@ For local TMDB searches, copy
 [`.dev.vars.development.example`](.dev.vars.development.example) to
 `.dev.vars.development` and fill in the token.
 
+## Deployment
+
+To load an existing library into an empty deployment, follow the
+[catalog import runbook](docs/private-import.md).
+
 ## Contribute
 
-See the [contributor guide](CONTRIBUTING.md) for checks and pull requests, the
-[catalog import runbook](docs/private-import.md) to load an existing library,
-and the [security policy](SECURITY.md) to report a vulnerability.
+The [contributor guide](CONTRIBUTING.md) covers checks and pull requests.
+For vulnerability reporting, see the [security policy](SECURITY.md).
