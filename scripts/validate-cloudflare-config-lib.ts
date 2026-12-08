@@ -94,7 +94,7 @@ function validateWorker(worker: WorkerConfig, expectedName: string): void {
   }
 }
 
-function validateDefaultWorker(worker: WorkerConfig): void {
+export function validateDefaultWorker(worker: WorkerConfig): void {
   validateWorker(worker, "ludovico-tech");
   if (
     worker.domains?.length ||

@@ -1,4 +1,12 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
@@ -326,6 +334,30 @@ describe("collection backfill operator boundary", () => {
       "exact release migrations",
     );
     expect(runner).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a catalog matching the checkout but not the packaged migration ledger", async () => {
+    using release = mkdtempDisposableSync(
+      resolve(tmpdir(), "backfill-release-"),
+    );
+    mkdirSync(resolve(release.path, "migrations"));
+    writeFileSync(
+      resolve(release.path, "migrations/0001_other.sql"),
+      "SELECT 1;",
+    );
+    using database = createCatalogDatabase();
+    const runner = vi.fn((_executable: string, args: string[]) =>
+      Promise.resolve(queryOutput(database, args)),
+    );
+    vi.stubEnv("RELEASE_DIR", release.path);
+    try {
+      await expect(
+        runCollectionNameBackfill(remoteOptions(), runner),
+      ).rejects.toThrow("exact release migrations");
+      expect(runner).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("does not expose failed command output", async () => {

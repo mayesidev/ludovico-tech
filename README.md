@@ -46,6 +46,12 @@ fill in the token.
 
 ## Deployment
 
+CI builds the application once with `pnpm build`. Each GitHub release publishes
+the verified Worker, browser assets, D1 migrations and dependency lockfile in
+`ludovico-tech-worker.tar.gz`. The deployment workflows configure a copy of that
+archive for the selected environment without recompiling it. For independent
+deployments, see the [release deployment guide](docs/deploy-release.md).
+
 When replacing an environment's D1 database, verify its name and UUID in
 Cloudflare before updating both
 [`cloudflare.config.ts`](cloudflare.config.ts) and
