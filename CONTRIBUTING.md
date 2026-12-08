@@ -8,32 +8,13 @@ and open a pull request using the repository template.
 When behavior changes, cover it with the narrowest useful automated test. Use
 fixtures or mocks for external services.
 
-Schema changes must add a new numbered migration. Released migrations are
-immutable, and migrations must remain compatible with the currently deployed
-application until the new release finishes deploying.
+Schema migrations must remain compatible with the currently deployed
+application through rollout.
 
 ## Checks
 
-Install dependencies using the [README setup](README.md#develop), then run the
-local checks and production build.
+The [CI workflow](.github/workflows/ci.yml) defines what runs. Open a failed
+check on the pull request to see the GitHub Actions job log.
 
-```sh
-pnpm check
-pnpm build
-```
-
-`pnpm format` applies the formatting rules checked in CI, including import
-organization and Tailwind class ordering.
-
-For changes to browser workflows, install the Playwright browsers and run the
-end-to-end suite.
-
-```sh
-pnpm exec playwright install chromium firefox webkit
-pnpm test:e2e
-```
-
-## Commits
-
-Use Conventional Commits for commit messages and pull-request titles. Squash
-merges use the title as the default commit subject.
+For a local check, follow the [README setup](README.md#develop) and run
+`pnpm check`.
