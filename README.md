@@ -22,47 +22,34 @@ make changes.
 
 ## Tech stack
 
-The TypeScript application combines a React and Vite client with a Hono API on
-Cloudflare Workers. Cloudflare D1 stores the shared catalog and viewing state, while
-Zod validates data at the application's boundaries. Vitest and Playwright cover the
-unit, integration, component, and browser behavior.
+The app is written in TypeScript. The client uses React and Vite, and the Hono API
+runs on Cloudflare Workers. Cloudflare D1 stores the catalog and viewing state.
 
 ## Develop
 
-Use Node 24 and the pnpm version declared in `package.json`:
+Select Node.js using [`.node-version`](.node-version) and pnpm using the
+`packageManager` field in [`package.json`](package.json).
 
 ```sh
 pnpm install
-pnpm exec wrangler d1 migrations apply ludovico-tech-development --local --env development --persist-to .wrangler/state
+pnpm exec wrangler d1 migrations apply DB --local --env development --persist-to .wrangler/state
 pnpm backfill:collection-names -- --environment development --database ludovico-tech-development --persist-to .wrangler/state --execute
 pnpm dev
 ```
 
-Open the local URL reported by `pnpm dev`. A migrated empty database is a complete
-development environment. Use the same local persistence directory for the
-migration and backfill commands. Existing local databases must complete the
-backfill before starting the application; rerunning it after completion is safe.
+Open the local URL reported by `pnpm dev`. When updating an existing local
+database, rerun the migrations and backfill against its state directory.
 
-For optional local provider access, copy `.dev.vars.development.example` to
-`.dev.vars.development` and add only the requested values. Local secrets and
-source data remain untracked.
+For local TMDB searches, copy
+[`.dev.vars.development.example`](.dev.vars.development.example) to
+`.dev.vars.development` and fill in the token.
 
-## Verify
+## Deployment
 
-```sh
-pnpm check
-pnpm build
-```
+To load an existing library into an empty deployment, follow the
+[catalog import runbook](docs/private-import.md).
 
-For browser changes:
+## Contribute
 
-```sh
-pnpm exec playwright install chromium firefox webkit
-pnpm test:e2e
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change. An existing
-catalog can be loaded through the optional [private import runbook](docs/private-import.md).
-
-Never commit credentials, private catalog source data, or generated private
-import artifacts.
+The [contributor guide](CONTRIBUTING.md) covers checks and pull requests.
+For vulnerability reporting, see the [security policy](SECURITY.md).
