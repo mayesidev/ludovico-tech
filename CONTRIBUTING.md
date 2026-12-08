@@ -2,11 +2,10 @@
 
 ## Changes
 
-Start each change from current `main` in a clean worktree. Keep the diff focused
-and open a pull request using the repository template.
+Start from current `main` and open a focused pull request.
 
-When behavior changes, cover it with the narrowest useful automated test. Use
-fixtures or mocks for external services.
+Add focused tests for behavior changes. Keep automated tests independent of
+live external services.
 
 Schema migrations must remain compatible with the currently deployed
 application through rollout.

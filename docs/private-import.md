@@ -8,8 +8,7 @@ logs, commits, issues, and pull requests.
 
 Start with [`catalog-import-template.csv`](catalog-import-template.csv). The
 columns can be in any order. Only `title` is required. Include at least one
-movie, with no duplicate normalized titles or TMDB IDs. Unknown and repeated
-column names are rejected.
+movie.
 
 | Column                | Accepted values and behavior                                                                                                  |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -20,7 +19,7 @@ column names are rejected.
 | `rating_phrase`       | 1–120 characters. Required with a score.                                                                                      |
 | `rating_recorded_at`  | UTC timestamp of the rating. Requires a rating.                                                                               |
 | `rating_by_email`     | Email of an existing user to credit with the rating. Requires a rating.                                                       |
-| `collection`          | Collection name, 1–200 characters. A collection can contain up to 1,000 titles.                                               |
+| `collection`          | Collection name, 1–200 characters.                                                                                            |
 | `collection_position` | Give every member a unique consecutive position starting at 1 to confirm an order. Leave all positions blank for title order. |
 | `tmdb_id`             | Positive integer. Links the movie for later metadata refresh.                                                                 |
 | `now_showing`         | Blank or `false` for unselected movies. Use `true` on at most one unwatched movie.                                            |
@@ -35,7 +34,7 @@ fresh local database and preflight the CSV.
 
 ```sh
 import_state=$(mktemp -d)
-pnpm exec wrangler d1 migrations apply ludovico-tech-development \
+pnpm exec wrangler d1 migrations apply DB \
   --local --env development --persist-to "$import_state"
 pnpm import:catalog -- \
   --environment development \
@@ -44,9 +43,9 @@ pnpm import:catalog -- \
   --persist-to "$import_state"
 ```
 
-Preflight validates the CSV and reports counts without contacting the database.
-Review the summary, then rerun the import command with `--execute` in the same
-shell so it uses the prepared database.
+Preflight validates the CSV and reports counts or errors without contacting the
+database. Review the summary, then rerun the import command with `--execute` in
+the same shell so it uses the prepared database.
 
 ## Import into a deployed environment
 

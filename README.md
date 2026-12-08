@@ -22,10 +22,8 @@ make changes.
 
 ## Tech stack
 
-The TypeScript application combines a React and Vite client with a Hono API on
-Cloudflare Workers. Cloudflare D1 stores the shared catalog and viewing state, while
-Zod validates data at the application's boundaries. Vitest and Playwright cover the
-unit, integration, component, and browser behavior.
+The React client uses a Hono API on Cloudflare Workers. Cloudflare D1 stores the
+shared catalog and viewing state.
 
 ## Develop
 
@@ -34,7 +32,7 @@ and the pnpm version declared in [`package.json`](package.json).
 
 ```sh
 pnpm install
-pnpm exec wrangler d1 migrations apply ludovico-tech-development --local --env development --persist-to .wrangler/state
+pnpm exec wrangler d1 migrations apply DB --local --env development --persist-to .wrangler/state
 pnpm backfill:collection-names -- --environment development --database ludovico-tech-development --persist-to .wrangler/state --execute
 pnpm dev
 ```
@@ -44,7 +42,7 @@ database, rerun the migrations and backfill against its state directory.
 
 For local TMDB searches, copy
 [`.dev.vars.development.example`](.dev.vars.development.example) to
-`.dev.vars.development` and set `TMDB_READ_ACCESS_TOKEN`.
+`.dev.vars.development` and fill in the token.
 
 ## Contribute
 
