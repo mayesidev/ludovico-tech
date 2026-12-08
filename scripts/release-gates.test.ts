@@ -11,7 +11,6 @@ import {
   assertTmdbRefreshDisabled,
   assertTmdbRefreshIdle,
   isReleaseTag,
-  resolveReleaseNodeVersion,
   runReleaseGate,
   validateDeploymentTarget,
   verifyDeployment,
@@ -36,14 +35,23 @@ describe("release input validation", () => {
     }
   });
 
-  it("uses the exact Node.js pin or the fallback for major-only Node 26 tags", () => {
-    expect(resolveReleaseNodeVersion("26.14.0\n")).toBe("26.14.0");
-    expect(resolveReleaseNodeVersion("26\n")).toBe("26.13.1");
+  it("requires an exact stable Node.js pin for deployments", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "release-node-"));
+    const versionFile = join(directory, ".node-version");
+    const command = ["validate-node-version", versionFile];
 
-    for (const value of ["", "24", "27", "^26.13.1", "lts/*", "26.13.1-rc.1"]) {
-      expect(() => resolveReleaseNodeVersion(value)).toThrow(
-        "Release Node.js version must be an exact stable version",
-      );
+    try {
+      await expect(runReleaseGate(command)).rejects.toThrow("ENOENT");
+      writeFileSync(versionFile, "26.14.0\n");
+      await expect(runReleaseGate(command)).resolves.toBeUndefined();
+      for (const value of ["", "26", "^26.13.1", "lts/*", "26.13.1-rc.1"]) {
+        writeFileSync(versionFile, `${value}\n`);
+        await expect(runReleaseGate(command)).rejects.toThrow(
+          "Deployment requires an exact stable Node.js pin",
+        );
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 

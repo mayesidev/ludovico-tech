@@ -39,16 +39,6 @@ export const deploymentTarget = (value: string) => {
 
 export const isReleaseTag = (value: string) => releaseTagPattern.test(value);
 
-export const resolveReleaseNodeVersion = (value: string): string => {
-  const version = value.trim();
-  // Releases with Worker version verification used Node 26 before exact pins.
-  if (version === "26") return "26.13.1";
-  if (!isReleaseTag(`v${version}`)) {
-    throw new Error("Release Node.js version must be an exact stable version");
-  }
-  return version;
-};
-
 const deploymentBaseUrl = (value: string) => {
   let url: URL;
   try {
@@ -477,7 +467,7 @@ const migrationNames = (directory: string) =>
 
 const usage = () => {
   throw new Error(
-    "Usage: release-gates.ts <validate-tag|validate-target|resolve-node-version|check-migration-compatibility|check-migrations|check-refresh-idle|check-refresh-disabled|check-production-family-bonding-empty|check-production-family-bonding-initial|check-production-family-bonding-populated|verify-deployment|verify-maintenance> ...",
+    "Usage: release-gates.ts <validate-tag|validate-target|validate-node-version|check-migration-compatibility|check-migrations|check-refresh-idle|check-refresh-disabled|check-production-family-bonding-empty|check-production-family-bonding-initial|check-production-family-bonding-populated|verify-deployment|verify-maintenance> ...",
   );
 };
 
@@ -487,9 +477,11 @@ export const runReleaseGate = async (args: string[]) => {
     if (!isReleaseTag(values[0])) throw new Error("Release tag is invalid");
     return;
   }
-  if (command === "resolve-node-version" && values.length === 1) {
-    const version = readFileSync(resolve(values[0]), "utf8");
-    console.log(resolveReleaseNodeVersion(version));
+  if (command === "validate-node-version" && values.length === 1) {
+    const version = readFileSync(resolve(values[0]), "utf8").trim();
+    if (!isReleaseTag(`v${version}`)) {
+      throw new Error("Deployment requires an exact stable Node.js pin");
+    }
     return;
   }
   if (command === "validate-target" && values.length === 4) {

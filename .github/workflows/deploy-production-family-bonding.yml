@@ -71,15 +71,13 @@ jobs:
           test "$(git rev-parse HEAD)" = "$release_sha"
           printf 'RELEASE_SHA=%s\n' "$release_sha" >> "$GITHUB_ENV"
 
-      - name: Resolve release Node.js version
-        run: >-
-          node "$RUNNER_TEMP/release-gates.ts" resolve-node-version
-          .node-version > "$RUNNER_TEMP/release-node-version"
+      - name: Validate release Node.js pin
+        run: node "$RUNNER_TEMP/release-gates.ts" validate-node-version .node-version
 
       - name: Set up release Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: ${{ runner.temp }}/release-node-version
+          node-version-file: .node-version
           cache: pnpm
 
       - name: Install dependencies
