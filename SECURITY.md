@@ -1,7 +1,10 @@
 # Security
 
-Please do not report suspected vulnerabilities in a public issue.
+Report suspected vulnerabilities through GitHub private vulnerability reporting
+when it is available. Otherwise, contact the repository maintainers privately
+through GitHub.
 
-When GitHub private vulnerability reporting is enabled, use that channel. Otherwise, contact the repository maintainers privately through GitHub before publicizing the issue. Include enough detail to reproduce the problem, but do not include credentials, access tokens, invite addresses, or private source data.
-
-The repository intentionally excludes `.env`, `/data`, and `/.agents`. Check those boundaries before sharing logs, patches, or screenshots.
+Include enough detail to reproduce the problem. Remove credentials, invite
+addresses, and private source data from reports and any attached logs, patches,
+or screenshots. See [`.gitignore`](.gitignore) for local files excluded from the
+repository.

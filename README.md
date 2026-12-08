@@ -29,7 +29,8 @@ unit, integration, component, and browser behavior.
 
 ## Develop
 
-Use Node 24 and the pnpm version declared in `package.json`:
+Use the latest release of the Node.js major in [`.node-version`](.node-version)
+and the pnpm version declared in [`package.json`](package.json).
 
 ```sh
 pnpm install
@@ -38,31 +39,16 @@ pnpm backfill:collection-names -- --environment development --database ludovico-
 pnpm dev
 ```
 
-Open the local URL reported by `pnpm dev`. A migrated empty database is a complete
-development environment. Use the same local persistence directory for the
-migration and backfill commands. Existing local databases must complete the
-backfill before starting the application; rerunning it after completion is safe.
+Open the local URL reported by `pnpm dev`. When updating an existing local
+database, rerun the migration and backfill commands against the same state
+directory before starting the app. The backfill can be rerun safely.
 
-For optional local provider access, copy `.dev.vars.development.example` to
-`.dev.vars.development` and add only the requested values. Local secrets and
-source data remain untracked.
+For local TMDB searches, copy
+[`.dev.vars.development.example`](.dev.vars.development.example) to
+`.dev.vars.development` and set `TMDB_READ_ACCESS_TOKEN`.
 
-## Verify
+## Contribute
 
-```sh
-pnpm check
-pnpm build
-```
-
-For browser changes:
-
-```sh
-pnpm exec playwright install chromium firefox webkit
-pnpm test:e2e
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change. An existing
-catalog can be loaded through the optional [private import runbook](docs/private-import.md).
-
-Never commit credentials, private catalog source data, or generated private
-import artifacts.
+See the [contributor guide](CONTRIBUTING.md) for checks and delivery, the
+[catalog import runbook](docs/private-import.md) to load an existing library,
+and the [security policy](SECURITY.md) to report a vulnerability.
