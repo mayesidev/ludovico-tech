@@ -20,7 +20,10 @@ history. It uses movie and collection data from
 categorization. Anyone can browse, while allowlisted members sign in with Google to
 make changes.
 
-The app runs on Cloudflare Workers and stores its catalog and viewing state in D1.
+## Tech stack
+
+The app is written in TypeScript. The client uses React and Vite, and the Hono API
+runs on Cloudflare Workers. Cloudflare D1 stores the catalog and viewing state.
 
 ## Develop
 
