@@ -20,15 +20,12 @@ history. It uses movie and collection data from
 categorization. Anyone can browse, while allowlisted members sign in with Google to
 make changes.
 
-## Tech stack
-
-The React client uses a Hono API on Cloudflare Workers. Cloudflare D1 stores the
-shared catalog and viewing state.
+The app runs on Cloudflare Workers and stores its catalog and viewing state in D1.
 
 ## Develop
 
-Use the latest release of the Node.js major in [`.node-version`](.node-version)
-and the pnpm version declared in [`package.json`](package.json).
+Select Node.js using [`.node-version`](.node-version) and pnpm using the
+`packageManager` field in [`package.json`](package.json).
 
 ```sh
 pnpm install
