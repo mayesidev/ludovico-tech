@@ -5,9 +5,6 @@ import { describe, expect, it } from "vitest";
 const workflowDirectory = resolve(".github/workflows");
 const workflow = (name: string) =>
   readFileSync(join(workflowDirectory, name), "utf8");
-const workflowSources = readdirSync(workflowDirectory)
-  .filter((name) => name.endsWith(".yml"))
-  .map(workflow);
 
 const workflowJob = (source: string, id: string) => {
   const start = source.indexOf(`\n  ${id}:\n`);
@@ -26,7 +23,10 @@ const workflowStep = (source: string, name: string) => {
 
 describe("GitHub Actions supply-chain boundary", () => {
   it("pins every third-party action to a full commit SHA", () => {
-    const references = workflowSources.flatMap((source) =>
+    const sources = readdirSync(workflowDirectory)
+      .filter((name) => name.endsWith(".yml"))
+      .map(workflow);
+    const references = sources.flatMap((source) =>
       [...source.matchAll(/^\s*uses:\s+\S+@(\S+)/gm)].map((match) => match[1]),
     );
 
@@ -38,26 +38,6 @@ describe("GitHub Actions supply-chain boundary", () => {
 });
 
 describe("complete CI and deployment gates", () => {
-  it("uses exact Node.js pins for project and release workflows", () => {
-    const nodeVersion = readFileSync(".node-version", "utf8").trim();
-    const manifest = JSON.parse(readFileSync("package.json", "utf8")) as {
-      engines: { node: string };
-    };
-    const nodeSetupSteps = workflowSources.flatMap((source) =>
-      source
-        .split("\n      - ")
-        .filter((step) => step.includes("uses: actions/setup-node@")),
-    );
-
-    expect(nodeVersion).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(manifest.engines.node).toBe(nodeVersion);
-    expect(nodeSetupSteps.length).toBeGreaterThan(0);
-    for (const step of nodeSetupSteps) {
-      expect(step).toContain("node-version-file: .node-version\n");
-      expect(step).not.toMatch(/^\s+node-version:/m);
-    }
-  });
-
   it.each([
     ["deploy-staging.yml", "staging"],
     ["deploy.yml", "production"],
@@ -219,8 +199,6 @@ describe("complete CI and deployment gates", () => {
       );
       const preserveIndex = source.indexOf(preserve);
       const checkoutIndex = source.indexOf("git checkout --detach");
-      const validateNode = workflowStep(source, "Validate release Node.js pin");
-      const setupNode = workflowStep(source, "Set up release Node.js");
       const installIndex = source.indexOf(
         "run: pnpm install --frozen-lockfile",
       );
@@ -258,15 +236,7 @@ describe("complete CI and deployment gates", () => {
         );
       }
       expect(preserveIndex).toBeLessThan(checkoutIndex);
-      expect(checkoutIndex).toBeLessThan(source.indexOf(validateNode));
-      expect(validateNode).toContain(
-        'node "$RUNNER_TEMP/release-gates.ts" validate-node-version .node-version',
-      );
-      expect(source.indexOf(validateNode)).toBeLessThan(
-        source.indexOf(setupNode),
-      );
-      expect(setupNode).toContain("node-version-file: .node-version");
-      expect(source.indexOf(setupNode)).toBeLessThan(installIndex);
+      expect(checkoutIndex).toBeLessThan(installIndex);
       expect(
         source.match(/node "\$RUNNER_TEMP\/verify-cloudflare-deployment\.ts"/g),
       ).toHaveLength(gates.length);

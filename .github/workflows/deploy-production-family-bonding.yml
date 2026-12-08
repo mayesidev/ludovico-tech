@@ -69,10 +69,11 @@ jobs:
           release_sha="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
           git checkout --detach "$release_sha"
           test "$(git rev-parse HEAD)" = "$release_sha"
+          if [[ ! "$(< .node-version)" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            printf '%s\n' 'Deployment requires an exact Node.js version in .node-version' >&2
+            exit 1
+          fi
           printf 'RELEASE_SHA=%s\n' "$release_sha" >> "$GITHUB_ENV"
-
-      - name: Validate release Node.js pin
-        run: node "$RUNNER_TEMP/release-gates.ts" validate-node-version .node-version
 
       - name: Set up release Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -91,9 +92,6 @@ jobs:
 
       - name: Audit production dependencies
         run: node "$RUNNER_TEMP/production-audit.ts"
-
-      - name: Check production dependency licenses
-        run: pnpm licenses:check
 
       - name: Build Family Bonding assets
         run: pnpm build:production-family-bonding

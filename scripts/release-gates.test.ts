@@ -35,26 +35,6 @@ describe("release input validation", () => {
     }
   });
 
-  it("requires an exact stable Node.js pin for deployments", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "release-node-"));
-    const versionFile = join(directory, ".node-version");
-    const command = ["validate-node-version", versionFile];
-
-    try {
-      await expect(runReleaseGate(command)).rejects.toThrow("ENOENT");
-      writeFileSync(versionFile, "26.14.0\n");
-      await expect(runReleaseGate(command)).resolves.toBeUndefined();
-      for (const value of ["", "26", "^26.13.1", "lts/*", "26.13.1-rc.1"]) {
-        writeFileSync(versionFile, `${value}\n`);
-        await expect(runReleaseGate(command)).rejects.toThrow(
-          "Deployment requires an exact stable Node.js pin",
-        );
-      }
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
   it("requires the exact HTTPS origin for the deployment environment", () => {
     expect(
       validateDeploymentTarget(

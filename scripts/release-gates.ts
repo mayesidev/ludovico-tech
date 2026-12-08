@@ -467,7 +467,7 @@ const migrationNames = (directory: string) =>
 
 const usage = () => {
   throw new Error(
-    "Usage: release-gates.ts <validate-tag|validate-target|validate-node-version|check-migration-compatibility|check-migrations|check-refresh-idle|check-refresh-disabled|check-production-family-bonding-empty|check-production-family-bonding-initial|check-production-family-bonding-populated|verify-deployment|verify-maintenance> ...",
+    "Usage: release-gates.ts <validate-tag|validate-target|check-migration-compatibility|check-migrations|check-refresh-idle|check-refresh-disabled|check-production-family-bonding-empty|check-production-family-bonding-initial|check-production-family-bonding-populated|verify-deployment|verify-maintenance> ...",
   );
 };
 
@@ -475,13 +475,6 @@ export const runReleaseGate = async (args: string[]) => {
   const [command, ...values] = args;
   if (command === "validate-tag" && values.length === 1) {
     if (!isReleaseTag(values[0])) throw new Error("Release tag is invalid");
-    return;
-  }
-  if (command === "validate-node-version" && values.length === 1) {
-    const version = readFileSync(resolve(values[0]), "utf8").trim();
-    if (!isReleaseTag(`v${version}`)) {
-      throw new Error("Deployment requires an exact stable Node.js pin");
-    }
     return;
   }
   if (command === "validate-target" && values.length === 4) {
