@@ -108,8 +108,7 @@ export const openWorkerConnection = async (
 
   try {
     await mkdir(root);
-    // The gate is copied from main. Resolve the ESM dependencies from the
-    // installed release without reading its Vite config or dotenv files.
+    // The verifier runs from RUNNER_TEMP but uses the release's dependencies.
     await Promise.all([
       symlink(
         resolve("node_modules"),
@@ -242,7 +241,6 @@ const stopProbeGroup = (pid: number) => {
   try {
     process.kill(-pid, "SIGKILL");
   } catch (error) {
-    // The process group can already be empty when the verifier exits.
     if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
   }
 };
@@ -250,15 +248,12 @@ const stopProbeGroup = (pid: number) => {
 export const finishIsolatedProbe = (result: ProbeResult) => {
   if (!process.send) process.exit(1);
   process.send(result, (error) => {
-    // Vite closes its server before we get here, but its remote binding proxy
-    // can still keep Node alive. Exit after the IPC result has been written so
-    // the parent can clean up any remaining members of the process group.
+    // The remote binding proxy can keep Node alive after Vite closes.
     process.exit(error || result !== "ok" ? 1 : 0);
   });
 };
 
-// Tool stdout/stderr are intentionally not forwarded. A fixed IPC vocabulary is
-// the only diagnostic channel: temporary proxy tokens must never reach CI logs.
+// SDK output can contain temporary proxy tokens. Report only fixed IPC results.
 export const runIsolatedProbe = async (
   args: string[],
   options: { script?: string; timeoutMs?: number } = {},
@@ -273,7 +268,6 @@ export const runIsolatedProbe = async (
         env: {
           ...process.env,
           CI: "true",
-          // The older Vite plugin can log through its Wrangler internals.
           WRANGLER_LOG: "none",
           WRANGLER_WRITE_LOGS: "false",
           WRANGLER_LOG_PATH: join(directory, "wrangler.log"),
@@ -286,7 +280,6 @@ export const runIsolatedProbe = async (
       let cleanupFailed = false;
       const timer = setTimeout(() => {
         timedOut = true;
-        // Terminate the proxy runtime as well as Node if the SDK cannot finish.
         try {
           if (process.platform !== "win32" && child.pid)
             stopProbeGroup(child.pid);
@@ -317,7 +310,7 @@ export const runIsolatedProbe = async (
           cleanupFailed = true;
         }
       });
-      // Wait until IPC is drained before deciding whether the exit succeeded.
+      // IPC can deliver the result after the exit event.
       child.once("close", (code) => {
         if (timedOut) reject(new VerificationError("timeout"));
         else if (cleanupFailed) reject(new VerificationError("cleanup"));
@@ -327,7 +320,6 @@ export const runIsolatedProbe = async (
       });
     });
   } finally {
-    // Parent owns cleanup even if the SDK times out or the child crashes.
     await rm(directory, { recursive: true, force: true });
   }
 };
