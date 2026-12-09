@@ -1,0 +1,57 @@
+name: Node.js runtime audit
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-runtime-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out Node.js core advisories
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nodejs/security-wg
+          ref: main
+          sparse-checkout: vuln/core
+          path: nodejs-advisories
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Analyze the Node.js version pin
+        run: |
+          audit_dir=$(mktemp -d "$RUNNER_TEMP/node-runtime-audit.XXXXXXXX")
+          npm install --prefix "$audit_dir" --ignore-scripts --no-audit --no-fund --no-save semver@7.8.6
+          cp scripts/node-runtime-audit.mjs "$audit_dir/"
+          node "$audit_dir/node-runtime-audit.mjs" nodejs-advisories/vuln/core "$RUNNER_TEMP/node-runtime.sarif"
+
+      - name: Publish Node.js runtime alerts
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/node-runtime.sarif
+          category: node-runtime
