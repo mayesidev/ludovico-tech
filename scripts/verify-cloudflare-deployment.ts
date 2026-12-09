@@ -92,6 +92,74 @@ export const expectationFromArguments = async (args: string[]) => {
 };
 
 const probeHeader = "x-ludovico-probe-key";
+const loopbackHost = "127.0.0.1";
+
+const loadReleaseVite = async (directory: string) => {
+  const releaseViteModule = join(directory, "vite-runtime.mjs");
+  await Promise.all([
+    symlink(
+      resolve("node_modules"),
+      join(directory, "node_modules"),
+      "junction",
+    ),
+    writeFile(
+      releaseViteModule,
+      'export { cloudflare } from "@cloudflare/vite-plugin";\nexport { createServer } from "vite";\n',
+    ),
+  ]);
+  return (await import(pathToFileURL(releaseViteModule).href)) as Pick<
+    typeof import("@cloudflare/vite-plugin"),
+    "cloudflare"
+  > &
+    Pick<typeof import("vite"), "createServer">;
+};
+
+const writeProbeProject = async (
+  root: string,
+  accountId: string,
+  { worker, origin }: ReturnType<typeof deploymentTarget>,
+) => {
+  const name = "ludovico-deployment-verification";
+  const compatibilityDate = "2026-08-03";
+  await mkdir(root);
+  await Promise.all([
+    copyFile(
+      new URL("./cloudflare-deployment-probe.ts", import.meta.url),
+      join(root, "probe.ts"),
+    ),
+    // Vite plugin 1.x reads Wrangler JSON. Vite plugin 2.x reads typed config.
+    writeFile(
+      join(root, "wrangler.json"),
+      JSON.stringify({
+        name,
+        account_id: accountId,
+        compatibility_date: compatibilityDate,
+        main: "probe.ts",
+        workers_dev: false,
+        preview_urls: false,
+        services: [{ binding: "TARGET", service: worker, remote: true }],
+        vars: { TARGET_ORIGIN: origin },
+      }),
+    ),
+    writeFile(
+      join(root, "cloudflare.config.ts"),
+      `export default ${JSON.stringify({
+        accountId,
+        worker: {
+          name,
+          compatibilityDate,
+          entrypoint: "./probe.ts",
+          workersDev: false,
+          previewUrls: false,
+          env: {
+            TARGET: { type: "worker", worker, dev: { remote: true } },
+            TARGET_ORIGIN: { type: "text", value: origin },
+          },
+        },
+      })};\n`,
+    ),
+  ]);
+};
 
 export const openWorkerConnection = async (
   expected: DeploymentExpectation,
@@ -100,75 +168,15 @@ export const openWorkerConnection = async (
   const directory = process.env.LUDOVICO_VERIFICATION_TEMP;
   if (!directory) throw new VerificationError("connection");
   const target = deploymentTarget(expected.target);
-  const root = join(directory, "worker");
-  const runtimePath = join(directory, "vite-runtime.mjs");
-  const name = "ludovico-deployment-verification";
-  const compatibilityDate = "2026-08-03";
+  const probeRoot = join(directory, "worker");
   let server: ViteDevServer | undefined;
 
   try {
-    await mkdir(root);
-    // The verifier runs from RUNNER_TEMP but uses the release's dependencies.
-    await Promise.all([
-      symlink(
-        resolve("node_modules"),
-        join(directory, "node_modules"),
-        "junction",
-      ),
-      writeFile(
-        runtimePath,
-        'export { cloudflare } from "@cloudflare/vite-plugin";\nexport { createServer } from "vite";\n',
-      ),
-      copyFile(
-        new URL("./cloudflare-deployment-probe.ts", import.meta.url),
-        join(root, "probe.ts"),
-      ),
-      // Vite plugin 1.x reads Wrangler JSON. Vite plugin 2.x reads typed config.
-      writeFile(
-        join(root, "wrangler.json"),
-        JSON.stringify({
-          name,
-          account_id: accountId,
-          compatibility_date: compatibilityDate,
-          main: "probe.ts",
-          workers_dev: false,
-          preview_urls: false,
-          services: [
-            { binding: "TARGET", service: target.worker, remote: true },
-          ],
-          vars: { TARGET_ORIGIN: target.origin },
-        }),
-      ),
-      writeFile(
-        join(root, "cloudflare.config.ts"),
-        `export default ${JSON.stringify({
-          accountId,
-          worker: {
-            name,
-            compatibilityDate,
-            entrypoint: "./probe.ts",
-            workersDev: false,
-            previewUrls: false,
-            env: {
-              TARGET: {
-                type: "worker",
-                worker: target.worker,
-                dev: { remote: true },
-              },
-              TARGET_ORIGIN: { type: "text", value: target.origin },
-            },
-          },
-        })};\n`,
-      ),
-    ]);
-
-    const { cloudflare, createServer } = (await import(
-      pathToFileURL(runtimePath).href
-    )) as Pick<typeof import("@cloudflare/vite-plugin"), "cloudflare"> &
-      Pick<typeof import("vite"), "createServer">;
+    await writeProbeProject(probeRoot, accountId, target);
+    const { cloudflare, createServer } = await loadReleaseVite(directory);
     const key = randomUUID();
     server = await createServer({
-      root,
+      root: probeRoot,
       configFile: false,
       envFile: false,
       publicDir: false,
@@ -180,11 +188,8 @@ export const openWorkerConnection = async (
           enforce: "pre",
           configureServer(server) {
             server.middlewares.use((request, response, next) => {
-              if (request.headers[probeHeader] !== key) {
-                response.writeHead(404).end();
-                return;
-              }
-              next();
+              if (request.headers[probeHeader] === key) return next();
+              response.writeHead(404).end();
             });
           },
         },
@@ -195,7 +200,7 @@ export const openWorkerConnection = async (
         }),
       ],
       server: {
-        host: "127.0.0.1",
+        host: loopbackHost,
         port: 0,
         strictPort: true,
         ws: false,
@@ -207,10 +212,11 @@ export const openWorkerConnection = async (
     if (
       !address ||
       typeof address === "string" ||
-      address.address !== "127.0.0.1"
+      address.address !== loopbackHost
     ) {
       throw new Error("Probe address unavailable");
     }
+    const localOrigin = `http://${loopbackHost}:${address.port}`;
     const runningServer = server;
     return {
       fetch: (url, init) => {
@@ -218,7 +224,7 @@ export const openWorkerConnection = async (
         if (requested.origin !== target.origin) {
           throw new VerificationError("connection");
         }
-        const local = new URL(`http://127.0.0.1:${address.port}`);
+        const local = new URL(localOrigin);
         local.pathname = requested.pathname;
         local.search = requested.search;
         return fetch(local, {
@@ -245,7 +251,7 @@ const stopProbeGroup = (pid: number) => {
   }
 };
 
-export const finishIsolatedProbe = (result: ProbeResult) => {
+export const sendProbeResultAndExit = (result: ProbeResult) => {
   if (!process.send) process.exit(1);
   process.send(result, (error) => {
     // The remote binding proxy can keep Node alive after Vite closes.
@@ -260,65 +266,62 @@ export const runIsolatedProbe = async (
 ): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), "deployment-verification-"));
   try {
-    await new Promise<void>((resolveProbe, reject) => {
-      const child = fork(options.script ?? scriptPath, ["--probe", ...args], {
-        execArgv: [],
-        detached: process.platform !== "win32",
-        stdio: ["ignore", "ignore", "ignore", "ipc"],
-        env: {
-          ...process.env,
-          CI: "true",
-          WRANGLER_LOG: "none",
-          WRANGLER_WRITE_LOGS: "false",
-          WRANGLER_LOG_PATH: join(directory, "wrangler.log"),
-          WRANGLER_SEND_METRICS: "false",
-          LUDOVICO_VERIFICATION_TEMP: directory,
-        },
-      });
-      let result: ProbeResult = "internal";
-      let timedOut = false;
-      let cleanupFailed = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        try {
-          if (process.platform !== "win32" && child.pid)
-            stopProbeGroup(child.pid);
-          else child.kill("SIGKILL");
-        } catch {
-          child.kill("SIGKILL");
-        }
-      }, options.timeoutMs ?? 240_000);
-      child.on("message", (message: unknown) => {
-        if (message === "ok") result = "ok";
-        else if (
-          typeof message === "string" &&
-          Object.hasOwn(verificationErrors, message)
-        ) {
-          result = message as VerificationCode;
-        }
-      });
-      child.once("error", () => {
-        clearTimeout(timer);
-        reject(new VerificationError("internal"));
-      });
-      child.once("exit", () => {
-        clearTimeout(timer);
-        try {
-          if (process.platform !== "win32" && child.pid)
-            stopProbeGroup(child.pid);
-        } catch {
-          cleanupFailed = true;
-        }
-      });
-      // IPC can deliver the result after the exit event.
-      child.once("close", (code) => {
-        if (timedOut) reject(new VerificationError("timeout"));
-        else if (cleanupFailed) reject(new VerificationError("cleanup"));
-        else if (code === 0 && result === "ok") resolveProbe();
-        else
-          reject(new VerificationError(result === "ok" ? "internal" : result));
-      });
+    const useProcessGroup = process.platform !== "win32";
+    const child = fork(options.script ?? scriptPath, ["--probe", ...args], {
+      execArgv: [],
+      detached: useProcessGroup,
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+      env: {
+        ...process.env,
+        CI: "true",
+        WRANGLER_LOG: "none",
+        WRANGLER_WRITE_LOGS: "false",
+        WRANGLER_LOG_PATH: join(directory, "wrangler.log"),
+        WRANGLER_SEND_METRICS: "false",
+        LUDOVICO_VERIFICATION_TEMP: directory,
+      },
     });
+    const probeGroupId = useProcessGroup ? child.pid : undefined;
+    let reportedResult: ProbeResult | undefined;
+    let processFailure: VerificationError | undefined;
+
+    const timer = setTimeout(() => {
+      processFailure = new VerificationError("timeout");
+      try {
+        if (probeGroupId) stopProbeGroup(probeGroupId);
+        else child.kill("SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+    }, options.timeoutMs ?? 240_000);
+
+    child.on("message", (message: unknown) => {
+      if (
+        typeof message === "string" &&
+        (message === "ok" || Object.hasOwn(verificationErrors, message))
+      ) {
+        reportedResult = message as ProbeResult;
+      }
+    });
+    child.once("exit", () => {
+      clearTimeout(timer);
+      try {
+        if (probeGroupId) stopProbeGroup(probeGroupId);
+      } catch {
+        processFailure ??= new VerificationError("cleanup");
+      }
+    });
+
+    const exitCode = await new Promise<number | null>((resolveExit, reject) => {
+      child.once("close", resolveExit);
+      child.once("error", () => reject(new VerificationError("internal")));
+    }).finally(() => clearTimeout(timer));
+
+    if (processFailure) throw processFailure;
+    if (reportedResult !== "ok") {
+      throw new VerificationError(reportedResult ?? "internal");
+    }
+    if (exitCode !== 0) throw new VerificationError("internal");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -344,7 +347,7 @@ const run = async () => {
     } catch (error) {
       result = error instanceof VerificationError ? error.code : "internal";
     }
-    finishIsolatedProbe(result);
+    sendProbeResultAndExit(result);
   } else {
     await runIsolatedProbe(args);
     console.info(

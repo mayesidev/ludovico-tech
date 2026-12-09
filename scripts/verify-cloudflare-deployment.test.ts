@@ -267,11 +267,11 @@ describe("trusted verifier process", () => {
         `
           import { spawn } from "node:child_process";
           import { writeFileSync } from "node:fs";
-          import { finishIsolatedProbe } from ${JSON.stringify(verifierUrl)};
+          import { sendProbeResultAndExit } from ${JSON.stringify(verifierUrl)};
           const proxy = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
           writeFileSync(process.argv[3], String(proxy.pid));
           setInterval(() => {}, 1000);
-          finishIsolatedProbe("ok");
+          sendProbeResultAndExit("ok");
         `,
       );
 
