@@ -12,6 +12,7 @@ import {
   COLLECTION_NAME_BACKFILL_LIMIT,
   COLLECTION_NAME_READ_SIZE,
 } from "./collection-name-backfill";
+import { d1OperatorScript } from "./d1-operator";
 import { Buffer } from "./node-buffer";
 
 const options = () =>
@@ -32,12 +33,7 @@ const remoteOptions = () =>
     "ludovico-tech-staging",
     "--execute",
   ]);
-const importOutput = `├ Checking if file needs uploading
-│
-├ 🌌 Uploading synthetic.sql
-│ 🌌 Uploading complete.
-│
-${JSON.stringify([{ success: true, results: [{ "Rows written": 1 }] }])}`;
+const successfulWrite = JSON.stringify([{ success: true, results: [] }]);
 const createDatabase = () => {
   const database = createCatalogDatabase();
   database.exec(`INSERT INTO collections (id, name, name_key, created_at, updated_at)
@@ -45,9 +41,20 @@ const createDatabase = () => {
   return database;
 };
 const queryOutput = (database: DatabaseSync, args: string[]) => {
-  const command = args[args.indexOf("--command") + 1];
+  const command = args[args.indexOf("--sql") + 1];
   const results = database.prepare(command).all();
-  return JSON.stringify([{ success: true, results }]);
+  if (!args.includes("--local"))
+    return JSON.stringify([{ success: true, results }]);
+  const columns = Object.keys(results[0] ?? {});
+  return JSON.stringify([
+    {
+      success: true,
+      results: {
+        columns,
+        rows: results.map((row) => columns.map((column) => row[column])),
+      },
+    },
+  ]);
 };
 
 describe("collection backfill operator boundary", () => {
@@ -110,21 +117,15 @@ describe("collection backfill operator boundary", () => {
       const files: { path: string; mode: number }[] = [];
       try {
         const runner = vi.fn((_executable: string, args: string[]) => {
-          expect(args).toContain(`--${target}`);
-          expect(args).not.toContain(
-            target === "local" ? "--remote" : "--local",
-          );
+          expect(args.includes("--local")).toBe(target === "local");
+          expect(args).toContain(target === "local" ? "raw" : "query");
           expect(args.join(" ")).not.toContain("private-id");
           expect(args.join(" ")).not.toContain("東宝");
-          if (args.includes("--file")) {
-            const path = args[args.indexOf("--file") + 1];
+          if (args[0] === d1OperatorScript) {
+            const path = args[1];
             files.push({ path, mode: statSync(path).mode & 0o777 });
             database.exec(readFileSync(path, "utf8"));
-            return Promise.resolve(
-              target === "remote"
-                ? importOutput
-                : JSON.stringify([{ success: true, results: [] }]),
-            );
+            return Promise.resolve(successfulWrite);
           }
           return Promise.resolve(queryOutput(database, args));
         });
@@ -163,9 +164,9 @@ describe("collection backfill operator boundary", () => {
       let failOnce = true;
       try {
         const runner = vi.fn((_executable: string, args: string[]) => {
-          if (!args.includes("--file"))
+          if (!(args[0] === d1OperatorScript))
             return Promise.resolve(queryOutput(database, args));
-          const path = args[args.indexOf("--file") + 1];
+          const path = args[1];
           files.add(path);
           const sql = readFileSync(path, "utf8");
           const phase = sql.includes("UPDATE collections") ? "keys" : "marker";
@@ -187,7 +188,7 @@ describe("collection backfill operator boundary", () => {
                 : new Error("Write failed", { cause: error }),
             );
           }
-          return Promise.resolve(importOutput);
+          return Promise.resolve(successfulWrite);
         });
         await expect(
           runCollectionNameBackfill(remoteOptions(), runner),
@@ -230,12 +231,12 @@ describe("collection backfill operator boundary", () => {
       const database = createDatabase();
       try {
         const runner = vi.fn((_executable: string, args: string[]) => {
-          if (!args.includes("--file"))
+          if (!(args[0] === d1OperatorScript))
             return Promise.resolve(queryOutput(database, args));
-          const sql = readFileSync(args[args.indexOf("--file") + 1], "utf8");
+          const sql = readFileSync(args[1], "utf8");
           const phase = sql.includes("UPDATE collections") ? "keys" : "marker";
           if (phase !== skipped) database.exec(sql);
-          return Promise.resolve(importOutput);
+          return Promise.resolve(successfulWrite);
         });
         await expect(
           runCollectionNameBackfill(remoteOptions(), runner),
@@ -257,7 +258,7 @@ describe("collection backfill operator boundary", () => {
 
   it.each([
     "private malformed read output",
-    importOutput,
+    JSON.stringify([{ success: true, results: {} }]),
     JSON.stringify([{ success: false, results: [] }]),
     JSON.stringify([]),
   ])(
@@ -268,14 +269,18 @@ describe("collection backfill operator boundary", () => {
         runCollectionNameBackfill(remoteOptions(), runner),
       ).rejects.toThrow("Collection name backfill query returned invalid data");
       expect(runner).toHaveBeenCalledTimes(1);
-      expect(runner.mock.calls[0][1]).toContain("--command");
+      expect(runner.mock.calls[0][1]).toContain("--sql");
     },
   );
 
   it("refuses incomplete migrations before reading or changing catalog data", async () => {
     const runner = vi
       .fn()
-      .mockResolvedValue(JSON.stringify([{ success: true, results: [] }]));
+      .mockResolvedValue(
+        JSON.stringify([
+          { success: true, results: { columns: ["name"], rows: [] } },
+        ]),
+      );
     await expect(runCollectionNameBackfill(options(), runner)).rejects.toThrow(
       "exact release migrations",
     );

@@ -2,12 +2,17 @@ import { execFile } from "node:child_process";
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { test as base, expect } from "@playwright/test";
 import { createServer } from "vite";
+import { localDatabaseId } from "../cloudflare.config";
 
 const exec = promisify(execFile);
+const cf = fileURLToPath(
+  new URL("bin/cf", import.meta.resolve("cf/package.json")),
+);
 
 export const test = base.extend<
   Record<never, never>,
@@ -20,19 +25,14 @@ export const test = base.extend<
       );
       try {
         await exec(process.execPath, [
-          "./node_modules/wrangler/bin/wrangler.js",
+          cf,
           "d1",
           "migrations",
           "apply",
-          "ludovico-tech-development",
-          "--config",
-          "wrangler.jsonc",
+          localDatabaseId,
           "--local",
-          "--env",
-          "development",
           "--persist-to",
           join(directory, "template"),
-          "--force",
         ]);
         await provide(directory);
       } finally {

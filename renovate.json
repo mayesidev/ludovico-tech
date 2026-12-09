@@ -55,7 +55,7 @@
         "@cloudflare/vite-plugin",
         "@cloudflare/vitest-plugin",
         "@cloudflare/workers-types",
-        "wrangler"
+        "cf"
       ],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "Cloudflare development toolchain",

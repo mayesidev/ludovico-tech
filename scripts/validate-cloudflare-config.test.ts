@@ -1,239 +1,258 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-
+import { bindings, type ConfigContext, type WorkerConfig } from "cf/config";
 import { describe, expect, it } from "vitest";
 
 import cloudflareConfig from "../cloudflare.config";
-
 import {
-  DEPLOYMENT_DATABASE_ID_SENTINELS,
-  parseWranglerConfig,
   validateCloudflareConfig,
-  validateCloudflareConfigSource,
   type DeploymentTarget,
-  type WorkerEnvironment,
-  type WranglerConfig,
 } from "./validate-cloudflare-config-lib";
 
-const repositorySource = readFileSync(resolve("wrangler.jsonc"), "utf8");
+const deploymentTargets = [
+  {
+    target: "staging",
+    mode: "staging",
+    sentinel: "22222222-2222-2222-2222-222222222222",
+  },
+  {
+    target: "production",
+    mode: "prod",
+    sentinel: "11111111-1111-1111-1111-111111111111",
+  },
+  {
+    target: "production-family-bonding",
+    mode: "production-family-bonding",
+    sentinel: "33333333-3333-3333-3333-333333333333",
+  },
+] as const;
 
-const repositoryConfig = () => parseWranglerConfig(repositorySource);
+function withWorker(
+  mode: ConfigContext["mode"],
+  edit: (worker: WorkerConfig) => void,
+) {
+  return (context: ConfigContext) => {
+    const { worker } = cloudflareConfig(context);
+    if (context.mode !== mode) return { worker };
 
-const environment = (
-  config: WranglerConfig,
-  key: "development" | DeploymentTarget,
-): WorkerEnvironment => {
-  const value = config.env?.[key];
-  if (!value) throw new Error(`Test fixture is missing ${key}`);
-  return value;
-};
-
-const database = (
-  config: WranglerConfig,
-  key: "development" | DeploymentTarget,
-) => {
-  const value = environment(config, key).d1_databases?.[0];
-  if (!value) throw new Error(`Test fixture is missing the ${key} database`);
-  return value;
-};
+    const edited: WorkerConfig = { ...worker };
+    edit(edited);
+    return { worker: edited };
+  };
+}
 
 describe("Cloudflare environment isolation validation", () => {
-  it("accepts the repository configuration while unresolved targets stay non-deployable", () => {
+  it("accepts the repository configuration for all deployment targets", () => {
+    const targets = new Set<DeploymentTarget>(
+      deploymentTargets.map(({ target }) => target),
+    );
+
     expect(() =>
-      validateCloudflareConfig(
-        repositoryConfig(),
-        new Set(["staging", "production"]),
-      ),
+      validateCloudflareConfig(cloudflareConfig, targets),
     ).not.toThrow();
   });
 
+  it.each([undefined, "production"])(
+    "keeps the default Worker detached from live resources in mode %s",
+    (mode) => {
+      const config = withWorker(mode, (worker) => {
+        worker.env = {
+          ...worker.env,
+          DB: bindings.d1({ name: "live-database" }),
+        };
+      });
+
+      expect(() => validateCloudflareConfig(config)).toThrow(
+        "The default Worker must have only the ASSETS binding and no domains or triggers",
+      );
+    },
+  );
+
   it("rejects a Worker name that could deploy to the wrong script", () => {
-    const config = repositoryConfig();
-    environment(config, "staging").name = "ludovico-tech-production";
+    const config = withWorker("staging", (worker) => {
+      worker.name = "ludovico-tech-production";
+    });
 
     expect(() => validateCloudflareConfig(config)).toThrow(
-      "staging Worker name must be ludovico-tech-staging",
+      "Worker name must be ludovico-tech-staging",
+    );
+  });
+
+  it("requires workers.dev exposure to be disabled", () => {
+    const config = withWorker("prod", (worker) => {
+      worker.workersDev = true;
+    });
+
+    expect(() => validateCloudflareConfig(config)).toThrow(
+      "ludovico-tech-production workers.dev exposure must be disabled",
+    );
+  });
+
+  it("requires preview URLs to be explicitly disabled", () => {
+    const config = withWorker("staging", (worker) => {
+      delete worker.previewUrls;
+    });
+
+    expect(() => validateCloudflareConfig(config)).toThrow(
+      "ludovico-tech-staging preview URLs must be explicitly disabled",
     );
   });
 
   it("rejects a custom domain that belongs to another environment", () => {
-    const config = repositoryConfig();
-    environment(config, "staging").routes = [
-      { custom_domain: true, pattern: "ludovicotech.com" },
-    ];
+    const config = withWorker("staging", (worker) => {
+      worker.domains = ["ludovicotech.com"];
+    });
 
     expect(() => validateCloudflareConfig(config)).toThrow(
       "staging custom domain is incorrect",
     );
   });
 
-  it("requires the bounded TMDB refresh schedule in deployed environments", () => {
-    const config = repositoryConfig();
-    environment(config, "production").triggers = { crons: [] };
+  it("rejects preview exposure on a custom domain", () => {
+    const config = withWorker("staging", (worker) => {
+      worker.domains = [
+        {
+          hostname: "staging.ludovicotech.com",
+          production: true,
+          previews: true,
+        },
+      ];
+    });
 
     expect(() => validateCloudflareConfig(config)).toThrow(
-      "production TMDB refresh schedule is incorrect",
+      "staging custom domain is incorrect",
     );
   });
 
-  it("requires the bounded Family Bonding refresh schedule", () => {
-    const config = repositoryConfig();
-    expect(
-      environment(config, "production-family-bonding").triggers?.crons,
-    ).toEqual(["*/15 * * * *"]);
+  it.each(deploymentTargets)(
+    "requires the bounded TMDB refresh schedule in $target",
+    ({ mode, target }) => {
+      const config = withWorker(mode, (worker) => {
+        worker.triggers = [];
+      });
 
-    environment(config, "production-family-bonding").triggers = {
-      crons: [],
-    };
-    expect(() => validateCloudflareConfig(config)).toThrow(
-      "production-family-bonding TMDB refresh schedule is incorrect",
-    );
-  });
+      expect(() => validateCloudflareConfig(config)).toThrow(
+        `${target} TMDB refresh schedule is incorrect`,
+      );
+    },
+  );
 
   it("keeps the Family Bonding target in the production runtime security class", () => {
-    const config = repositoryConfig();
-    expect(environment(config, "production-family-bonding").vars).toMatchObject(
-      {
-        APP_ENV: "production",
-        AUTH_MODE: "google",
-      },
-    );
+    const config = withWorker("production-family-bonding", (worker) => {
+      worker.env = {
+        ...worker.env,
+        APP_ENV: bindings.text("production-family-bonding"),
+      };
+    });
 
-    environment(config, "production-family-bonding").vars = {
-      APP_ENV: "production-family-bonding",
-      AUTH_MODE: "google",
-    };
     expect(() => validateCloudflareConfig(config)).toThrow(
       "production-family-bonding runtime variables are not fail-closed",
     );
   });
 
+  it("requires Google auth for public deployments", () => {
+    const config = withWorker("prod", (worker) => {
+      worker.env = { ...worker.env, AUTH_MODE: bindings.text("development") };
+    });
+
+    expect(() => validateCloudflareConfig(config)).toThrow(
+      "production runtime variables are not fail-closed",
+    );
+  });
+
   it("rejects a D1 database shared by staging and production", () => {
-    const config = repositoryConfig();
-    database(config, "staging").database_id = database(
-      config,
-      "production",
-    ).database_id;
+    const { worker } = cloudflareConfig({ mode: "prod", isPreview: false });
+    if (!("DB" in worker.env) || !worker.env.DB.id) {
+      throw new Error("Test fixture is missing the production D1 ID");
+    }
+    const productionDatabaseId = worker.env.DB.id.toUpperCase();
+    const config = withWorker("staging", (staging) => {
+      staging.env = {
+        ...staging.env,
+        DB: bindings.d1({
+          name: staging.name,
+          id: productionDatabaseId,
+        }),
+      };
+    });
 
     expect(() => validateCloudflareConfig(config)).toThrow(
       "Development and every deployment target must use distinct D1 IDs",
     );
   });
 
+  it("requires a UUID for each hosted database", () => {
+    const config = withWorker("staging", (worker) => {
+      worker.env = {
+        ...worker.env,
+        DB: bindings.d1({ name: worker.name, id: "wrong-id" }),
+      };
+    });
+
+    expect(() => validateCloudflareConfig(config)).toThrow(
+      "staging D1 ID must be a UUID",
+    );
+  });
+
+  it("requires development to use the dedicated local database ID", () => {
+    const config = withWorker("dev", (worker) => {
+      worker.env = {
+        ...worker.env,
+        DB: bindings.d1({
+          name: worker.name,
+          id: "00000000-0000-0000-0000-000000000000",
+        }),
+      };
+    });
+
+    expect(() => validateCloudflareConfig(config)).toThrow(
+      "Development must use the inert local-only D1 ID",
+    );
+  });
+
   it("rejects secret-like values declared as public Worker variables", () => {
-    const config = repositoryConfig();
-    environment(config, "development").vars = {
-      APP_ENV: "development",
-      AUTH_MODE: "development",
-      GOOGLE_CLIENT_SECRET: "not-a-real-secret",
-    };
+    const config = withWorker("dev", (worker) => {
+      worker.env = {
+        ...worker.env,
+        GOOGLE_CLIENT_SECRET: bindings.json({ value: "example" }),
+      };
+    });
 
     expect(() => validateCloudflareConfig(config)).toThrow(
       "development contains secret-like values in public vars",
     );
   });
 
-  it("rejects invalid JSONC before inspecting environment values", () => {
-    expect(() => validateCloudflareConfigSource('{ "name":')).toThrow(
-      /wrangler\.jsonc is invalid JSONC/,
+  it("requires the complete deployed secret allowlist", () => {
+    const config = withWorker("prod", (worker) => {
+      worker.env = { ...worker.env, GOOGLE_CLIENT_SECRET: false };
+    });
+
+    expect(() => validateCloudflareConfig(config)).toThrow(
+      "production secret allowlist is incorrect",
     );
   });
 
-  for (const target of [
-    "staging",
-    "production",
-    "production-family-bonding",
-  ] as const) {
-    it(`rejects an unresolved ${target} database sentinel only when deploying that target`, () => {
-      const config = repositoryConfig();
-      database(config, target).database_id =
-        DEPLOYMENT_DATABASE_ID_SENTINELS[target];
+  it.each(deploymentTargets)(
+    "rejects an unresolved $target database sentinel when deploying that target",
+    ({ mode, sentinel, target }) => {
+      const config = withWorker(mode, (worker) => {
+        worker.env = {
+          ...worker.env,
+          DB: bindings.d1({ name: worker.name, id: sentinel }),
+        };
+      });
+      const otherTargets = new Set<DeploymentTarget>(
+        deploymentTargets
+          .map((entry) => entry.target)
+          .filter((entry) => entry !== target),
+      );
 
       expect(() => validateCloudflareConfig(config)).not.toThrow();
+      expect(() =>
+        validateCloudflareConfig(config, otherTargets),
+      ).not.toThrow();
       expect(() => validateCloudflareConfig(config, new Set([target]))).toThrow(
-        `${target === "staging" ? "Staging" : target === "production" ? "Production" : "Family Bonding"} D1 is not provisioned`,
-      );
-    });
-  }
-});
-
-describe("Cloudflare CLI migration", () => {
-  const config = repositoryConfig();
-
-  it.each([
-    ["dev", "development"],
-    ["staging", "staging"],
-    ["prod", "production"],
-    ["production-family-bonding", "production-family-bonding"],
-  ] as const)(
-    "preserves the %s target during the Wrangler transition",
-    (mode, target) => {
-      const previous = environment(config, target);
-      const previousDatabase = database(config, target);
-      const { worker } = cloudflareConfig({ mode, isPreview: false });
-
-      expect(worker).toMatchObject({
-        name: previous.name,
-        workersDev: false,
-        previewUrls: false,
-        assets: {
-          notFoundHandling: "single-page-application",
-          runWorkerFirst: config.assets?.run_worker_first,
-        },
-        env: {
-          ASSETS: { type: "assets" },
-          CF_VERSION_METADATA: { type: "version-metadata" },
-          DB: {
-            type: "d1",
-            name: previousDatabase.database_name,
-            id:
-              previousDatabase.preview_database_id ??
-              previousDatabase.database_id,
-          },
-          ...Object.fromEntries(
-            Object.entries(previous.vars ?? {}).map(([name, value]) => [
-              name,
-              {
-                type: "text",
-                value,
-              },
-            ]),
-          ),
-          ...Object.fromEntries(
-            (previous.secrets?.required ?? []).map((name) => [
-              name,
-              {
-                type: "secret",
-              },
-            ]),
-          ),
-        },
-      });
-      expect("domains" in worker ? worker.domains : []).toEqual(
-        (previous.routes ?? []).map(({ pattern }) => pattern),
-      );
-      expect("triggers" in worker ? worker.triggers : []).toEqual(
-        (previous.triggers?.crons ?? []).map((schedule) => ({
-          type: "scheduled",
-          schedule,
-        })),
+        `${target} D1 is not provisioned`,
       );
     },
   );
-
-  it("keeps the default build detached from live deployment resources", () => {
-    const { worker } = cloudflareConfig({
-      mode: "production",
-      isPreview: false,
-    });
-
-    expect(worker).toMatchObject({
-      name: config.name,
-      workersDev: false,
-      previewUrls: false,
-    });
-    expect(worker.env).toEqual({ ASSETS: { type: "assets" } });
-    expect(worker).not.toHaveProperty("domains");
-    expect(worker).not.toHaveProperty("triggers");
-  });
 });

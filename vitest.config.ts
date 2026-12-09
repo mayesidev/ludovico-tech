@@ -41,13 +41,12 @@ export default defineConfig(async () => {
           },
         },
         {
+          mode: "dev",
           plugins: [
             cloudflareTest({
-              wrangler: {
-                configPath: "./wrangler.jsonc",
-                environment: "development",
-              },
+              config: "./cloudflare.config.ts",
               miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+              remoteBindings: false,
             }),
           ],
           test: {

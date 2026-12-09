@@ -1,24 +1,20 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import cloudflareConfig from "../cloudflare.config";
 
 import {
-  DEPLOYMENT_DATABASE_ID_SENTINELS,
+  isDeploymentTarget,
+  validateCloudflareConfig,
   type DeploymentTarget,
-  validateCloudflareConfigSource,
 } from "./validate-cloudflare-config-lib";
 
 const deploymentTargets = new Set<DeploymentTarget>();
 for (const argument of process.argv.slice(2)) {
   const target = argument.startsWith("--") ? argument.slice(2) : "";
-  if (!(target in DEPLOYMENT_DATABASE_ID_SENTINELS)) {
+  if (!isDeploymentTarget(target)) {
     throw new Error(`Unknown deployment target ${argument}`);
   }
-  deploymentTargets.add(target as DeploymentTarget);
+  deploymentTargets.add(target);
 }
 
-validateCloudflareConfigSource(
-  readFileSync(resolve("wrangler.jsonc"), "utf8"),
-  deploymentTargets,
-);
+validateCloudflareConfig(cloudflareConfig, deploymentTargets);
 
 console.log("Cloudflare Worker and D1 environment configuration is isolated");

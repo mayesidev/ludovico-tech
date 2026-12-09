@@ -404,6 +404,7 @@ describe.each([
 
   it("requires verified maintenance before migration and backfill before activation", () => {
     expect(deploy.environment).toBe(target);
+    const selection = requiredStep(/\bdeployment-database\b/);
     const preflight = requiredStep(/\bcheck-migration-compatibility\b/);
     const maintenance = requiredStep(deployCommand);
     const verified = requiredStep(
@@ -417,6 +418,7 @@ describe.each([
       /verify-cloudflare-deployment\.ts"?\s+active\b/,
     );
     const mandatory = [
+      selection,
       preflight,
       maintenance,
       verified,
@@ -430,7 +432,8 @@ describe.each([
     }
     expectDeployment(maintenance, true);
     expectDeployment(activate, false);
-    expect(migrate.run).toMatch(new RegExp(`--env\\s+${target}(?:\\s|$)`));
+    expect(selection.run).toContain(`worker.config.json ${target})`);
+    expect(migrate.run).toContain('cf d1 migrations apply "$DEPLOYMENT_DATABASE_ID" --dir migrations');
     const modes =
       target === "production-family-bonding"
         ? ["prepare", "activate", "deploy"]

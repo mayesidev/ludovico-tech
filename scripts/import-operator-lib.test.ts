@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCatalogDatabase } from "../test/catalog-database";
 import { buildCatalogImportPlan, parseCatalogCsv } from "./catalog-import-lib";
+import { d1OperatorScript } from "./d1-operator";
 import {
   ImportOperatorError,
   executeCatalogImport,
@@ -108,18 +109,19 @@ describe("catalog import execution", () => {
     if (args.includes("scripts/validate-cloudflare-config.ts"))
       return Promise.resolve("");
     if (
-      !args.includes("--remote") ||
-      args[args.indexOf("--env") + 1] !== "production"
+      args.includes("--local") ||
+      args[args.indexOf("query") + 1] !== "a93c4d94-63a6-48fd-8ce0-3e9cc8dd8987" ||
+      args.some((argument) => argument.includes("Private"))
     ) {
       throw new Error("Wrong database target");
     }
-    if (args.includes("--file")) {
-      const path = args[args.indexOf("--file") + 1];
+    if (args[0] === d1OperatorScript) {
+      const path = args[1];
       files.push(path);
       database.exec(readFileSync(path, "utf8"));
-      return Promise.resolve("[]");
+      return Promise.resolve(JSON.stringify([{ success: true }]));
     }
-    const results = database.prepare(args[args.indexOf("--command") + 1]).all();
+    const results = database.prepare(args[args.indexOf("--sql") + 1]).all();
     return Promise.resolve(JSON.stringify([{ success: true, results }]));
   };
 

@@ -36,7 +36,7 @@ export default defineConfig(() => {
             }
           : undefined,
         inspectorPort: e2eStateDirectory || process.env.CI ? false : undefined,
-        persistState: { path: e2eStateDirectory ?? ".wrangler/state" },
+        persistState: e2eStateDirectory ? { path: e2eStateDirectory } : true,
         remoteBindings: false,
         types: { includeRuntime: false },
       }),

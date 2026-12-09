@@ -1,278 +1,210 @@
-import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
+import type { ConfigContext, WorkerConfig } from "cf/config";
 
-export interface D1Binding {
-  binding?: string;
-  database_id?: string;
-  database_name?: string;
-  preview_database_id?: string;
-}
-
-export interface WorkerEnvironment {
-  d1_databases?: D1Binding[];
-  name?: string;
-  routes?: { custom_domain?: boolean; pattern?: string }[];
-  secrets?: { required?: string[] };
-  triggers?: { crons?: string[] };
-  vars?: Record<string, string>;
-  workers_dev?: boolean;
-}
-
-export interface WranglerConfig {
-  assets?: {
-    run_worker_first?: boolean | string[];
-  };
-  d1_databases?: D1Binding[];
-  env?: Record<string, WorkerEnvironment>;
-  name?: string;
-  preview_urls?: boolean;
-  workers_dev?: boolean;
-}
-
-const DEVELOPMENT_DATABASE_ID = "00000000-0000-0000-0000-000000000000";
-export const DEPLOYMENT_DATABASE_ID_SENTINELS = {
-  "production-family-bonding": "33333333-3333-3333-3333-333333333333",
-  production: "11111111-1111-1111-1111-111111111111",
-  staging: "22222222-2222-2222-2222-222222222222",
+const deploymentEnvironments = {
+  staging: {
+    mode: "staging",
+    domain: "staging.ludovicotech.com",
+    databaseIdPlaceholder: "22222222-2222-2222-2222-222222222222",
+  },
+  production: {
+    mode: "prod",
+    domain: "ludovicotech.com",
+    databaseIdPlaceholder: "11111111-1111-1111-1111-111111111111",
+  },
+  "production-family-bonding": {
+    mode: "production-family-bonding",
+    domain: "familybonding.ludovicotech.com",
+    databaseIdPlaceholder: "33333333-3333-3333-3333-333333333333",
+  },
 } as const;
+
+const DEVELOPMENT_DATABASE_ID = "00000000-0000-4000-8000-000000000001";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEVELOPMENT_SECRETS = ["TMDB_READ_ACCESS_TOKEN"];
+const DEPLOYED_SECRETS = [
+  ...DEVELOPMENT_SECRETS,
+  "ALLOWED_EMAILS",
+  "GOOGLE_CLIENT_ID",
+  "GOOGLE_CLIENT_SECRET",
+  "GOOGLE_REDIRECT_URI",
+];
 
-export type DeploymentTarget = keyof typeof DEPLOYMENT_DATABASE_ID_SENTINELS;
+export type DeploymentTarget = keyof typeof deploymentEnvironments;
 
-export function parseWranglerConfig(source: string): WranglerConfig {
-  const parseErrors: ParseError[] = [];
-  const config = parse(source, parseErrors, {
-    allowTrailingComma: true,
-  }) as WranglerConfig;
-
-  if (parseErrors.length) {
-    const codes = parseErrors.map((error) => printParseErrorCode(error.error));
-    throw new Error(`wrangler.jsonc is invalid JSONC: ${codes.join(", ")}`);
-  }
-
-  return config;
+export function isDeploymentTarget(target: string): target is DeploymentTarget {
+  return Object.hasOwn(deploymentEnvironments, target);
 }
 
-const requireValue = <T>(value: T | undefined, message: string): T => {
-  if (value === undefined) throw new Error(message);
-  return value;
-};
+export function cloudflareMode(environment: string) {
+  if (environment === "development") return "dev";
+  if (isDeploymentTarget(environment))
+    return deploymentEnvironments[environment].mode;
+}
 
-const validateEnvironment = (
-  config: WranglerConfig,
-  key: "development" | DeploymentTarget,
-  expectedWorkerName: string,
-  expectedDatabaseName: string,
-  expectedAppEnvironment: "development" | "production" | "staging",
-  expectedAuthMode: "development" | "google",
-  expectedDomain: string | null,
-  expectedCrons: string[],
-) => {
-  const environment = requireValue(
-    config.env?.[key],
-    `Missing ${key} Worker environment`,
-  );
-  if (environment.name !== expectedWorkerName) {
-    throw new Error(`${key} Worker name must be ${expectedWorkerName}`);
+function validateWorker(worker: WorkerConfig, expectedName: string): void {
+  if (worker.name !== expectedName) {
+    throw new Error(`Worker name must be ${expectedName}`);
+  }
+  if (worker.workersDev !== false) {
+    throw new Error(`${expectedName} workers.dev exposure must be disabled`);
+  }
+  if (worker.previewUrls !== false) {
+    throw new Error(`${expectedName} preview URLs must be explicitly disabled`);
   }
   if (
-    environment.vars?.APP_ENV !== expectedAppEnvironment ||
-    environment.vars?.AUTH_MODE !== expectedAuthMode
-  ) {
-    throw new Error(`${key} runtime variables are not fail-closed`);
-  }
-  if (environment.workers_dev !== false) {
-    throw new Error(`${key} workers.dev exposure must be disabled`);
-  }
-  if (
-    JSON.stringify(environment.triggers?.crons ?? []) !==
-    JSON.stringify(expectedCrons)
-  ) {
-    throw new Error(`${key} TMDB refresh schedule is incorrect`);
-  }
-  const routes = environment.routes ?? [];
-  if (
-    (expectedDomain === null && routes.length !== 0) ||
-    (expectedDomain !== null &&
-      (routes.length !== 1 ||
-        routes[0]?.pattern !== expectedDomain ||
-        routes[0]?.custom_domain !== true))
-  ) {
-    throw new Error(`${key} custom domain is incorrect`);
-  }
-  const databases = environment.d1_databases ?? [];
-  if (databases.length !== 1 || databases[0]?.binding !== "DB") {
-    throw new Error(`${key} must define exactly one DB binding`);
-  }
-  const database = databases[0];
-  if (database.database_name !== expectedDatabaseName) {
-    throw new Error(`${key} D1 name must be ${expectedDatabaseName}`);
-  }
-  if (!database.database_id || !UUID_PATTERN.test(database.database_id)) {
-    throw new Error(`${key} D1 ID must be a UUID`);
-  }
-  return { environment, database };
-};
-
-export function validateCloudflareConfig(
-  config: WranglerConfig,
-  deploymentTargets: ReadonlySet<DeploymentTarget> = new Set(),
-): void {
-  if (config.name !== "ludovico-tech") {
-    throw new Error("Top-level Worker name must be ludovico-tech");
-  }
-  if (config.workers_dev !== false) {
-    throw new Error(
-      "The unqualified Worker environment must not be deployable",
-    );
-  }
-  if (config.preview_urls !== false) {
-    throw new Error("Worker preview URLs must be explicitly disabled");
-  }
-  if (
-    JSON.stringify(config.assets?.run_worker_first) !==
-    JSON.stringify(["/api/*"])
+    JSON.stringify(worker.assets?.runWorkerFirst) !== JSON.stringify(["/api/*"])
   ) {
     throw new Error("Browser navigations under /api must run the Worker first");
   }
-  if (config.d1_databases?.length) {
+  if (worker.assets?.notFoundHandling !== "single-page-application") {
     throw new Error(
-      "D1 bindings must be declared only inside named environments",
+      `${expectedName} must serve assets as a single-page application`,
     );
   }
-
-  const development = validateEnvironment(
-    config,
-    "development",
-    "ludovico-tech-development",
-    "ludovico-tech-development",
-    "development",
-    "development",
-    null,
-    [],
-  );
-  const staging = validateEnvironment(
-    config,
-    "staging",
-    "ludovico-tech-staging",
-    "ludovico-tech-staging",
-    "staging",
-    "google",
-    "staging.ludovicotech.com",
-    ["*/15 * * * *"],
-  );
-  const production = validateEnvironment(
-    config,
-    "production",
-    "ludovico-tech-production",
-    "ludovico-tech-production",
-    "production",
-    "google",
-    "ludovicotech.com",
-    ["*/15 * * * *"],
-  );
-  const productionFamilyBonding = validateEnvironment(
-    config,
-    "production-family-bonding",
-    "ludovico-tech-production-family-bonding",
-    "ludovico-tech-production-family-bonding",
-    "production",
-    "google",
-    "familybonding.ludovicotech.com",
-    ["*/15 * * * *"],
-  );
-
-  if (development.database.database_id !== DEVELOPMENT_DATABASE_ID) {
-    throw new Error("Development must use the inert local-only D1 ID");
+  if (!worker.env?.ASSETS || worker.env.ASSETS.type !== "assets") {
+    throw new Error(`${expectedName} must define the ASSETS binding`);
   }
+}
+
+function validateDefaultWorker(worker: WorkerConfig): void {
+  validateWorker(worker, "ludovico-tech");
   if (
-    development.database.preview_database_id !==
-    "ludovico-tech-development-local"
-  ) {
-    throw new Error("Development must use its own local D1 preview identity");
-  }
-  const databaseIds = [
-    development.database.database_id,
-    staging.database.database_id,
-    production.database.database_id,
-    productionFamilyBonding.database.database_id,
-  ];
-  if (new Set(databaseIds).size !== databaseIds.length) {
-    throw new Error(
-      "Development and every deployment target must use distinct D1 IDs",
-    );
-  }
-
-  const requiredDevelopmentSecrets = ["TMDB_READ_ACCESS_TOKEN"];
-  const requiredDeployedSecrets = [
-    "ALLOWED_EMAILS",
-    "GOOGLE_CLIENT_ID",
-    "GOOGLE_CLIENT_SECRET",
-    "GOOGLE_REDIRECT_URI",
-    "TMDB_READ_ACCESS_TOKEN",
-  ];
-  const sorted = (values: string[] | undefined) => [...(values ?? [])].sort();
-  if (
-    JSON.stringify(sorted(development.environment.secrets?.required)) !==
-    JSON.stringify(sorted(requiredDevelopmentSecrets))
-  ) {
-    throw new Error("Development secret allowlist is incorrect");
-  }
-  for (const [key, deployed] of [
-    ["staging", staging],
-    ["production", production],
-    ["production-family-bonding", productionFamilyBonding],
-  ] as const) {
-    if (
-      JSON.stringify(sorted(deployed.environment.secrets?.required)) !==
-      JSON.stringify(sorted(requiredDeployedSecrets))
-    ) {
-      throw new Error(`${key} secret allowlist is incomplete`);
-    }
-  }
-
-  for (const [key, environment] of Object.entries(config.env ?? {})) {
-    const secretLikeVars = Object.keys(environment.vars ?? {}).filter((name) =>
-      /(TOKEN|SECRET|PASSWORD|ALLOWED_EMAILS|CLIENT_ID)/i.test(name),
-    );
-    if (secretLikeVars.length) {
-      throw new Error(`${key} contains secret-like values in public vars`);
-    }
-  }
-
-  if (
-    deploymentTargets.has("staging") &&
-    staging.database.database_id === DEPLOYMENT_DATABASE_ID_SENTINELS.staging
+    worker.domains?.length ||
+    worker.triggers?.length ||
+    Object.entries(worker.env ?? {}).some(
+      ([name, binding]) => name !== "ASSETS" && binding,
+    )
   ) {
     throw new Error(
-      "Staging D1 is not provisioned; replace the sentinel with the dedicated database ID",
-    );
-  }
-
-  if (
-    deploymentTargets.has("production") &&
-    production.database.database_id ===
-      DEPLOYMENT_DATABASE_ID_SENTINELS.production
-  ) {
-    throw new Error(
-      "Production D1 is not provisioned; replace the sentinel with the dedicated database ID",
-    );
-  }
-
-  if (
-    deploymentTargets.has("production-family-bonding") &&
-    productionFamilyBonding.database.database_id ===
-      DEPLOYMENT_DATABASE_ID_SENTINELS["production-family-bonding"]
-  ) {
-    throw new Error(
-      "Family Bonding D1 is not provisioned; replace the sentinel with the dedicated database ID",
+      "The default Worker must have only the ASSETS binding and no domains or triggers",
     );
   }
 }
 
-export function validateCloudflareConfigSource(
-  source: string,
-  deploymentTargets?: ReadonlySet<DeploymentTarget>,
+function validateEnvironment(
+  worker: WorkerConfig,
+  target: "development" | DeploymentTarget,
+  expectedDomain?: string,
+): string {
+  const workerName = `ludovico-tech-${target}`;
+  validateWorker(worker, workerName);
+
+  const development = target === "development";
+  const { APP_ENV, AUTH_MODE, DB, CF_VERSION_METADATA } = worker.env ?? {};
+  const appEnvironment =
+    target === "production-family-bonding" ? "production" : target;
+  if (
+    !APP_ENV ||
+    APP_ENV.type !== "text" ||
+    APP_ENV.value !== appEnvironment ||
+    !AUTH_MODE ||
+    AUTH_MODE.type !== "text" ||
+    AUTH_MODE.value !== (development ? "development" : "google")
+  ) {
+    throw new Error(`${target} runtime variables are not fail-closed`);
+  }
+  if (!CF_VERSION_METADATA || CF_VERSION_METADATA.type !== "version-metadata") {
+    throw new Error(`${target} must define the CF_VERSION_METADATA binding`);
+  }
+
+  const domains = worker.domains ?? [];
+  const [domain] = domains;
+  if (
+    domains.length !== (expectedDomain ? 1 : 0) ||
+    (domain !== expectedDomain &&
+      (typeof domain !== "object" ||
+        domain.hostname !== expectedDomain ||
+        domain.production !== true ||
+        domain.previews !== false))
+  ) {
+    throw new Error(`${target} custom domain is incorrect`);
+  }
+
+  const workerTriggers = worker.triggers ?? [];
+  const [trigger] = workerTriggers;
+  if (
+    development
+      ? workerTriggers.length !== 0
+      : workerTriggers.length !== 1 ||
+        trigger?.type !== "scheduled" ||
+        trigger.schedule !== "*/15 * * * *"
+  ) {
+    throw new Error(`${target} TMDB refresh schedule is incorrect`);
+  }
+
+  const entries = Object.entries(worker.env ?? {});
+  const d1Bindings = entries.filter(
+    ([, binding]) => binding && binding.type === "d1",
+  );
+  if (!DB || DB.type !== "d1" || d1Bindings.length !== 1) {
+    throw new Error(`${target} must define exactly one DB binding`);
+  }
+  if (DB.name !== workerName) {
+    throw new Error(`${target} D1 name must be ${workerName}`);
+  }
+  if (!DB.id || !UUID_PATTERN.test(DB.id)) {
+    throw new Error(`${target} D1 ID must be a UUID`);
+  }
+  if (development && (DB.id !== DEVELOPMENT_DATABASE_ID || DB.dev?.remote)) {
+    throw new Error("Development must use the inert local-only D1 ID");
+  }
+
+  const secretLikeVars = entries.some(
+    ([name, binding]) =>
+      binding &&
+      (binding.type === "text" || binding.type === "json") &&
+      /(TOKEN|SECRET|PASSWORD|ALLOWED_EMAILS|CLIENT_ID)/i.test(name),
+  );
+  if (secretLikeVars) {
+    throw new Error(`${target} contains secret-like values in public vars`);
+  }
+
+  const requiredSecrets = development ? DEVELOPMENT_SECRETS : DEPLOYED_SECRETS;
+  const secretNames = entries
+    .filter(([, binding]) => binding && binding.type === "secret")
+    .map(([name]) => name);
+  if (
+    secretNames.length !== requiredSecrets.length ||
+    !requiredSecrets.every((name) => secretNames.includes(name))
+  ) {
+    throw new Error(`${target} secret allowlist is incorrect`);
+  }
+
+  return DB.id.toLowerCase();
+}
+
+export function validateCloudflareConfig(
+  config: (context: ConfigContext) => { worker: WorkerConfig },
+  deploymentTargets: ReadonlySet<DeploymentTarget> = new Set(),
 ): void {
-  validateCloudflareConfig(parseWranglerConfig(source), deploymentTargets);
+  validateDefaultWorker(config({ mode: undefined, isPreview: false }).worker);
+  validateDefaultWorker(
+    config({ mode: "production", isPreview: false }).worker,
+  );
+
+  const localWorker = config({ mode: "dev", isPreview: false }).worker;
+  const databaseIds = new Set([
+    validateEnvironment(localWorker, "development"),
+  ]);
+
+  for (const target of Object.keys(deploymentEnvironments).filter(
+    isDeploymentTarget,
+  )) {
+    const { mode, domain, databaseIdPlaceholder } =
+      deploymentEnvironments[target];
+    const { worker } = config({ mode, isPreview: false });
+    const databaseId = validateEnvironment(worker, target, domain);
+    if (databaseIds.has(databaseId)) {
+      throw new Error(
+        "Development and every deployment target must use distinct D1 IDs",
+      );
+    }
+    databaseIds.add(databaseId);
+    if (deploymentTargets.has(target) && databaseId === databaseIdPlaceholder) {
+      throw new Error(
+        `${target} D1 is not provisioned; replace the sentinel with the dedicated database ID`,
+      );
+    }
+  }
 }

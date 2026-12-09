@@ -127,20 +127,6 @@ const writeProbeProject = async (
       new URL("./cloudflare-deployment-probe.ts", import.meta.url),
       join(root, "probe.ts"),
     ),
-    // Vite plugin 1.x reads Wrangler JSON. Vite plugin 2.x reads typed config.
-    writeFile(
-      join(root, "wrangler.json"),
-      JSON.stringify({
-        name,
-        account_id: accountId,
-        compatibility_date: compatibilityDate,
-        main: "probe.ts",
-        workers_dev: false,
-        preview_urls: false,
-        services: [{ binding: "TARGET", service: worker, remote: true }],
-        vars: { TARGET_ORIGIN: origin },
-      }),
-    ),
     writeFile(
       join(root, "cloudflare.config.ts"),
       `export default ${JSON.stringify({

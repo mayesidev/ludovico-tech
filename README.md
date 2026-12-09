@@ -32,21 +32,32 @@ Select Node.js using [`.node-version`](.node-version) and pnpm using the
 
 ```sh
 pnpm install
-pnpm exec wrangler d1 migrations apply DB --local --env development --persist-to .wrangler/state
-pnpm backfill:collection-names -- --environment development --database ludovico-tech-development --persist-to .wrangler/state --execute
+```
+
+To keep an existing local Wrangler database, stop the development server and
+any local D1 commands. Run this one-time copy before initializing the new
+database. It includes the migration history and requires an unused destination.
+
+```sh
+pnpm exec tsx scripts/migrate-local-d1.ts
+```
+
+Initialize or update the local database, then start the app.
+
+```sh
+pnpm exec cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local
+pnpm backfill:collection-names -- --environment development --database ludovico-tech-development --persist-to .cloudflare/state --execute
 pnpm dev
 ```
 
-Open the local URL reported by `pnpm dev`. When updating an existing local
-database, rerun the migrations and backfill against its state directory.
+Open the local URL reported by `pnpm dev`. The app and local D1 commands use
+`.cloudflare/state`. Rerun the migration apply and backfill commands when
+updating an existing database.
 
 For local TMDB searches, copy
 [`.dev.vars.dev.example`](.dev.vars.dev.example) to `.dev.vars.dev` and
 fill in the token. If you used `.dev.vars.development`, move your settings to
 `.dev.vars.dev`.
-
-`pnpm dev` runs the Cloudflare CLI in local mode. Local D1 commands continue to
-use the existing `.wrangler/state` directory.
 
 ## Deployment
 

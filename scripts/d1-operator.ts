@@ -1,0 +1,94 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import cloudflareConfig from "../cloudflare.config.ts";
+import { cloudflareMode } from "./validate-cloudflare-config-lib.ts";
+
+export const configuredD1Database = (environment: string) => {
+  const mode = cloudflareMode(environment);
+  if (!mode) return undefined;
+  const { worker } = cloudflareConfig({ mode, isPreview: false });
+  if (!("DB" in worker.env) || !worker.env.DB) return undefined;
+  const { id, name } = worker.env.DB;
+  if (!id || !name) return undefined;
+  return { id, name, local: mode === "dev" };
+};
+
+type Database = NonNullable<ReturnType<typeof configuredD1Database>>;
+
+export const d1OperatorArguments = (
+  database: Database,
+  persistTo: string | null,
+) => {
+  if (!database.local && persistTo === null)
+    return ["d1", "query", database.id];
+  if (database.local && persistTo) {
+    return [
+      "d1",
+      "raw",
+      database.id,
+      "--local",
+      "--mode",
+      "dev",
+      "--persist-to",
+      resolve(persistTo),
+    ];
+  }
+  throw new Error("D1 operator persistence does not match the target");
+};
+
+const rawQuerySchema = z
+  .array(
+    z.object({
+      success: z.literal(true),
+      results: z.object({
+        columns: z.array(z.string()),
+        rows: z.array(z.array(z.unknown())),
+      }),
+    }),
+  )
+  .nonempty();
+
+export const parseD1OperatorQuery = (
+  source: string,
+  local: boolean,
+): unknown => {
+  const value: unknown = JSON.parse(source);
+  if (!local) return value;
+  return rawQuerySchema.parse(value).map(({ results: { columns, rows } }) => ({
+    success: true,
+    results: rows.map((row) => {
+      if (row.length !== columns.length)
+        throw new Error("D1 row does not match its columns");
+      return Object.fromEntries(
+        columns.map((column, index) => [column, row[index]]),
+      );
+    }),
+  }));
+};
+
+export const assertD1OperatorWrite = (source: string) => {
+  z.array(z.object({ success: z.literal(true) }))
+    .nonempty()
+    .parse(JSON.parse(source));
+};
+
+export const d1OperatorScript = fileURLToPath(import.meta.url);
+export const cfOperatorBin = fileURLToPath(
+  new URL("bin/cf", import.meta.resolve("cf/package.json")),
+);
+
+if (process.argv[1] && resolve(process.argv[1]) === d1OperatorScript) {
+  try {
+    const [file, ...command] = process.argv.slice(2);
+    const sql = readFileSync(file, "utf8");
+    // Pass private SQL to cf in-process so it stays out of the OS argument list.
+    const { runMain } = (await import(import.meta.resolve("cf"))) as {
+      runMain: (args: string[]) => Promise<void>;
+    };
+    await runMain([...command, "--body", JSON.stringify({ sql })]);
+  } catch {
+    process.exitCode = 1;
+  }
+}

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const releaseTagPattern = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const gitShaPattern = /^[0-9a-f]{40}$/;
+const databaseIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const deploymentTargets = {
   "production-family-bonding": {
     origin: "https://familybonding.ludovicotech.com",
@@ -35,6 +36,25 @@ export const deploymentTarget = (value: string) => {
     throw new Error("Deployment target is invalid");
   }
   return deploymentTargets[value];
+};
+
+export const deploymentDatabaseId = (source: string, target: string) => {
+  const expected = deploymentTarget(target);
+  const config = JSON.parse(source) as {
+    name?: unknown;
+    env?: { DB?: { type?: unknown; name?: unknown; id?: unknown } };
+  } | null;
+  const database = config?.env?.DB;
+  if (
+    config?.name !== expected.worker ||
+    database?.type !== "d1" ||
+    database.name !== expected.worker ||
+    typeof database.id !== "string" ||
+    !databaseIdPattern.test(database.id)
+  ) {
+    throw new Error("Worker build does not identify the target D1 database");
+  }
+  return database.id;
 };
 
 export const isReleaseTag = (value: string) => releaseTagPattern.test(value);
@@ -141,25 +161,18 @@ export const assertReleaseMigrationsApplied = (
   assertNoUnexpectedMigrations(expectedNames, applied);
 };
 
-const queryD1MigrationNames = (target: DeploymentTarget, sql: string) => {
+const queryD1MigrationNames = (databaseId: string, sql: string) => {
   let output: string;
   try {
     output = execFileSync(
-      "pnpm",
+      process.execPath,
       [
-        "exec",
-        "wrangler",
+        resolve("node_modules/cf/bin/cf"),
         "d1",
-        "execute",
-        "DB",
-        "--config",
-        "wrangler.jsonc",
-        "--remote",
-        "--env",
-        target,
-        "--command",
+        "query",
+        databaseId,
+        "--sql",
         sql,
-        "--json",
       ],
       { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     );
@@ -177,13 +190,13 @@ const queryD1MigrationNames = (target: DeploymentTarget, sql: string) => {
 
 const checkReleaseMigrationCompatibility = (
   expectedNames: string[],
-  target: DeploymentTarget,
+  databaseId: string,
 ) => {
   validateReleaseMigrationNames(expectedNames);
   // A fresh database has no migration ledger. Exclude SQLite and D1 internals
   // so bootstrap works, and require a ledger once application tables exist.
   const tables = queryD1MigrationNames(
-    target,
+    databaseId,
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'",
   );
   const hasLedger = tables.includes("d1_migrations");
@@ -194,7 +207,7 @@ const checkReleaseMigrationCompatibility = (
   }
   const applied = hasLedger
     ? queryD1MigrationNames(
-        target,
+        databaseId,
         "SELECT name FROM d1_migrations ORDER BY id",
       )
     : [];
@@ -467,7 +480,7 @@ const migrationNames = (directory: string) =>
 
 const usage = () => {
   throw new Error(
-    "Usage: release-gates.ts <validate-tag|validate-target|check-migration-compatibility|check-migrations|check-refresh-idle|check-refresh-disabled|check-production-family-bonding-empty|check-production-family-bonding-initial|check-production-family-bonding-populated|verify-deployment|verify-maintenance> ...",
+    "Usage: release-gates.ts <validate-tag|validate-target|deployment-database|check-migration-compatibility|check-migrations|check-refresh-idle|check-refresh-disabled|check-production-family-bonding-empty|check-production-family-bonding-initial|check-production-family-bonding-populated|verify-deployment|verify-maintenance> ...",
   );
 };
 
@@ -481,11 +494,19 @@ export const runReleaseGate = async (args: string[]) => {
     validateDeploymentTarget(values[0], values[1], values[2], values[3]);
     return;
   }
+  if (command === "deployment-database" && values.length === 2) {
+    const [file, target] = values;
+    console.log(
+      deploymentDatabaseId(readFileSync(resolve(file), "utf8"), target),
+    );
+    return;
+  }
   if (command === "check-migration-compatibility" && values.length === 2) {
-    const [directory, target] = values;
-    if (!isDeploymentTarget(target))
-      throw new Error("Deployment target is invalid");
-    checkReleaseMigrationCompatibility(migrationNames(directory), target);
+    const [directory, databaseId] = values;
+    if (!databaseIdPattern.test(databaseId)) {
+      throw new Error("Deployment D1 database ID is invalid");
+    }
+    checkReleaseMigrationCompatibility(migrationNames(directory), databaseId);
     return;
   }
   if (command === "check-migrations" && values.length === 2) {

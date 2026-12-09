@@ -1,5 +1,7 @@
 import { bindings, defineConfig, triggers, type WorkerConfig } from "cf/config";
 
+export const localDatabaseId = "00000000-0000-4000-8000-000000000001";
+
 const deploymentTargets = {
   staging: {
     name: "ludovico-tech-staging",
@@ -51,8 +53,7 @@ export default defineConfig(({ mode }) => {
           AUTH_MODE: bindings.text("development"),
           DB: bindings.d1({
             name: "ludovico-tech-development",
-            // Match the existing local D1 store used by the Wrangler operator commands.
-            id: "ludovico-tech-development-local",
+            id: localDatabaseId,
           }),
         },
       },

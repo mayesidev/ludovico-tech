@@ -1,11 +1,5 @@
 import { execFile } from "node:child_process";
-import {
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,8 +9,15 @@ import {
   backfillCollectionNames,
   CollectionNameBackfillError,
 } from "./collection-name-backfill";
+import {
+  assertD1OperatorWrite,
+  cfOperatorBin,
+  configuredD1Database,
+  d1OperatorArguments,
+  d1OperatorScript,
+  parseD1OperatorQuery,
+} from "./d1-operator";
 import { assertReleaseMigrationsApplied } from "./release-gates";
-import { parseWranglerConfig } from "./validate-cloudflare-config-lib";
 
 const usage =
   "Usage: pnpm backfill:collection-names -- --environment <configured-environment> --database <exact-name> [--persist-to <local-directory>] --execute";
@@ -33,19 +34,15 @@ type CommandRunner = (
 ) => Promise<string>;
 
 const validateTarget = (options: Options) => {
-  const config = parseWranglerConfig(readFileSync("wrangler.jsonc", "utf8"));
-  const bindings = config.env?.[options.environment]?.d1_databases;
+  const database = configuredD1Database(options.environment);
   if (
-    bindings?.length !== 1 ||
-    bindings[0].binding !== "DB" ||
-    bindings[0].database_name !== options.database ||
-    (options.environment === "development"
-      ? !options.persistTo
-      : options.persistTo !== null)
+    database?.name !== options.database ||
+    (database.local ? !options.persistTo : options.persistTo !== null)
   )
     throw new CollectionNameBackfillError(
       "Collection name backfill target is invalid",
     );
+  return database;
 };
 
 export const parseCollectionBackfillArguments = (
@@ -96,31 +93,13 @@ export const runCollectionNameBackfill = async (
   options: Options,
   runner: CommandRunner,
 ) => {
-  validateTarget(options);
+  const database = validateTarget(options);
+  const command = d1OperatorArguments(database, options.persistTo);
   const directory = mkdtempSync(join(tmpdir(), "ludovico-collection-names-"));
   const path = join(directory, "backfill.sql");
-  const run = async (arguments_: string[]) => {
+  const run = async (executable: string, arguments_: string[]) => {
     try {
-      return await runner("pnpm", [
-        "exec",
-        "wrangler",
-        "d1",
-        "execute",
-        "DB",
-        "--config",
-        "wrangler.jsonc",
-        "--env",
-        options.environment,
-        options.environment === "development" ? "--local" : "--remote",
-        ...(options.persistTo
-          ? ["--persist-to", resolve(options.persistTo)]
-          : []),
-        "--experimental-auto-create=false",
-        "--experimental-provision=false",
-        "--yes",
-        "--json",
-        ...arguments_,
-      ]);
+      return await runner(executable, arguments_);
     } catch {
       throw new CollectionNameBackfillError(
         "Collection name backfill command failed; keep maintenance enabled",
@@ -128,9 +107,14 @@ export const runCollectionNameBackfill = async (
     }
   };
   const read = async (sql: string) => {
-    const output = await run(["--command", sql]);
+    const output = await run(process.execPath, [
+      cfOperatorBin,
+      ...command,
+      "--sql",
+      sql,
+    ]);
     try {
-      return responseSchema.parse(JSON.parse(output));
+      return responseSchema.parse(parseD1OperatorQuery(output, database.local));
     } catch {
       throw new CollectionNameBackfillError(
         "Collection name backfill query returned invalid data",
@@ -163,9 +147,18 @@ export const runCollectionNameBackfill = async (
       query,
       execute: async (sql) => {
         writeFileSync(path, sql, { mode: 0o600 });
-        // Remote file imports can emit progress before JSON. Verify writes by
-        // reading the database; the child exit status still rejects failures.
-        await run(["--file", path]);
+        const output = await run(process.execPath, [
+          d1OperatorScript,
+          path,
+          ...command,
+        ]);
+        try {
+          assertD1OperatorWrite(output);
+        } catch {
+          throw new CollectionNameBackfillError(
+            "Collection name backfill command failed; keep maintenance enabled",
+          );
+        }
       },
     });
   } finally {

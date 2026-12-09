@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   assertFamilyBondingEmpty,
@@ -10,6 +10,7 @@ import {
   assertReleaseMigrationsApplied,
   assertTmdbRefreshDisabled,
   assertTmdbRefreshIdle,
+  deploymentDatabaseId,
   isReleaseTag,
   runReleaseGate,
   validateDeploymentTarget,
@@ -141,8 +142,35 @@ describe("release migration gate", () => {
   });
 });
 
+describe("deployment database selection", () => {
+  const worker = "ludovico-tech-staging";
+  const id = "6e577a86-176d-4121-b2cc-d05dd42813ad";
+  const buildConfig = (name: string, databaseName = name, databaseId = id) =>
+    JSON.stringify({
+      name,
+      env: { DB: { type: "d1", name: databaseName, id: databaseId } },
+    });
+
+  it("takes the database ID from the release build", () => {
+    expect(deploymentDatabaseId(buildConfig(worker), "staging")).toBe(id);
+  });
+
+  it("rejects a build for another target or a DB binding without a UUID", () => {
+    for (const config of [
+      buildConfig("ludovico-tech-production"),
+      buildConfig(worker, "ludovico-tech-production"),
+      buildConfig(worker, worker, "bad-id"),
+    ]) {
+      expect(() => deploymentDatabaseId(config, "staging")).toThrow(
+        "target D1 database",
+      );
+    }
+  });
+});
+
 describe("migration preflight CLI", () => {
-  const wrangler = vi.mocked(execFileSync);
+  const cf = vi.mocked(execFileSync);
+  const databaseId = "6e577a86-176d-4121-b2cc-d05dd42813ad";
   const ledger = "d1_migrations";
   const initial = "0001_initial.sql";
   const next = "0002_next.sql";
@@ -151,7 +179,7 @@ describe("migration preflight CLI", () => {
       { success: true, results: names.map((name) => ({ name })) },
     ]);
 
-  beforeEach(() => wrangler.mockReset());
+  beforeEach(() => cf.mockReset());
 
   const preflight = async (names: string[]) => {
     const directory = mkdtempSync(join(tmpdir(), "migration-preflight-"));
@@ -162,7 +190,7 @@ describe("migration preflight CLI", () => {
       await runReleaseGate([
         "check-migration-compatibility",
         directory,
-        "production-family-bonding",
+        databaseId,
       ]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -170,47 +198,40 @@ describe("migration preflight CLI", () => {
   };
 
   it("blocks an older release when the database has a newer applied migration", async () => {
-    wrangler.mockReturnValueOnce(queryResult(ledger, "titles"));
-    wrangler.mockReturnValueOnce(queryResult(initial, next));
+    cf.mockReturnValueOnce(queryResult(ledger, "titles"));
+    cf.mockReturnValueOnce(queryResult(initial, next));
     await expect(preflight([initial])).rejects.toThrow(
       "1 migration not present in release",
     );
-    expect(wrangler).toHaveBeenCalledTimes(2);
-    expect(wrangler).toHaveBeenLastCalledWith(
-      "pnpm",
+    expect(cf).toHaveBeenCalledTimes(2);
+    expect(cf).toHaveBeenLastCalledWith(
+      process.execPath,
       [
-        "exec",
-        "wrangler",
+        resolve("node_modules/cf/bin/cf"),
         "d1",
-        "execute",
-        "DB",
-        "--config",
-        "wrangler.jsonc",
-        "--remote",
-        "--env",
-        "production-family-bonding",
-        "--command",
+        "query",
+        databaseId,
+        "--sql",
         "SELECT name FROM d1_migrations ORDER BY id",
-        "--json",
       ],
       expect.objectContaining({ encoding: "utf8" }),
     );
   });
 
   it("allows pending release migrations", async () => {
-    wrangler.mockReturnValueOnce(queryResult(ledger, "titles"));
-    wrangler.mockReturnValueOnce(queryResult(initial));
+    cf.mockReturnValueOnce(queryResult(ledger, "titles"));
+    cf.mockReturnValueOnce(queryResult(initial));
     await expect(preflight([initial, next])).resolves.toBeUndefined();
   });
 
   it("allows a fresh database with no migration ledger", async () => {
-    wrangler.mockReturnValueOnce(queryResult());
+    cf.mockReturnValueOnce(queryResult());
     await expect(preflight([initial])).resolves.toBeUndefined();
-    expect(wrangler).toHaveBeenCalledTimes(1);
+    expect(cf).toHaveBeenCalledTimes(1);
   });
 
   it("rejects an application database with no migration ledger", async () => {
-    wrangler.mockReturnValueOnce(queryResult("titles"));
+    cf.mockReturnValueOnce(queryResult("titles"));
     await expect(preflight([initial])).rejects.toThrow(
       "application tables without a migration ledger",
     );
@@ -225,14 +246,14 @@ describe("migration preflight CLI", () => {
     ],
     ["a failed query", '[{"success":false,"results":[]}]', "query failed"],
   ])("rejects a migration query returning %s", async (_, output, error) => {
-    wrangler.mockReturnValueOnce(queryResult(ledger));
-    wrangler.mockReturnValueOnce(output);
+    cf.mockReturnValueOnce(queryResult(ledger));
+    cf.mockReturnValueOnce(output);
     await expect(preflight([initial])).rejects.toThrow(error);
   });
 
-  it("fails closed when Wrangler exits nonzero", async () => {
-    wrangler.mockImplementationOnce(() => {
-      throw new Error("Wrangler failed");
+  it("fails closed when cf exits nonzero", async () => {
+    cf.mockImplementationOnce(() => {
+      throw new Error("cf failed");
     });
     await expect(preflight([initial])).rejects.toThrow(
       "preflight query failed",

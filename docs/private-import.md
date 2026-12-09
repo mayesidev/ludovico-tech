@@ -34,8 +34,8 @@ fresh local database and preflight the CSV.
 
 ```sh
 import_state=$(mktemp -d)
-pnpm exec wrangler d1 migrations apply DB \
-  --local --env development --persist-to "$import_state"
+pnpm exec cf d1 migrations apply 00000000-0000-4000-8000-000000000001 \
+  --local --mode dev --persist-to "$import_state"
 pnpm import:catalog -- \
   --environment development \
   --database ludovico-tech-development \
@@ -50,7 +50,7 @@ the same shell so it uses the prepared database.
 ## Import into a deployed environment
 
 Run the preflight with the target `--environment` and its exact `--database`
-name from [`wrangler.jsonc`](../wrangler.jsonc). Omit `--persist-to` for remote
+name from [`cloudflare.config.ts`](../cloudflare.config.ts). Omit `--persist-to` for remote
 targets.
 
 After review, an operator can add `--execute` against an empty target with the
