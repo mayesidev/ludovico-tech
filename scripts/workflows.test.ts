@@ -230,6 +230,7 @@ describe("complete CI and deployment gates", () => {
         "release-gates.ts",
         "cloudflare-deployment.ts",
         "verify-cloudflare-deployment.ts",
+        "cloudflare-deployment-probe.ts",
       ]) {
         expect(preserve).toContain(
           `cp scripts/${script} "$RUNNER_TEMP/${script}"`,

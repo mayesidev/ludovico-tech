@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import probe from "./cloudflare-deployment-probe";
 import {
   createCloudflareReader,
   expectationFromArguments,
@@ -99,6 +100,61 @@ describe("Cloudflare API credential and diagnostic boundary", () => {
     expect(() => createCloudflareReader("a".repeat(32), "")).toThrow(
       "credentials",
     );
+  });
+});
+
+describe("deployment probe Worker", () => {
+  const origin = "https://staging.ludovicotech.com";
+
+  it.each([
+    ["/api/health", 503],
+    ["/api/library?page=1&pageSize=25", 200],
+  ] as const)(
+    "forwards %s through the binding and preserves status and version",
+    async (path, status) => {
+      const response = Response.json(
+        { ok: status === 200 },
+        {
+          status,
+          headers: { "X-Ludovico-Worker-Version": "expected-version" },
+        },
+      );
+      const target = vi
+        .fn<Parameters<typeof probe.fetch>[1]["TARGET"]["fetch"]>()
+        .mockResolvedValue(response);
+
+      const result = await probe.fetch(
+        new Request(`http://127.0.0.1${path}`, {
+          headers: { "x-ludovico-probe-key": "temporary-key" },
+        }),
+        { TARGET: { fetch: target }, TARGET_ORIGIN: origin },
+      );
+
+      expect(target).toHaveBeenCalledExactlyOnceWith(new URL(path, origin), {
+        cache: "no-store",
+        redirect: "manual",
+      });
+      expect(result.status).toBe(status);
+      expect(result.headers.get("X-Ludovico-Worker-Version")).toBe(
+        "expected-version",
+      );
+    },
+  );
+
+  it.each([
+    ["POST", "/api/library"],
+    ["GET", "/api/auth/google"],
+    ["GET", "//elsewhere.invalid/api/health"],
+  ])("rejects %s %s before calling the binding", async (method, path) => {
+    const target =
+      vi.fn<Parameters<typeof probe.fetch>[1]["TARGET"]["fetch"]>();
+    const result = await probe.fetch(
+      new Request(`http://127.0.0.1${path}`, { method }),
+      { TARGET: { fetch: target }, TARGET_ORIGIN: origin },
+    );
+
+    expect(result.status).toBe(404);
+    expect(target).not.toHaveBeenCalled();
   });
 });
 

@@ -1,11 +1,19 @@
 import { fork } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { randomUUID } from "node:crypto";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { GetPlatformProxyOptions } from "wrangler";
+import type { ViteDevServer } from "vite";
 import {
   deploymentVersion,
   validateExpectation,
@@ -82,68 +90,152 @@ export const expectationFromArguments = async (args: string[]) => {
   return expected;
 };
 
-const openWorkerConnection = async (
+const probeHeader = "x-ludovico-probe-key";
+
+export const openWorkerConnection = async (
   expected: DeploymentExpectation,
   accountId: string,
 ): Promise<WorkerConnection> => {
   const directory = process.env.LUDOVICO_VERIFICATION_TEMP;
   if (!directory) throw new VerificationError("connection");
+  const target = deploymentTarget(expected.target);
+  const root = join(directory, "worker");
+  const runtimePath = join(directory, "vite-runtime.mjs");
+  const name = "ludovico-deployment-verification";
+  const compatibilityDate = "2026-08-03";
+  let server: ViteDevServer | undefined;
+
   try {
-    // The gate is preserved from main in RUNNER_TEMP. Resolve the already-pinned
-    // SDK from the installed release checkout, independently of this file's path.
-    const require = createRequire(resolve("package.json"));
-    const sdk = (await import(
-      pathToFileURL(require.resolve("wrangler")).href
-    )) as {
-      getPlatformProxy: (options: GetPlatformProxyOptions) => Promise<{
-        env: { TARGET: { fetch: WorkerConnection["fetch"] } };
-        dispose: () => Promise<void>;
-      }>;
-    };
-    const configPath = join(directory, "wrangler.json");
-    await writeFile(
-      configPath,
-      JSON.stringify({
-        name: "ludovico-deployment-verification",
-        account_id: accountId,
-        compatibility_date: "2026-08-03",
-        workers_dev: false,
-        preview_urls: false,
-        services: [
-          {
-            binding: "TARGET",
-            service: deploymentTarget(expected.target).worker,
-            remote: true,
+    await mkdir(root);
+    // The gate is copied from main. Resolve the ESM dependencies from the
+    // installed release without reading its Vite config or dotenv files.
+    await Promise.all([
+      symlink(
+        resolve("node_modules"),
+        join(directory, "node_modules"),
+        "junction",
+      ),
+      writeFile(
+        runtimePath,
+        'export { cloudflare } from "@cloudflare/vite-plugin";\nexport { createServer } from "vite";\n',
+      ),
+      copyFile(
+        new URL("./cloudflare-deployment-probe.ts", import.meta.url),
+        join(root, "probe.ts"),
+      ),
+      // Vite plugin 1.x reads Wrangler JSON. Vite plugin 2.x reads typed config.
+      writeFile(
+        join(root, "wrangler.json"),
+        JSON.stringify({
+          name,
+          account_id: accountId,
+          compatibility_date: compatibilityDate,
+          main: "probe.ts",
+          workers_dev: false,
+          preview_urls: false,
+          services: [
+            { binding: "TARGET", service: target.worker, remote: true },
+          ],
+          vars: { TARGET_ORIGIN: target.origin },
+        }),
+      ),
+      writeFile(
+        join(root, "cloudflare.config.ts"),
+        `export default ${JSON.stringify({
+          accountId,
+          worker: {
+            name,
+            compatibilityDate,
+            entrypoint: "./probe.ts",
+            workersDev: false,
+            previewUrls: false,
+            env: {
+              TARGET: {
+                type: "worker",
+                worker: target.worker,
+                dev: { remote: true },
+              },
+              TARGET_ORIGIN: { type: "text", value: target.origin },
+            },
           },
-        ],
-      }),
-      { mode: 0o600 },
-    );
-    delete process.env.WRANGLER_OUTPUT_FILE_PATH;
-    delete process.env.WRANGLER_OUTPUT_FILE_DIRECTORY;
-    const platform = await sdk.getPlatformProxy({
-      configPath,
-      persist: false,
-      envFiles: [],
-      remoteBindings: true,
-    });
-    return {
-      fetch: (url, init) => platform.env.TARGET.fetch(url, init),
-      dispose: async () => {
-        try {
-          await platform.dispose();
-        } finally {
-          await rm(directory, { recursive: true, force: true });
-        }
+        })};\n`,
+      ),
+    ]);
+
+    const { cloudflare, createServer } = (await import(
+      pathToFileURL(runtimePath).href
+    )) as Pick<typeof import("@cloudflare/vite-plugin"), "cloudflare"> &
+      Pick<typeof import("vite"), "createServer">;
+    const key = randomUUID();
+    server = await createServer({
+      root,
+      configFile: false,
+      envFile: false,
+      publicDir: false,
+      cacheDir: join(directory, "vite-cache"),
+      logLevel: "silent",
+      plugins: [
+        {
+          name: "private-deployment-probe",
+          enforce: "pre",
+          configureServer(server) {
+            server.middlewares.use((request, response, next) => {
+              if (request.headers[probeHeader] !== key) {
+                response.writeHead(404).end();
+                return;
+              }
+              next();
+            });
+          },
+        },
+        cloudflare({
+          inspectorPort: false,
+          persistState: false,
+          remoteBindings: true,
+        }),
+      ],
+      server: {
+        host: "127.0.0.1",
+        port: 0,
+        strictPort: true,
+        ws: false,
+        watch: null,
       },
+    });
+    await server.listen();
+    const address = server.httpServer?.address();
+    if (
+      !address ||
+      typeof address === "string" ||
+      address.address !== "127.0.0.1"
+    ) {
+      throw new Error("Probe address unavailable");
+    }
+    const runningServer = server;
+    return {
+      fetch: (url, init) => {
+        const requested = new URL(url);
+        if (requested.origin !== target.origin) {
+          throw new VerificationError("connection");
+        }
+        const local = new URL(`http://127.0.0.1:${address.port}`);
+        local.pathname = requested.pathname;
+        local.search = requested.search;
+        return fetch(local, {
+          ...init,
+          headers: { [probeHeader]: key },
+          redirect: "error",
+        });
+      },
+      dispose: () => runningServer.close(),
     };
   } catch {
-    await rm(directory, { recursive: true, force: true });
+    await server?.close().catch(() => undefined);
     throw new VerificationError("connection");
   }
 };
 
-// SDK stdout/stderr are intentionally not forwarded. A fixed IPC vocabulary is
+// Tool stdout/stderr are intentionally not forwarded. A fixed IPC vocabulary is
 // the only diagnostic channel: temporary proxy tokens must never reach CI logs.
 export const runIsolatedProbe = async (
   args: string[],
@@ -159,7 +251,7 @@ export const runIsolatedProbe = async (
         env: {
           ...process.env,
           CI: "true",
-          // Set before importing Wrangler; its log path is initialized at import.
+          // The older Vite plugin can log through its Wrangler internals.
           WRANGLER_LOG: "none",
           WRANGLER_WRITE_LOGS: "false",
           WRANGLER_LOG_PATH: join(directory, "wrangler.log"),
