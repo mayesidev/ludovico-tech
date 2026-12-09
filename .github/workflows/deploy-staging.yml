@@ -104,6 +104,7 @@ jobs:
           cp scripts/verify-cloudflare-deployment.ts "$RUNNER_TEMP/verify-cloudflare-deployment.ts"
           cp scripts/cloudflare-deployment-probe.ts "$RUNNER_TEMP/cloudflare-deployment-probe.ts"
           cp scripts/production-audit.ts "$RUNNER_TEMP/production-audit.ts"
+          cp scripts/deploy-release-worker.sh "$RUNNER_TEMP/deploy-release-worker.sh"
 
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -126,6 +127,10 @@ jobs:
           test "$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")" = "$RELEASE_SHA"
           git checkout --detach "$RELEASE_SHA"
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          if [ ! -f cloudflare.config.ts ]; then
+            printf 'Release %s predates the Cloudflare CLI deployment configuration.\n' "$RELEASE_TAG" >&2
+            exit 1
+          fi
 
       - name: Set up release Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -202,11 +207,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/maintenance-deployment.ndjson
         run: |
-          pnpm exec wrangler deploy \
-            --secrets-file "$RUNNER_TEMP/staging-secrets.json" \
-            --var "APP_VERSION:${RELEASE_TAG}" \
-            --var "GIT_SHA:${RELEASE_SHA}" \
-            --var "MAINTENANCE_MODE:true"
+          bash "$RUNNER_TEMP/deploy-release-worker.sh" staging \
+            "$RUNNER_TEMP/staging-secrets.json" true
 
       - name: Verify deployed staging maintenance mode
         env:
@@ -276,11 +278,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/active-deployment.ndjson
         run: |
-          pnpm exec wrangler deploy \
-            --secrets-file "$RUNNER_TEMP/staging-secrets.json" \
-            --var "APP_VERSION:${RELEASE_TAG}" \
-            --var "GIT_SHA:${RELEASE_SHA}" \
-            --var "MAINTENANCE_MODE:false"
+          bash "$RUNNER_TEMP/deploy-release-worker.sh" staging \
+            "$RUNNER_TEMP/staging-secrets.json" false
 
       - name: Verify deployed release health
         env:
@@ -299,11 +298,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/fallback-deployment.ndjson
         run: |
-          pnpm exec wrangler deploy \
-            --secrets-file "$RUNNER_TEMP/staging-secrets.json" \
-            --var "APP_VERSION:${RELEASE_TAG}" \
-            --var "GIT_SHA:${RELEASE_SHA}" \
-            --var "MAINTENANCE_MODE:true"
+          bash "$RUNNER_TEMP/deploy-release-worker.sh" staging \
+            "$RUNNER_TEMP/staging-secrets.json" true
 
       - name: Verify maintenance fallback
         if: ${{ failure() && steps.maintenance.outcome == 'success' }}

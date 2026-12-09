@@ -41,8 +41,12 @@ Open the local URL reported by `pnpm dev`. When updating an existing local
 database, rerun the migrations and backfill against its state directory.
 
 For local TMDB searches, copy
-[`.dev.vars.development.example`](.dev.vars.development.example) to
-`.dev.vars.development` and fill in the token.
+[`.dev.vars.dev.example`](.dev.vars.dev.example) to `.dev.vars.dev` and
+fill in the token. If you used `.dev.vars.development`, move your settings to
+`.dev.vars.dev`.
+
+`pnpm dev` runs the Cloudflare CLI in local mode. Local D1 commands continue to
+use the existing `.wrangler/state` directory.
 
 ## Deployment
 

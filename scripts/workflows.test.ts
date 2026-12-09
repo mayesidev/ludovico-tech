@@ -386,17 +386,33 @@ describe.each([
     return step;
   };
 
+  const deployCommand = /bash .*deploy-release-worker\.sh/;
+  const activeCommand = /-secrets\.json" false/;
+  const expectDeployment = (step: Step, maintenance: boolean) => {
+    const result = runShell(
+      `bash() { printf '%s\\n' "$@"; return 42; }\n${step.run}`,
+      { RUNNER_TEMP: "/runner" },
+    );
+    expect(result.stdout.trim().split("\n")).toEqual([
+      "/runner/deploy-release-worker.sh",
+      target,
+      `/runner/${target}-secrets.json`,
+      String(maintenance),
+    ]);
+    expect(result.status).toBe(42);
+  };
+
   it("requires verified maintenance before migration and backfill before activation", () => {
     expect(deploy.environment).toBe(target);
     const preflight = requiredStep(/\bcheck-migration-compatibility\b/);
-    const maintenance = requiredStep(/\bwrangler deploy\b/);
+    const maintenance = requiredStep(deployCommand);
     const verified = requiredStep(
       /verify-cloudflare-deployment\.ts"?\s+maintenance\b/,
     );
     const migrate = requiredStep(/\bd1 migrations apply\b/);
     const checked = requiredStep(/\bcheck-migrations\b/);
     const backfill = requiredStep(/\bbackfill:collection-names\b/);
-    const activate = requiredStep(/MAINTENANCE_MODE:false/);
+    const activate = requiredStep(activeCommand);
     const healthy = requiredStep(
       /verify-cloudflare-deployment\.ts"?\s+active\b/,
     );
@@ -412,7 +428,8 @@ describe.each([
     for (const [index, gate] of gates.slice(1).entries()) {
       expect(steps.indexOf(gate)).toBeGreaterThan(steps.indexOf(gates[index]));
     }
-    expect(maintenance.run).toContain("MAINTENANCE_MODE:true");
+    expectDeployment(maintenance, true);
+    expectDeployment(activate, false);
     expect(migrate.run).toMatch(new RegExp(`--env\\s+${target}(?:\\s|$)`));
     const modes =
       target === "production-family-bonding"
@@ -445,7 +462,7 @@ describe.each([
         const context = { inputs: { mode } };
         expect(enabled(gate, context)).toBe(true);
         expect(steps.indexOf(gate)).toBeLessThan(
-          steps.indexOf(requiredStep(/MAINTENANCE_MODE:false/)),
+          steps.indexOf(requiredStep(activeCommand)),
         );
         expect(
           enabled(requiredStep(/\bcheck-refresh-disabled\b/), context),
@@ -467,7 +484,7 @@ describe.each([
   });
 
   it("restores and verifies maintenance on failure after entering maintenance", () => {
-    const maintenance = requiredStep(/\bwrangler deploy\b/);
+    const maintenance = requiredStep(deployCommand);
     const health = requiredStep(
       /verify-cloudflare-deployment\.ts"?\s+active\b/,
     );
@@ -476,13 +493,12 @@ describe.each([
       .filter(
         (step) =>
           step.run &&
-          /MAINTENANCE_MODE:true|verify-cloudflare-deployment\.ts"?\s+maintenance\b/.test(
-            step.run,
-          ),
+          (deployCommand.test(step.run) ||
+            /verify-cloudflare-deployment\.ts"?\s+maintenance\b/.test(step.run)),
       );
     if (!maintenance.id) throw new Error("Missing maintenance outcome");
     expect(recovery).toHaveLength(2);
-    expect(recovery[0].run).toContain("MAINTENANCE_MODE:true");
+    expectDeployment(recovery[0], true);
     expect(recovery[1].run).toMatch(
       /verify-cloudflare-deployment\.ts"?\s+maintenance\b/,
     );
@@ -493,6 +509,7 @@ describe.each([
       steps: { [maintenance.id]: { outcome: "skipped" } },
     };
     for (const step of recovery) {
+      expect(step["continue-on-error"]).toBeFalsy();
       expect(enabled(step, afterMaintenance, true)).toBe(true);
       expect(enabled(step, beforeMaintenance, true)).toBe(false);
       expect(enabled(step, afterMaintenance)).toBe(false);

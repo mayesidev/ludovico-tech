@@ -135,13 +135,25 @@ jobs:
         if: needs.paths.outputs.full == 'true'
         run: pnpm build:staging
 
+      - name: Dry-run the staging build
+        if: needs.paths.outputs.full == 'true'
+        run: pnpm exec cf deploy --prebuilt --mode staging --dry-run --no-provision
+
       - name: Build production assets
         if: needs.paths.outputs.full == 'true'
         run: pnpm build:production
 
+      - name: Dry-run the production build
+        if: needs.paths.outputs.full == 'true'
+        run: pnpm exec cf deploy --prebuilt --mode prod --dry-run --no-provision
+
       - name: Build Family Bonding assets
         if: needs.paths.outputs.full == 'true'
         run: pnpm build:production-family-bonding
+
+      - name: Dry-run the Family Bonding build
+        if: needs.paths.outputs.full == 'true'
+        run: pnpm exec cf deploy --prebuilt --mode production-family-bonding --dry-run --no-provision
 
       - name: Audit production dependencies
         if: needs.paths.outputs.full == 'true'

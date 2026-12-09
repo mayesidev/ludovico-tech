@@ -2,10 +2,10 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
+import { bindings } from "cf/config";
 import { defineConfig } from "vite";
 
 export default defineConfig(() => {
-  process.env.CLOUDFLARE_ENV ??= "development";
   const e2eStateDirectory = process.env.E2E_STATE_DIR;
 
   return {
@@ -18,15 +18,27 @@ export default defineConfig(() => {
       tailwindcss(),
       cloudflare({
         config: e2eStateDirectory
-          ? (workerConfig) => {
-              workerConfig.secrets = {
-                required: ["E2E_NETWORK_DISABLED"],
+          ? (config) => {
+              if (!config.worker)
+                throw new Error("Missing E2E Worker configuration");
+              const env = { ...config.worker.env };
+              delete env.TMDB_READ_ACCESS_TOKEN;
+              return {
+                ...config,
+                worker: {
+                  ...config.worker,
+                  env: {
+                    ...env,
+                    E2E_NETWORK_DISABLED: bindings.secret(),
+                  },
+                },
               };
             }
           : undefined,
         inspectorPort: e2eStateDirectory || process.env.CI ? false : undefined,
-        persistState: e2eStateDirectory ? { path: e2eStateDirectory } : true,
+        persistState: { path: e2eStateDirectory ?? ".wrangler/state" },
         remoteBindings: false,
+        types: { includeRuntime: false },
       }),
     ],
     server: {

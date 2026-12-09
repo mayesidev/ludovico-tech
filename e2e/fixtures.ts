@@ -46,7 +46,6 @@ export const test = base.extend<
     async ({ workerDirectory }, provide) => {
       const stateDirectory = await mkdtemp(join(workerDirectory, "test-"));
       const serverEnvironment = {
-        CLOUDFLARE_ENV: "development",
         E2E_NETWORK_DISABLED: "1",
         E2E_STATE_DIR: stateDirectory,
       };
@@ -60,6 +59,7 @@ export const test = base.extend<
           recursive: true,
         });
         const server = await createServer({
+          mode: "dev",
           cacheDir: join(workerDirectory, "vite-cache"),
           logLevel: "error",
           server: { host: "127.0.0.1", port: 0, ws: false },

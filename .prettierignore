@@ -3,6 +3,7 @@
 .env*
 .git/
 .wrangler/
+.cloudflare/
 build/
 data/
 dist/

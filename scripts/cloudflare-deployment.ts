@@ -7,7 +7,7 @@ import {
 
 export const verificationErrors = {
   input: "Deployment verification input is invalid",
-  record: "Wrangler output does not identify the expected deployment version",
+  record: "Cloudflare deployment output does not identify the expected version",
   credentials:
     "Cloudflare deployment verification credentials are missing or invalid",
   authorization: "Cloudflare API authorization failed",

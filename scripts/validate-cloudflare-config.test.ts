@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import cloudflareConfig from "../cloudflare.config";
+
 import {
   DEPLOYMENT_DATABASE_ID_SENTINELS,
   parseWranglerConfig,
@@ -153,4 +155,85 @@ describe("Cloudflare environment isolation validation", () => {
       );
     });
   }
+});
+
+describe("Cloudflare CLI migration", () => {
+  const config = repositoryConfig();
+
+  it.each([
+    ["dev", "development"],
+    ["staging", "staging"],
+    ["prod", "production"],
+    ["production-family-bonding", "production-family-bonding"],
+  ] as const)(
+    "preserves the %s target during the Wrangler transition",
+    (mode, target) => {
+      const previous = environment(config, target);
+      const previousDatabase = database(config, target);
+      const { worker } = cloudflareConfig({ mode, isPreview: false });
+
+      expect(worker).toMatchObject({
+        name: previous.name,
+        workersDev: false,
+        previewUrls: false,
+        assets: {
+          notFoundHandling: "single-page-application",
+          runWorkerFirst: config.assets?.run_worker_first,
+        },
+        env: {
+          ASSETS: { type: "assets" },
+          CF_VERSION_METADATA: { type: "version-metadata" },
+          DB: {
+            type: "d1",
+            name: previousDatabase.database_name,
+            id:
+              previousDatabase.preview_database_id ??
+              previousDatabase.database_id,
+          },
+          ...Object.fromEntries(
+            Object.entries(previous.vars ?? {}).map(([name, value]) => [
+              name,
+              {
+                type: "text",
+                value,
+              },
+            ]),
+          ),
+          ...Object.fromEntries(
+            (previous.secrets?.required ?? []).map((name) => [
+              name,
+              {
+                type: "secret",
+              },
+            ]),
+          ),
+        },
+      });
+      expect("domains" in worker ? worker.domains : []).toEqual(
+        (previous.routes ?? []).map(({ pattern }) => pattern),
+      );
+      expect("triggers" in worker ? worker.triggers : []).toEqual(
+        (previous.triggers?.crons ?? []).map((schedule) => ({
+          type: "scheduled",
+          schedule,
+        })),
+      );
+    },
+  );
+
+  it("keeps the default build detached from live deployment resources", () => {
+    const { worker } = cloudflareConfig({
+      mode: "production",
+      isPreview: false,
+    });
+
+    expect(worker).toMatchObject({
+      name: config.name,
+      workersDev: false,
+      previewUrls: false,
+    });
+    expect(worker.env).toEqual({ ASSETS: { type: "assets" } });
+    expect(worker).not.toHaveProperty("domains");
+    expect(worker).not.toHaveProperty("triggers");
+  });
 });
