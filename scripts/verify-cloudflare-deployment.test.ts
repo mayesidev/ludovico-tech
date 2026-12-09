@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import probe from "./cloudflare-deployment-probe";
 import {
   createCloudflareReader,
   expectationFromArguments,
@@ -102,6 +103,61 @@ describe("Cloudflare API credential and diagnostic boundary", () => {
   });
 });
 
+describe("deployment probe Worker", () => {
+  const origin = "https://staging.ludovicotech.com";
+
+  it.each([
+    ["/api/health", 503],
+    ["/api/library?page=1&pageSize=25", 200],
+  ] as const)(
+    "forwards %s through the binding and preserves status and version",
+    async (path, status) => {
+      const response = Response.json(
+        { ok: status === 200 },
+        {
+          status,
+          headers: { "X-Ludovico-Worker-Version": "expected-version" },
+        },
+      );
+      const target = vi
+        .fn<Parameters<typeof probe.fetch>[1]["TARGET"]["fetch"]>()
+        .mockResolvedValue(response);
+
+      const result = await probe.fetch(
+        new Request(`http://127.0.0.1${path}`, {
+          headers: { "x-ludovico-probe-key": "temporary-key" },
+        }),
+        { TARGET: { fetch: target }, TARGET_ORIGIN: origin },
+      );
+
+      expect(target).toHaveBeenCalledExactlyOnceWith(new URL(path, origin), {
+        cache: "no-store",
+        redirect: "manual",
+      });
+      expect(result.status).toBe(status);
+      expect(result.headers.get("X-Ludovico-Worker-Version")).toBe(
+        "expected-version",
+      );
+    },
+  );
+
+  it.each([
+    ["POST", "/api/library"],
+    ["GET", "/api/auth/google"],
+    ["GET", "//elsewhere.invalid/api/health"],
+  ])("rejects %s %s before calling the binding", async (method, path) => {
+    const target =
+      vi.fn<Parameters<typeof probe.fetch>[1]["TARGET"]["fetch"]>();
+    const result = await probe.fetch(
+      new Request(`http://127.0.0.1${path}`, { method }),
+      { TARGET: { fetch: target }, TARGET_ORIGIN: origin },
+    );
+
+    expect(result.status).toBe(404);
+    expect(target).not.toHaveBeenCalled();
+  });
+});
+
 describe("trusted verifier process", () => {
   it("keeps raw SDK stdout and stderr out of the outer process output", async () => {
     const script = await fixture(
@@ -175,6 +231,79 @@ describe("trusted verifier process", () => {
       await expect(stat(observed.directory)).rejects.toMatchObject({
         code: "ENOENT",
       });
+    },
+  );
+
+  it("reports a verification failure even with a retained process handle", async () => {
+    const verifierUrl = new URL(
+      "./verify-cloudflare-deployment.ts",
+      import.meta.url,
+    );
+    const script = await fixture(
+      "probe.mjs",
+      `
+        import { fileURLToPath } from "node:url";
+        setInterval(() => {}, 1000);
+        process.argv[1] = fileURLToPath(${JSON.stringify(verifierUrl.href)});
+        await import(${JSON.stringify(verifierUrl.href)});
+      `,
+    );
+
+    await expect(
+      runIsolatedProbe([], { script, timeoutMs: 2_000 }),
+    ).rejects.toMatchObject({ code: "input" });
+  });
+
+  it.skipIf(process.platform !== "linux")(
+    "reports success and stops remaining proxy subprocesses",
+    async () => {
+      const marker = await fixture("proxy-pid", "");
+      const verifierUrl = new URL(
+        "./verify-cloudflare-deployment.ts",
+        import.meta.url,
+      ).href;
+      const script = await fixture(
+        "probe.mjs",
+        `
+          import { spawn } from "node:child_process";
+          import { writeFileSync } from "node:fs";
+          import { sendProbeResultAndExit } from ${JSON.stringify(verifierUrl)};
+          const proxy = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+          writeFileSync(process.argv[3], String(proxy.pid));
+          setInterval(() => {}, 1000);
+          sendProbeResultAndExit("ok");
+        `,
+      );
+
+      try {
+        await expect(
+          runIsolatedProbe([marker], { script, timeoutMs: 2_000 }),
+        ).resolves.toBeUndefined();
+
+        const pid = Number(await readFile(marker, "utf8"));
+        expect(pid).toBeGreaterThan(0);
+        await vi.waitFor(async () => {
+          const state = await readFile(`/proc/${pid}/stat`, "utf8").catch(
+            (error: NodeJS.ErrnoException) => {
+              if (error.code === "ENOENT") return "";
+              throw error;
+            },
+          );
+          expect(state === "" || /\) [XZ] /.test(state)).toBe(true);
+        });
+      } catch (error) {
+        const pid = Number(await readFile(marker, "utf8"));
+        if (pid > 0) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch (killError) {
+            if ((killError as NodeJS.ErrnoException).code !== "ESRCH") {
+              throw killError;
+            }
+          }
+        }
+        throw error;
+      }
     },
   );
 

@@ -37,6 +37,7 @@ jobs:
           cp scripts/release-gates.ts "$RUNNER_TEMP/release-gates.ts"
           cp scripts/cloudflare-deployment.ts "$RUNNER_TEMP/cloudflare-deployment.ts"
           cp scripts/verify-cloudflare-deployment.ts "$RUNNER_TEMP/verify-cloudflare-deployment.ts"
+          cp scripts/cloudflare-deployment-probe.ts "$RUNNER_TEMP/cloudflare-deployment-probe.ts"
           cp scripts/production-audit.ts "$RUNNER_TEMP/production-audit.ts"
 
       - name: Set up pnpm
