@@ -234,6 +234,79 @@ describe("trusted verifier process", () => {
     },
   );
 
+  it("reports a verification failure even with a retained process handle", async () => {
+    const verifierUrl = new URL(
+      "./verify-cloudflare-deployment.ts",
+      import.meta.url,
+    );
+    const script = await fixture(
+      "probe.mjs",
+      `
+        import { fileURLToPath } from "node:url";
+        setInterval(() => {}, 1000);
+        process.argv[1] = fileURLToPath(${JSON.stringify(verifierUrl.href)});
+        await import(${JSON.stringify(verifierUrl.href)});
+      `,
+    );
+
+    await expect(
+      runIsolatedProbe([], { script, timeoutMs: 2_000 }),
+    ).rejects.toMatchObject({ code: "input" });
+  });
+
+  it.skipIf(process.platform !== "linux")(
+    "reports success and stops remaining proxy subprocesses",
+    async () => {
+      const marker = await fixture("proxy-pid", "");
+      const verifierUrl = new URL(
+        "./verify-cloudflare-deployment.ts",
+        import.meta.url,
+      ).href;
+      const script = await fixture(
+        "probe.mjs",
+        `
+          import { spawn } from "node:child_process";
+          import { writeFileSync } from "node:fs";
+          import { finishIsolatedProbe } from ${JSON.stringify(verifierUrl)};
+          const proxy = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+          writeFileSync(process.argv[3], String(proxy.pid));
+          setInterval(() => {}, 1000);
+          finishIsolatedProbe("ok");
+        `,
+      );
+
+      try {
+        await expect(
+          runIsolatedProbe([marker], { script, timeoutMs: 2_000 }),
+        ).resolves.toBeUndefined();
+
+        const pid = Number(await readFile(marker, "utf8"));
+        expect(pid).toBeGreaterThan(0);
+        await vi.waitFor(async () => {
+          const state = await readFile(`/proc/${pid}/stat`, "utf8").catch(
+            (error: NodeJS.ErrnoException) => {
+              if (error.code === "ENOENT") return "";
+              throw error;
+            },
+          );
+          expect(state === "" || /\) [XZ] /.test(state)).toBe(true);
+        });
+      } catch (error) {
+        const pid = Number(await readFile(marker, "utf8"));
+        if (pid > 0) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch (killError) {
+            if ((killError as NodeJS.ErrnoException).code !== "ESRCH") {
+              throw killError;
+            }
+          }
+        }
+        throw error;
+      }
+    },
+  );
+
   it("accepts a successful probe despite SDK diagnostic output", async () => {
     const script = await fixture(
       "probe.cjs",

@@ -22,6 +22,7 @@ import {
   verifyCloudflareDeployment,
   type CloudflareReader,
   type DeploymentExpectation,
+  type VerificationCode,
   type WorkerConnection,
 } from "./cloudflare-deployment.ts";
 import { deploymentTarget } from "./release-gates.ts";
@@ -235,6 +236,27 @@ export const openWorkerConnection = async (
   }
 };
 
+type ProbeResult = "ok" | VerificationCode;
+
+const stopProbeGroup = (pid: number) => {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch (error) {
+    // The process group can already be empty when the verifier exits.
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
+};
+
+export const finishIsolatedProbe = (result: ProbeResult) => {
+  if (!process.send) process.exit(1);
+  process.send(result, (error) => {
+    // Vite closes its server before we get here, but its remote binding proxy
+    // can still keep Node alive. Exit after the IPC result has been written so
+    // the parent can clean up any remaining members of the process group.
+    process.exit(error || result !== "ok" ? 1 : 0);
+  });
+};
+
 // Tool stdout/stderr are intentionally not forwarded. A fixed IPC vocabulary is
 // the only diagnostic channel: temporary proxy tokens must never reach CI logs.
 export const runIsolatedProbe = async (
@@ -259,14 +281,15 @@ export const runIsolatedProbe = async (
           LUDOVICO_VERIFICATION_TEMP: directory,
         },
       });
-      let result: "ok" | keyof typeof verificationErrors = "internal";
+      let result: ProbeResult = "internal";
       let timedOut = false;
+      let cleanupFailed = false;
       const timer = setTimeout(() => {
         timedOut = true;
         // Terminate the proxy runtime as well as Node if the SDK cannot finish.
         try {
           if (process.platform !== "win32" && child.pid)
-            process.kill(-child.pid, "SIGKILL");
+            stopProbeGroup(child.pid);
           else child.kill("SIGKILL");
         } catch {
           child.kill("SIGKILL");
@@ -278,16 +301,26 @@ export const runIsolatedProbe = async (
           typeof message === "string" &&
           Object.hasOwn(verificationErrors, message)
         ) {
-          result = message as keyof typeof verificationErrors;
+          result = message as VerificationCode;
         }
       });
       child.once("error", () => {
         clearTimeout(timer);
         reject(new VerificationError("internal"));
       });
-      child.once("exit", (code) => {
+      child.once("exit", () => {
         clearTimeout(timer);
+        try {
+          if (process.platform !== "win32" && child.pid)
+            stopProbeGroup(child.pid);
+        } catch {
+          cleanupFailed = true;
+        }
+      });
+      // Wait until IPC is drained before deciding whether the exit succeeded.
+      child.once("close", (code) => {
         if (timedOut) reject(new VerificationError("timeout"));
+        else if (cleanupFailed) reject(new VerificationError("cleanup"));
         else if (code === 0 && result === "ok") resolveProbe();
         else
           reject(new VerificationError(result === "ok" ? "internal" : result));
@@ -302,6 +335,7 @@ export const runIsolatedProbe = async (
 const run = async () => {
   const args = process.argv.slice(2);
   if (args[0] === "--probe") {
+    let result: ProbeResult = "ok";
     try {
       const expected = await expectationFromArguments(args.slice(1));
       const accountId = process.env.CLOUDFLARE_ACCOUNT_ID ?? "";
@@ -315,15 +349,10 @@ const run = async () => {
         () => openWorkerConnection(expected, accountId),
         sleep,
       );
-      process.send?.("ok");
     } catch (error) {
-      process.send?.(
-        error instanceof VerificationError ? error.code : "internal",
-      );
-      process.exitCode = 1;
-    } finally {
-      process.disconnect?.();
+      result = error instanceof VerificationError ? error.code : "internal";
     }
+    finishIsolatedProbe(result);
   } else {
     await runIsolatedProbe(args);
     console.info(
