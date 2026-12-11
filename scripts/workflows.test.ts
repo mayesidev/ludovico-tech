@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createCatalogDatabase } from "../test/catalog-database";
 import { parseCollectionBackfillArguments } from "./backfill-collection-names";
 import { classifyCiPaths } from "./ci-paths";
 import { deploymentTarget } from "./release-gates";
@@ -406,12 +407,22 @@ describe.each([
 
   it("rejects a swapped database in the private deployment copy", () => {
     using workspace = mkdtempDisposableSync(join(tmpdir(), "deploy-"));
-    const output = join(workspace.path, ".cloudflare/output/v1/workers/default");
+    const output = join(
+      workspace.path,
+      ".cloudflare/output/v1/workers/default",
+    );
     mkdirSync(output, { recursive: true });
     const { worker } = deploymentTarget(target);
     const other = target === "production" ? "staging" : "production";
-    const database = { type: "d1", name: worker, id: deploymentTarget(other).databaseId };
-    writeFileSync(join(output, "worker.config.json"), JSON.stringify({ name: worker, env: { DB: database } }));
+    const database = {
+      type: "d1",
+      name: worker,
+      id: deploymentTarget(other).databaseId,
+    };
+    writeFileSync(
+      join(output, "worker.config.json"),
+      JSON.stringify({ name: worker, env: { DB: database } }),
+    );
     writeFileSync(join(workspace.path, "secrets.json"), "{}");
     const result = runShell(
       'bash "$SCRIPT" "$TARGET" secrets.json true',
@@ -425,7 +436,9 @@ describe.each([
       workspace.path,
     );
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("Worker build does not identify the target D1 database");
+    expect(result.stderr).toContain(
+      "Worker build does not identify the target D1 database",
+    );
   });
 
   it("requires verified maintenance before migration and backfill before activation", () => {
@@ -448,6 +461,7 @@ describe.each([
       preflight,
       maintenance,
       verified,
+      ...(target === "staging" ? [] : [requiredStep(/\bget-bookmark\b/)]),
       migrate,
       checked,
       backfill,
@@ -459,15 +473,23 @@ describe.each([
     expectDeployment(maintenance, true);
     expectDeployment(activate, false);
     expect(selection.run).toContain(`worker.config.json ${target})`);
-    expect(preflight.run).toContain(`migrations ${target} "$DEPLOYMENT_DATABASE_ID"`);
-    expect(migrate.run).toContain('cf d1 migrations apply "$DEPLOYMENT_DATABASE_ID" --dir migrations');
+    expect(preflight.run).toContain(
+      `migrations ${target} "$DEPLOYMENT_DATABASE_ID"`,
+    );
+    expect(migrate.run).toContain(
+      'cf d1 migrations apply "$DEPLOYMENT_DATABASE_ID" --dir migrations',
+    );
     const modes =
       target === "production-family-bonding"
         ? ["prepare", "activate", "deploy"]
         : [undefined];
     for (const mode of modes) {
       const context = { inputs: { mode } };
-      for (const gate of mandatory) expect(enabled(gate, context)).toBe(true);
+      for (const gate of mandatory) {
+        expect(enabled(gate, context)).toBe(
+          gate !== migrate || mode !== "activate",
+        );
+      }
       expect(enabled(activate, context)).toBe(mode !== "prepare");
       expect(enabled(healthy, context)).toBe(mode !== "prepare");
     }
@@ -481,6 +503,33 @@ describe.each([
   });
 
   if (target === "production-family-bonding") {
+    it("disables refresh only on an idle schedule during preparation", () => {
+      const disable = requiredStep(/UPDATE tmdb_refresh_schedule/);
+      for (const mode of ["prepare", "activate", "deploy"]) {
+        expect(enabled(disable, { inputs: { mode } })).toBe(mode === "prepare");
+      }
+      const result = runShell(
+        `function node_modules/.bin/cf { printf '%s' "$5"; }\n${disable.run}`,
+        { DEPLOYMENT_DATABASE_ID: deploymentTarget(target).databaseId },
+      );
+      expect(result.status).toBe(0);
+      using database = createCatalogDatabase();
+      const lease = database.prepare(
+        "UPDATE tmdb_refresh_schedule SET enabled = 1, lease_expires_at = ? WHERE id = 1",
+      );
+      const schedule = database.prepare(
+        "SELECT enabled, lease_expires_at FROM tmdb_refresh_schedule WHERE id = 1",
+      );
+      for (const expiry of ["2099-01-01T00:00:00Z", null]) {
+        lease.run(expiry);
+        database.exec(result.stdout);
+        expect(schedule.get()).toEqual({
+          enabled: expiry ? 1 : 0,
+          lease_expires_at: expiry,
+        });
+      }
+    });
+
     it.each([
       ["prepare", /\bcheck-production-family-bonding-empty\b/],
       ["activate", /\bcheck-production-family-bonding-initial\b/],
@@ -490,6 +539,11 @@ describe.each([
       (mode, check) => {
         const gate = requiredStep(check);
         const context = { inputs: { mode } };
+        const preflight = requiredStep(/\bcheck-migration-compatibility\b/);
+        expect(evaluate(preflight.env?.DEPLOYMENT_MODE ?? "''", context)).toBe(
+          mode,
+        );
+        expect(preflight.run).toContain('"$DEPLOYMENT_MODE"');
         expect(enabled(gate, context)).toBe(true);
         expect(steps.indexOf(gate)).toBeLessThan(
           steps.indexOf(requiredStep(activeCommand)),
@@ -524,7 +578,9 @@ describe.each([
         (step) =>
           step.run &&
           (deployCommand.test(step.run) ||
-            /verify-cloudflare-deployment\.ts"?\s+maintenance\b/.test(step.run)),
+            /verify-cloudflare-deployment\.ts"?\s+maintenance\b/.test(
+              step.run,
+            )),
       );
     if (!maintenance.id) throw new Error("Missing maintenance outcome");
     expect(recovery).toHaveLength(2);

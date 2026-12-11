@@ -112,7 +112,8 @@ describe("catalog import execution", () => {
       return Promise.resolve("");
     if (
       args.includes("--local") ||
-      args[args.indexOf("query") + 1] !== deploymentTarget("production").databaseId ||
+      args[args.indexOf("query") + 1] !==
+        deploymentTarget("production").databaseId ||
       args.some((argument) => argument.includes("Private"))
     ) {
       throw new Error("Wrong database target");
@@ -137,7 +138,12 @@ describe("catalog import execution", () => {
     const command = vi.fn();
     try {
       await expect(
-        executeCatalogImport(createPlan(), productionOptions(), command, vi.fn()),
+        executeCatalogImport(
+          createPlan(),
+          productionOptions(),
+          command,
+          vi.fn(),
+        ),
       ).rejects.toThrow("D1 database ID does not match production");
       expect(command).not.toHaveBeenCalled();
     } finally {

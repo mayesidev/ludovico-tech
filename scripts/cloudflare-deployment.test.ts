@@ -8,6 +8,7 @@ import {
   verifyCloudflareDeployment,
   type DeploymentExpectation,
 } from "./cloudflare-deployment";
+import { deploymentTarget } from "./release-gates";
 
 const versionId = "11111111-2222-4333-8444-555555555555";
 const otherVersionId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
@@ -63,6 +64,11 @@ const fixture = (scenario: Scenario = scenarios[0]) => {
     id: versionId,
     resources: {
       bindings: [
+        {
+          name: "DB",
+          type: "d1",
+          database_id: deploymentTarget(scenario.target).databaseId,
+        },
         { name: "APP_ENV", type: "plain_text", text: scenario.runtime },
         { name: "APP_VERSION", type: "plain_text", text: "v13.0.0" },
         { name: "GIT_SHA", type: "plain_text", text: gitSha },
@@ -309,6 +315,42 @@ describe("Cloudflare deployment identity and allocation", () => {
       expect(f.read).toHaveBeenCalledTimes(2);
     },
   );
+
+  it.each(scenarios)(
+    "rejects a swapped database before probing $target $phase",
+    async (scenario) => {
+      const check = fixture(scenario);
+      const other = scenario.target === "production" ? "staging" : "production";
+      check.version.resources.bindings[0].database_id =
+        deploymentTarget(other).databaseId;
+      await expect(check.verify(2)).rejects.toThrow(
+        verificationErrors.database,
+      );
+      expect(check.connect).not.toHaveBeenCalled();
+      expect(check.sleep).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects missing, ambiguous, or contradictory deployed D1 bindings", async () => {
+    const check = fixture();
+    const [database, ...rest] = check.version.resources.bindings;
+    for (const bindings of [
+      [],
+      [{ ...database, name: "OTHER" }],
+      [{ ...database, type: "plain_text" }],
+      [{ ...database, database_id: undefined }],
+      [{ ...database, id: deploymentTarget("production").databaseId }],
+      [database, { ...database, name: "OTHER" }],
+      [database, { name: "DB", type: "plain_text" }],
+    ]) {
+      check.responses[check.paths.version] = {
+        id: versionId,
+        resources: { bindings: [...rest, ...bindings] },
+      };
+      await expect(check.verify()).rejects.toThrow(verificationErrors.database);
+    }
+    expect(check.connect).not.toHaveBeenCalled();
+  });
 
   it.each(["APP_ENV", "APP_VERSION", "GIT_SHA", "MAINTENANCE_MODE"])(
     "requires one exact plain-text %s binding",

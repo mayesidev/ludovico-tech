@@ -167,7 +167,7 @@ export const assertReleaseMigrationsApplied = (
   assertNoUnexpectedMigrations(expectedNames, applied);
 };
 
-const queryD1MigrationNames = (databaseId: string, sql: string) => {
+const queryD1Preflight = (databaseId: string, sql: string): unknown => {
   let output: string;
   try {
     output = execFileSync(
@@ -185,25 +185,26 @@ const queryD1MigrationNames = (databaseId: string, sql: string) => {
   } catch {
     throw new Error("D1 migration preflight query failed");
   }
-  let response: unknown;
   try {
-    response = JSON.parse(output) as unknown;
+    return JSON.parse(output) as unknown;
   } catch {
     throw new Error("D1 migration preflight returned invalid JSON");
   }
-  return d1MigrationQueryNames(response);
 };
 
 const checkReleaseMigrationCompatibility = (
   expectedNames: string[],
   databaseId: string,
+  mode: string,
 ) => {
   validateReleaseMigrationNames(expectedNames);
   // A fresh database has no migration ledger. Exclude SQLite and D1 internals
   // so bootstrap works, and require a ledger once application tables exist.
-  const tables = queryD1MigrationNames(
-    databaseId,
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'",
+  const tables = d1MigrationQueryNames(
+    queryD1Preflight(
+      databaseId,
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'",
+    ),
   );
   const hasLedger = tables.includes("d1_migrations");
   if (!hasLedger && tables.length > 0) {
@@ -212,12 +213,43 @@ const checkReleaseMigrationCompatibility = (
     );
   }
   const applied = hasLedger
-    ? queryD1MigrationNames(
-        databaseId,
-        "SELECT name FROM d1_migrations ORDER BY id",
+    ? d1MigrationQueryNames(
+        queryD1Preflight(
+          databaseId,
+          "SELECT name FROM d1_migrations ORDER BY id",
+        ),
       )
     : [];
   assertNoUnexpectedMigrations(expectedNames, applied);
+  if (mode === "deploy") return;
+  if (
+    mode === "prepare" &&
+    tables.every((name) => name === "d1_migrations") &&
+    !applied.length
+  )
+    return;
+  if (mode === "activate" && applied.length !== expectedNames.length) {
+    throw new Error(
+      "Family Bonding activation requires an already migrated database",
+    );
+  }
+  const state = queryD1Preflight(
+    databaseId,
+    `SELECT enabled, lease_expires_at,
+    EXISTS(SELECT 1 FROM movies) AS has_movies,
+    EXISTS(SELECT 1 FROM collections) AS has_collections,
+    EXISTS(SELECT 1 FROM ratings) AS has_ratings,
+    EXISTS(SELECT 1 FROM movie_tmdb_data) AS has_tmdb_links,
+    (SELECT movie_id FROM now_showing WHERE id = 1) AS now_showing_movie_id
+    FROM tmdb_refresh_schedule WHERE id = 1`,
+  );
+  if (mode === "prepare") {
+    assertFamilyBondingEmpty(state);
+    assertTmdbRefreshIdle(state);
+  } else {
+    assertFamilyBondingInitialCatalog(state);
+    assertTmdbRefreshDisabled(state);
+  }
 };
 
 export const assertTmdbRefreshIdle = (response: unknown) => {
@@ -507,12 +539,24 @@ export const runReleaseGate = async (args: string[]) => {
     );
     return;
   }
-  if (command === "check-migration-compatibility" && values.length === 3) {
-    const [directory, target, databaseId] = values;
+  if (command === "check-migration-compatibility") {
+    const [directory, target, databaseId, mode] = values;
+    const family = target === "production-family-bonding";
+    if (
+      family
+        ? values.length !== 4 ||
+          !["prepare", "activate", "deploy"].includes(mode)
+        : values.length !== 3
+    )
+      return usage();
     if (databaseId !== deploymentTarget(target).databaseId) {
       throw new Error(`D1 database ID does not match ${target}`);
     }
-    checkReleaseMigrationCompatibility(migrationNames(directory), databaseId);
+    checkReleaseMigrationCompatibility(
+      migrationNames(directory),
+      databaseId,
+      mode ?? "deploy",
+    );
     return;
   }
   if (command === "check-migrations" && values.length === 2) {

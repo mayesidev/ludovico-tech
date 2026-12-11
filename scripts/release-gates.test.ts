@@ -215,6 +215,8 @@ describe("migration preflight CLI", () => {
   const preflight = async (
     names: string[],
     selectedId: string = databaseId,
+    target = "staging",
+    ...modes: string[]
   ) => {
     const directory = mkdtempSync(join(tmpdir(), "migration-preflight-"));
     try {
@@ -224,13 +226,104 @@ describe("migration preflight CLI", () => {
       await runReleaseGate([
         "check-migration-compatibility",
         directory,
-        "staging",
+        target,
         selectedId,
+        ...modes,
       ]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
   };
+
+  const familyPreflight = (...modes: string[]) => {
+    const target = "production-family-bonding";
+    return preflight(
+      [initial],
+      deploymentTarget(target).databaseId,
+      target,
+      ...modes,
+    );
+  };
+
+  const existingCatalog = (overrides: Record<string, unknown>) => {
+    cf.mockReturnValueOnce(
+      queryResult(ledger, "movies", "tmdb_refresh_schedule"),
+    );
+    cf.mockReturnValueOnce(queryResult(initial));
+    cf.mockReturnValueOnce(
+      JSON.stringify([
+        {
+          success: true,
+          results: [
+            {
+              enabled: 0,
+              lease_expires_at: null,
+              has_movies: 0,
+              has_collections: 0,
+              has_ratings: 0,
+              has_tmdb_links: 0,
+              now_showing_movie_id: null,
+              ...overrides,
+            },
+          ],
+        },
+      ]),
+    );
+  };
+
+  it("requires an explicit Family Bonding mode before any query", async () => {
+    await expect(familyPreflight()).rejects.toThrow("Usage:");
+    await expect(familyPreflight("unknown")).rejects.toThrow("Usage:");
+    expect(cf).not.toHaveBeenCalled();
+  });
+
+  it("allows initial preparation and an empty, idle retry", async () => {
+    cf.mockReturnValueOnce(queryResult());
+    await expect(familyPreflight("prepare")).resolves.toBeUndefined();
+    existingCatalog({ enabled: 1 });
+    await expect(familyPreflight("prepare")).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ["prepare", { has_movies: 1 }, "not empty"],
+    ["prepare", { lease_expires_at: "occupied" }, "active lease"],
+    ["activate", { has_movies: 0 }, "not ready"],
+    ["activate", { has_movies: 1, enabled: 1 }, "disabled"],
+    [
+      "activate",
+      { has_movies: 1, lease_expires_at: "occupied" },
+      "active lease",
+    ],
+  ] as const)(
+    "blocks %s for unsafe state %j before maintenance",
+    async (mode, state, error) => {
+      existingCatalog(state);
+      await expect(familyPreflight(mode)).rejects.toThrow(error);
+      expect(
+        cf.mock.calls.map(([, args]) => (args as string[]).at(-1)),
+      ).toEqual([
+        expect.stringMatching(/^SELECT name FROM sqlite_master/),
+        expect.stringMatching(/^SELECT name FROM d1_migrations/),
+        expect.stringMatching(/^SELECT enabled, lease_expires_at/),
+      ]);
+    },
+  );
+
+  it("only activates an already migrated, populated, disabled target", async () => {
+    cf.mockReturnValueOnce(queryResult());
+    await expect(familyPreflight("activate")).rejects.toThrow(
+      "already migrated",
+    );
+    existingCatalog({ has_movies: 1 });
+    await expect(familyPreflight("activate")).resolves.toBeUndefined();
+  });
+
+  it("keeps normal Family Bonding releases independent of bootstrap checks", async () => {
+    cf.mockReturnValueOnce(queryResult(ledger, "movies"));
+    cf.mockReturnValueOnce(queryResult(initial));
+    await expect(familyPreflight("deploy")).resolves.toBeUndefined();
+    expect(cf).toHaveBeenCalledTimes(2);
+  });
 
   it("rejects another target's ID before querying D1", async () => {
     await expect(

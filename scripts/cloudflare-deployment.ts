@@ -15,6 +15,7 @@ export const verificationErrors = {
   domain: "Cloudflare domain does not map to the expected Worker",
   allocation: "Cloudflare has not assigned the expected version all traffic",
   version: "Cloudflare version metadata does not match the expected release",
+  database: "Cloudflare version does not bind the expected D1 database",
   connection: "Authenticated Worker connection failed",
   runtimeVersion:
     "Worker response does not identify the expected deployment version",
@@ -111,8 +112,6 @@ export const assertCloudflareDeployment = async (
   if (!Array.isArray(domains) || domains.length !== 1)
     throw new VerificationError("domain");
   const domain = object(domains[0]);
-  // Wrangler environments are separate named Workers, each in its default
-  // Cloudflare service environment. APP_ENV is validated separately below.
   if (
     domain.hostname !== hostname ||
     domain.service !== target.worker ||
@@ -145,10 +144,22 @@ export const assertCloudflareDeployment = async (
   };
   if (version.id !== expected.versionId || !Array.isArray(bindings))
     throw new VerificationError("version");
+  const resources = bindings.map(object);
+  const databases = resources.filter(
+    (binding) => binding.name === "DB" || binding.type === "d1",
+  );
+  const [database] = databases;
+  if (
+    databases.length !== 1 ||
+    database.name !== "DB" ||
+    database.type !== "d1" ||
+    database.database_id !== target.databaseId ||
+    (database.id !== undefined && database.id !== target.databaseId)
+  ) {
+    throw new VerificationError("database");
+  }
   for (const [name, value] of Object.entries(expectedBindings)) {
-    const matches = bindings
-      .map(object)
-      .filter((binding) => binding.name === name);
+    const matches = resources.filter((binding) => binding.name === name);
     if (
       matches.length !== 1 ||
       matches[0].type !== "plain_text" ||
