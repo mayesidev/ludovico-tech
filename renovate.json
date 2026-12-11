@@ -5,6 +5,9 @@
     "helpers:pinGitHubActionDigests",
     "security:minimumReleaseAgeNpm"
   ],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "minimumReleaseAgeBehaviour": "timestamp-required",
   "prHourlyLimit": 0,
   "automergeType": "pr",
   "automergeStrategy": "squash",
