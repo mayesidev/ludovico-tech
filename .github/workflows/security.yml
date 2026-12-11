@@ -1,0 +1,100 @@
+name: Security
+
+on:
+  schedule:
+    - cron: "23 8 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/security.yml
+      - .node-version
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    name: Audit main dependencies
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Audit production dependencies
+        run: |
+          test -s pnpm-lock.yaml
+          pnpm audit --prod --audit-level moderate
+
+  runtime:
+    name: Scan Node.js build runtime
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Locate pinned Node.js binary
+        id: node
+        run: |
+          test "$(node -p 'process.versions.node')" = "$(cat .node-version)"
+          printf 'binary=%s\n' "$(node -p 'process.execPath')" >> "$GITHUB_OUTPUT"
+
+      - name: Inventory Node.js with Syft
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          file: ${{ steps.node.outputs.binary }}
+          format: syft-json
+          output-file: node.syft.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Require a matching Node.js binary in the inventory
+        run: |
+          jq -e --arg version "$(cat .node-version)" '
+            any(.artifacts[]; .type == "binary" and .name == "node" and .version == $version
+              and any(.cpes[]; .cpe | startswith("cpe:2.3:a:nodejs:node.js:" + $version + ":")))
+          ' node.syft.json
+
+      - name: Scan Node.js with Grype
+        id: grype
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          sbom: node.syft.json
+          output-format: sarif
+          fail-build: false
+
+      - name: Publish Node.js runtime alerts
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ steps.grype.outputs.sarif }}
+          category: node-runtime
