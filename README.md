@@ -32,42 +32,22 @@ Select Node.js using [`.node-version`](.node-version) and pnpm using the
 
 ```sh
 pnpm install
-```
-
-To keep an existing local Wrangler database, stop the development server and
-any local D1 commands. Run this one-time copy before initializing the new
-database. It includes the migration history and requires an unused destination.
-
-```sh
-pnpm exec tsx scripts/migrate-local-d1.ts
-```
-
-Initialize or update the local database, then start the app.
-
-```sh
 pnpm exec cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local
 pnpm backfill:collection-names -- --environment development --database ludovico-tech-development --persist-to .cloudflare/state --execute
 pnpm dev
 ```
 
-Open the local URL reported by `pnpm dev`. The app and local D1 commands use
-`.cloudflare/state`. Rerun the migration apply and backfill commands when
-updating an existing database.
+Open the local URL reported by `pnpm dev`. To update an existing local
+database, rerun the migration and backfill commands.
 
 For local TMDB searches, copy
 [`.dev.vars.dev.example`](.dev.vars.dev.example) to `.dev.vars.dev` and
-fill in the token. If you used `.dev.vars.development`, move your settings to
-`.dev.vars.dev`.
+fill in the token.
 
 ## Deployment
 
-**Breaking change:** The deployment workflows require a release with
-`cloudflare.config.ts`. They no longer deploy Wrangler-only releases.
-
-Each environment has a dedicated D1 database. The deployment gate on `main`
-checks the built Worker's `DB` binding against an independent name and UUID
-before migration or deployment. If a database is intentionally replaced,
-verify its identity in Cloudflare before updating both
+When replacing an environment's D1 database, verify its name and UUID in
+Cloudflare before updating both
 [`cloudflare.config.ts`](cloudflare.config.ts) and
 [`scripts/release-gates.ts`](scripts/release-gates.ts).
 
