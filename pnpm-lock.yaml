@@ -169,8 +169,8 @@ importers:
         specifier: 26.0.1
         version: 26.0.1(supports-color@10.2.2)
       tailwind-csstree:
-        specifier: 0.4.3
-        version: 0.4.3(@eslint/css@2.0.1)
+        specifier: 0.4.4
+        version: 0.4.4(@eslint/css@2.0.1)
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5
@@ -3959,8 +3959,8 @@ packages:
     resolution: {integrity: sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==}
     engines: {node: '>=20'}
 
-  tailwind-csstree@0.4.3:
-    resolution: {integrity: sha512-M5ZXh9OSO55lcI4L1cZFJUkD3CGUu4Fwcv2O76JJdoAnj3A8neky5mNcdTiQmUQxtl8Z4yZoqY9dOZg1jvhqaw==}
+  tailwind-csstree@0.4.4:
+    resolution: {integrity: sha512-gRtdjVliiDSplHqd4M5ZwHLE90UNW8vt64ITFNsIO/NuaC8L628u0e5uXR26hFY5uLA4LI2g05m1lv5Rr24uDQ==}
     engines: {node: '>=18.18'}
     peerDependencies:
       '@eslint/css': '>=1.0.0'
@@ -7880,7 +7880,7 @@ snapshots:
 
   tagged-tag@1.0.0: {}
 
-  tailwind-csstree@0.4.3(@eslint/css@2.0.1):
+  tailwind-csstree@0.4.4(@eslint/css@2.0.1):
     optionalDependencies:
       '@eslint/css': 2.0.1
 
