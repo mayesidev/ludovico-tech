@@ -61,6 +61,16 @@ fill in the token. If you used `.dev.vars.development`, move your settings to
 
 ## Deployment
 
+**Breaking change:** The deployment workflows require a release with
+`cloudflare.config.ts`. They no longer deploy Wrangler-only releases.
+
+Each environment has a dedicated D1 database. The deployment gate on `main`
+checks the built Worker's `DB` binding against an independent name and UUID
+before migration or deployment. If a database is intentionally replaced,
+verify its identity in Cloudflare before updating both
+[`cloudflare.config.ts`](cloudflare.config.ts) and
+[`scripts/release-gates.ts`](scripts/release-gates.ts).
+
 To load an existing library into an empty deployment, follow the
 [catalog import runbook](docs/private-import.md).
 

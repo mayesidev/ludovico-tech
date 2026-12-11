@@ -11,6 +11,7 @@ import {
   assertTmdbRefreshDisabled,
   assertTmdbRefreshIdle,
   deploymentDatabaseId,
+  deploymentTarget,
   isReleaseTag,
   runReleaseGate,
   validateDeploymentTarget,
@@ -144,22 +145,52 @@ describe("release migration gate", () => {
 
 describe("deployment database selection", () => {
   const worker = "ludovico-tech-staging";
-  const id = "6e577a86-176d-4121-b2cc-d05dd42813ad";
-  const buildConfig = (name: string, databaseName = name, databaseId = id) =>
+  const id = deploymentTarget("staging").databaseId;
+  const buildConfig = (
+    name: string,
+    databaseName = name,
+    databaseId: string = id,
+  ) =>
     JSON.stringify({
       name,
       env: { DB: { type: "d1", name: databaseName, id: databaseId } },
     });
 
-  it("takes the database ID from the release build", () => {
-    expect(deploymentDatabaseId(buildConfig(worker), "staging")).toBe(id);
+  const targets = ["staging", "production", "production-family-bonding"];
+  it.each(targets)("accepts only the pinned database for %s", (target) => {
+    const expected = deploymentTarget(target);
+    const valid = buildConfig(
+      expected.worker,
+      expected.worker,
+      expected.databaseId,
+    );
+    expect(deploymentDatabaseId(valid, target)).toBe(expected.databaseId);
+    for (const candidate of targets.filter((name) => name !== target)) {
+      const config = buildConfig(
+        expected.worker,
+        expected.worker,
+        deploymentTarget(candidate).databaseId,
+      );
+      expect(() => deploymentDatabaseId(config, target)).toThrow(
+        "target D1 database",
+      );
+    }
   });
 
-  it("rejects a build for another target or a DB binding without a UUID", () => {
+  it("rejects wrong names, unknown IDs and ambiguous D1 bindings", () => {
     for (const config of [
       buildConfig("ludovico-tech-production"),
       buildConfig(worker, "ludovico-tech-production"),
       buildConfig(worker, worker, "bad-id"),
+      buildConfig(worker, worker, "6e577a86-176d-4121-b2cc-d05dd42813ad"),
+      JSON.stringify({ name: worker, env: {} }),
+      JSON.stringify({
+        name: worker,
+        env: {
+          DB: { type: "d1", name: worker, id },
+          EXTRA: { type: "d1", id: deploymentTarget("production").databaseId },
+        },
+      }),
     ]) {
       expect(() => deploymentDatabaseId(config, "staging")).toThrow(
         "target D1 database",
@@ -170,7 +201,7 @@ describe("deployment database selection", () => {
 
 describe("migration preflight CLI", () => {
   const cf = vi.mocked(execFileSync);
-  const databaseId = "6e577a86-176d-4121-b2cc-d05dd42813ad";
+  const databaseId = deploymentTarget("staging").databaseId;
   const ledger = "d1_migrations";
   const initial = "0001_initial.sql";
   const next = "0002_next.sql";
@@ -181,7 +212,10 @@ describe("migration preflight CLI", () => {
 
   beforeEach(() => cf.mockReset());
 
-  const preflight = async (names: string[]) => {
+  const preflight = async (
+    names: string[],
+    selectedId: string = databaseId,
+  ) => {
     const directory = mkdtempSync(join(tmpdir(), "migration-preflight-"));
     try {
       for (const name of names) {
@@ -190,12 +224,20 @@ describe("migration preflight CLI", () => {
       await runReleaseGate([
         "check-migration-compatibility",
         directory,
-        databaseId,
+        "staging",
+        selectedId,
       ]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
   };
+
+  it("rejects another target's ID before querying D1", async () => {
+    await expect(
+      preflight([initial], deploymentTarget("production").databaseId),
+    ).rejects.toThrow("D1 database ID does not match staging");
+    expect(cf).not.toHaveBeenCalled();
+  });
 
   it("blocks an older release when the database has a newer applied migration", async () => {
     cf.mockReturnValueOnce(queryResult(ledger, "titles"));

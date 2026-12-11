@@ -3,16 +3,23 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import cloudflareConfig from "../cloudflare.config.ts";
-import { cloudflareMode } from "./validate-cloudflare-config-lib.ts";
+import {
+  cloudflareMode,
+  isDeploymentTarget,
+  validatedD1Database,
+} from "./validate-cloudflare-config-lib.ts";
 
 export const configuredD1Database = (environment: string) => {
+  if (environment !== "development" && !isDeploymentTarget(environment))
+    return undefined;
   const mode = cloudflareMode(environment);
-  if (!mode) return undefined;
   const { worker } = cloudflareConfig({ mode, isPreview: false });
-  if (!("DB" in worker.env) || !worker.env.DB) return undefined;
-  const { id, name } = worker.env.DB;
-  if (!id || !name) return undefined;
-  return { id, name, local: mode === "dev" };
+  const database = validatedD1Database(worker, environment);
+  const deploymentId = process.env.DEPLOYMENT_DATABASE_ID;
+  if (deploymentId !== undefined && deploymentId !== database.id) {
+    throw new Error("D1 operator database does not match the release build");
+  }
+  return database;
 };
 
 type Database = NonNullable<ReturnType<typeof configuredD1Database>>;

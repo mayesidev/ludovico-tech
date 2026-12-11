@@ -2,6 +2,7 @@ import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import { load } from "js-yaml";
 import { spawnSync } from "node:child_process";
 import {
+  mkdirSync,
   mkdtempDisposableSync,
   readdirSync,
   readFileSync,
@@ -12,6 +13,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseCollectionBackfillArguments } from "./backfill-collection-names";
 import { classifyCiPaths } from "./ci-paths";
+import { deploymentTarget } from "./release-gates";
 
 interface Step {
   uses?: string;
@@ -402,6 +404,30 @@ describe.each([
     expect(result.status).toBe(42);
   };
 
+  it("rejects a swapped database in the private deployment copy", () => {
+    using workspace = mkdtempDisposableSync(join(tmpdir(), "deploy-"));
+    const output = join(workspace.path, ".cloudflare/output/v1/workers/default");
+    mkdirSync(output, { recursive: true });
+    const { worker } = deploymentTarget(target);
+    const other = target === "production" ? "staging" : "production";
+    const database = { type: "d1", name: worker, id: deploymentTarget(other).databaseId };
+    writeFileSync(join(output, "worker.config.json"), JSON.stringify({ name: worker, env: { DB: database } }));
+    writeFileSync(join(workspace.path, "secrets.json"), "{}");
+    const result = runShell(
+      'bash "$SCRIPT" "$TARGET" secrets.json true',
+      {
+        PATH: process.env.PATH ?? "",
+        SCRIPT: join(process.cwd(), "scripts/deploy-release-worker.sh"),
+        TARGET: target,
+        RELEASE_TAG: "v1.0.0",
+        RELEASE_SHA: "a".repeat(40),
+      },
+      workspace.path,
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Worker build does not identify the target D1 database");
+  });
+
   it("requires verified maintenance before migration and backfill before activation", () => {
     expect(deploy.environment).toBe(target);
     const selection = requiredStep(/\bdeployment-database\b/);
@@ -433,6 +459,7 @@ describe.each([
     expectDeployment(maintenance, true);
     expectDeployment(activate, false);
     expect(selection.run).toContain(`worker.config.json ${target})`);
+    expect(preflight.run).toContain(`migrations ${target} "$DEPLOYMENT_DATABASE_ID"`);
     expect(migrate.run).toContain('cf d1 migrations apply "$DEPLOYMENT_DATABASE_ID" --dir migrations');
     const modes =
       target === "production-family-bonding"

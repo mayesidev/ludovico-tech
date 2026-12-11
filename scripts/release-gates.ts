@@ -5,19 +5,21 @@ import { fileURLToPath } from "node:url";
 
 const releaseTagPattern = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const gitShaPattern = /^[0-9a-f]{40}$/;
-const databaseIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const deploymentTargets = {
   "production-family-bonding": {
+    databaseId: "254e9677-810f-412c-b941-1052ca80cb50",
     origin: "https://familybonding.ludovicotech.com",
     runtimeEnvironment: "production",
     worker: "ludovico-tech-production-family-bonding",
   },
   production: {
+    databaseId: "a93c4d94-63a6-48fd-8ce0-3e9cc8dd8987",
     origin: "https://ludovicotech.com",
     runtimeEnvironment: "production",
     worker: "ludovico-tech-production",
   },
   staging: {
+    databaseId: "52c09893-fe99-4629-9150-ab642540171a",
     origin: "https://staging.ludovicotech.com",
     runtimeEnvironment: "staging",
     worker: "ludovico-tech-staging",
@@ -42,19 +44,23 @@ export const deploymentDatabaseId = (source: string, target: string) => {
   const expected = deploymentTarget(target);
   const config = JSON.parse(source) as {
     name?: unknown;
-    env?: { DB?: { type?: unknown; name?: unknown; id?: unknown } };
+    env?: Record<
+      string,
+      { type?: unknown; name?: unknown; id?: unknown } | null
+    >;
   } | null;
   const database = config?.env?.DB;
   if (
     config?.name !== expected.worker ||
     database?.type !== "d1" ||
     database.name !== expected.worker ||
-    typeof database.id !== "string" ||
-    !databaseIdPattern.test(database.id)
+    database.id !== expected.databaseId ||
+    Object.values(config.env ?? {}).filter((binding) => binding?.type === "d1")
+      .length !== 1
   ) {
     throw new Error("Worker build does not identify the target D1 database");
   }
-  return database.id;
+  return expected.databaseId;
 };
 
 export const isReleaseTag = (value: string) => releaseTagPattern.test(value);
@@ -501,10 +507,10 @@ export const runReleaseGate = async (args: string[]) => {
     );
     return;
   }
-  if (command === "check-migration-compatibility" && values.length === 2) {
-    const [directory, databaseId] = values;
-    if (!databaseIdPattern.test(databaseId)) {
-      throw new Error("Deployment D1 database ID is invalid");
+  if (command === "check-migration-compatibility" && values.length === 3) {
+    const [directory, target, databaseId] = values;
+    if (databaseId !== deploymentTarget(target).databaseId) {
+      throw new Error(`D1 database ID does not match ${target}`);
     }
     checkReleaseMigrationCompatibility(migrationNames(directory), databaseId);
     return;

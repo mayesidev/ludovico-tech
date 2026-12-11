@@ -2,10 +2,8 @@ import { bindings, type ConfigContext, type WorkerConfig } from "cf/config";
 import { describe, expect, it } from "vitest";
 
 import cloudflareConfig from "../cloudflare.config";
-import {
-  validateCloudflareConfig,
-  type DeploymentTarget,
-} from "./validate-cloudflare-config-lib";
+import { deploymentTarget } from "./release-gates";
+import { validateCloudflareConfig } from "./validate-cloudflare-config-lib";
 
 const deploymentTargets = [
   {
@@ -41,13 +39,7 @@ function withWorker(
 
 describe("Cloudflare environment isolation validation", () => {
   it("accepts the repository configuration for all deployment targets", () => {
-    const targets = new Set<DeploymentTarget>(
-      deploymentTargets.map(({ target }) => target),
-    );
-
-    expect(() =>
-      validateCloudflareConfig(cloudflareConfig, targets),
-    ).not.toThrow();
+    expect(() => validateCloudflareConfig(cloudflareConfig)).not.toThrow();
   });
 
   it.each([undefined, "production"])(
@@ -175,7 +167,25 @@ describe("Cloudflare environment isolation validation", () => {
     });
 
     expect(() => validateCloudflareConfig(config)).toThrow(
-      "Development and every deployment target must use distinct D1 IDs",
+      "D1 database ID does not match staging",
+    );
+  });
+
+  it("rejects a staging/production swap even though all IDs remain distinct", () => {
+    const swapped = (context: ConfigContext) => {
+      const { worker } = cloudflareConfig(context);
+      if (context.mode !== "staging" && context.mode !== "prod")
+        return { worker };
+      const other = context.mode === "staging" ? "production" : "staging";
+      const DB = bindings.d1({
+        name: worker.name,
+        id: deploymentTarget(other).databaseId,
+      });
+      return { worker: { ...worker, env: { ...worker.env, DB } } };
+    };
+
+    expect(() => validateCloudflareConfig(swapped)).toThrow(
+      "D1 database ID does not match staging",
     );
   });
 
@@ -232,7 +242,7 @@ describe("Cloudflare environment isolation validation", () => {
   });
 
   it.each(deploymentTargets)(
-    "rejects an unresolved $target database sentinel when deploying that target",
+    "rejects an unresolved $target database sentinel during ordinary validation",
     ({ mode, sentinel, target }) => {
       const config = withWorker(mode, (worker) => {
         worker.env = {
@@ -240,18 +250,8 @@ describe("Cloudflare environment isolation validation", () => {
           DB: bindings.d1({ name: worker.name, id: sentinel }),
         };
       });
-      const otherTargets = new Set<DeploymentTarget>(
-        deploymentTargets
-          .map((entry) => entry.target)
-          .filter((entry) => entry !== target),
-      );
-
-      expect(() => validateCloudflareConfig(config)).not.toThrow();
-      expect(() =>
-        validateCloudflareConfig(config, otherTargets),
-      ).not.toThrow();
-      expect(() => validateCloudflareConfig(config, new Set([target]))).toThrow(
-        `${target} D1 is not provisioned`,
+      expect(() => validateCloudflareConfig(config)).toThrow(
+        `D1 database ID does not match ${target}`,
       );
     },
   );

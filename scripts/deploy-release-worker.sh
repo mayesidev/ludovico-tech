@@ -24,6 +24,7 @@ cp -R .cloudflare/output "$deployment/.cloudflare/output"
 
 # Add deployment values to a private copy so every phase uses the same build.
 config="$deployment/.cloudflare/output/v1/workers/default/worker.config.json"
+node "$(dirname "$0")/release-gates.ts" deployment-database "$config" "$target" >/dev/null
 jq -e --arg worker "ludovico-tech-$target" --arg tag "$RELEASE_TAG" \
   --arg sha "$RELEASE_SHA" --arg maintenance "$maintenance" '
     if .name != $worker then error("Expected Worker " + $worker) else

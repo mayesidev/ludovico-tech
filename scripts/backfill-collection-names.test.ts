@@ -14,6 +14,7 @@ import {
 } from "./collection-name-backfill";
 import { d1OperatorScript } from "./d1-operator";
 import { Buffer } from "./node-buffer";
+import { deploymentTarget } from "./release-gates";
 
 const options = () =>
   parseCollectionBackfillArguments([
@@ -58,6 +59,23 @@ const queryOutput = (database: DatabaseSync, args: string[]) => {
 };
 
 describe("collection backfill operator boundary", () => {
+  it("stops before reading D1 when the release selected a different database", async () => {
+    const selected = remoteOptions();
+    const runner = vi.fn();
+    vi.stubEnv(
+      "DEPLOYMENT_DATABASE_ID",
+      deploymentTarget("production").databaseId,
+    );
+    try {
+      await expect(runCollectionNameBackfill(selected, runner)).rejects.toThrow(
+        "D1 operator database does not match the release build",
+      );
+      expect(runner).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("bounds each response for supported names with large Unicode expansions", () => {
     const name = `9999 ${"\ufdfa".repeat(195)}`;
     const key = normalizeCollectionName(name);

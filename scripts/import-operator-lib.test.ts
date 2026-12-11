@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as cloudflare from "../cloudflare.config";
 import { createCatalogDatabase } from "../test/catalog-database";
 import { buildCatalogImportPlan, parseCatalogCsv } from "./catalog-import-lib";
 import { d1OperatorScript } from "./d1-operator";
@@ -11,6 +12,7 @@ import {
   type CommandRunner,
   type ImportOperatorOptions,
 } from "./import-operator-lib";
+import { deploymentTarget } from "./release-gates";
 
 const createPlan = (selected = false) => {
   const parsed =
@@ -110,7 +112,7 @@ describe("catalog import execution", () => {
       return Promise.resolve("");
     if (
       args.includes("--local") ||
-      args[args.indexOf("query") + 1] !== "a93c4d94-63a6-48fd-8ce0-3e9cc8dd8987" ||
+      args[args.indexOf("query") + 1] !== deploymentTarget("production").databaseId ||
       args.some((argument) => argument.includes("Private"))
     ) {
       throw new Error("Wrong database target");
@@ -124,6 +126,24 @@ describe("catalog import execution", () => {
     const results = database.prepare(args[args.indexOf("--sql") + 1]).all();
     return Promise.resolve(JSON.stringify([{ success: true, results }]));
   };
+
+  it("rejects a swapped DB ID before invoking any command", async () => {
+    const config = cloudflare.default({ mode: "prod", isPreview: false });
+    if (!("DB" in config.worker.env)) {
+      throw new Error("Missing production DB fixture");
+    }
+    config.worker.env.DB.id = deploymentTarget("staging").databaseId;
+    const mock = vi.spyOn(cloudflare, "default").mockReturnValue(config);
+    const command = vi.fn();
+    try {
+      await expect(
+        executeCatalogImport(createPlan(), productionOptions(), command, vi.fn()),
+      ).rejects.toThrow("D1 database ID does not match production");
+      expect(command).not.toHaveBeenCalled();
+    } finally {
+      mock.mockRestore();
+    }
+  });
 
   it("imports into an empty target, removes private files and logs only counts", async () => {
     const log = vi.fn();

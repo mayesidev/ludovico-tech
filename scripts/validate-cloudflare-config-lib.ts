@@ -1,20 +1,18 @@
 import type { ConfigContext, WorkerConfig } from "cf/config";
+import { deploymentTarget } from "./release-gates.ts";
 
 const deploymentEnvironments = {
   staging: {
     mode: "staging",
     domain: "staging.ludovicotech.com",
-    databaseIdPlaceholder: "22222222-2222-2222-2222-222222222222",
   },
   production: {
     mode: "prod",
     domain: "ludovicotech.com",
-    databaseIdPlaceholder: "11111111-1111-1111-1111-111111111111",
   },
   "production-family-bonding": {
     mode: "production-family-bonding",
     domain: "familybonding.ludovicotech.com",
-    databaseIdPlaceholder: "33333333-3333-3333-3333-333333333333",
   },
 } as const;
 
@@ -36,10 +34,39 @@ export function isDeploymentTarget(target: string): target is DeploymentTarget {
   return Object.hasOwn(deploymentEnvironments, target);
 }
 
-export function cloudflareMode(environment: string) {
-  if (environment === "development") return "dev";
-  if (isDeploymentTarget(environment))
-    return deploymentEnvironments[environment].mode;
+export function cloudflareMode(environment: "development" | DeploymentTarget) {
+  return environment === "development"
+    ? "dev"
+    : deploymentEnvironments[environment].mode;
+}
+
+export function validatedD1Database(
+  worker: WorkerConfig,
+  target: "development" | DeploymentTarget,
+) {
+  const local = target === "development";
+  const workerName = `ludovico-tech-${target}`;
+  const database = worker.env?.DB;
+  const d1Bindings = Object.values(worker.env ?? {}).filter(
+    (binding) => binding && binding.type === "d1",
+  );
+  if (!database || database.type !== "d1" || d1Bindings.length !== 1) {
+    throw new Error(`${target} must define exactly one DB binding`);
+  }
+  if (worker.name !== workerName || database.name !== workerName) {
+    throw new Error(`${target} D1 name must be ${workerName}`);
+  }
+  if (!database.id || !UUID_PATTERN.test(database.id)) {
+    throw new Error(`${target} D1 ID must be a UUID`);
+  }
+  if (local) {
+    if (database.id !== DEVELOPMENT_DATABASE_ID || database.dev?.remote) {
+      throw new Error("Development must use the inert local-only D1 ID");
+    }
+  } else if (database.id !== deploymentTarget(target).databaseId) {
+    throw new Error(`D1 database ID does not match ${target}`);
+  }
+  return { id: database.id, name: database.name, local };
 }
 
 function validateWorker(worker: WorkerConfig, expectedName: string): void {
@@ -91,7 +118,7 @@ function validateEnvironment(
   validateWorker(worker, workerName);
 
   const development = target === "development";
-  const { APP_ENV, AUTH_MODE, DB, CF_VERSION_METADATA } = worker.env ?? {};
+  const { APP_ENV, AUTH_MODE, CF_VERSION_METADATA } = worker.env ?? {};
   const appEnvironment =
     target === "production-family-bonding" ? "production" : target;
   if (
@@ -134,22 +161,6 @@ function validateEnvironment(
   }
 
   const entries = Object.entries(worker.env ?? {});
-  const d1Bindings = entries.filter(
-    ([, binding]) => binding && binding.type === "d1",
-  );
-  if (!DB || DB.type !== "d1" || d1Bindings.length !== 1) {
-    throw new Error(`${target} must define exactly one DB binding`);
-  }
-  if (DB.name !== workerName) {
-    throw new Error(`${target} D1 name must be ${workerName}`);
-  }
-  if (!DB.id || !UUID_PATTERN.test(DB.id)) {
-    throw new Error(`${target} D1 ID must be a UUID`);
-  }
-  if (development && (DB.id !== DEVELOPMENT_DATABASE_ID || DB.dev?.remote)) {
-    throw new Error("Development must use the inert local-only D1 ID");
-  }
-
   const secretLikeVars = entries.some(
     ([name, binding]) =>
       binding &&
@@ -171,12 +182,11 @@ function validateEnvironment(
     throw new Error(`${target} secret allowlist is incorrect`);
   }
 
-  return DB.id.toLowerCase();
+  return validatedD1Database(worker, target).id;
 }
 
 export function validateCloudflareConfig(
   config: (context: ConfigContext) => { worker: WorkerConfig },
-  deploymentTargets: ReadonlySet<DeploymentTarget> = new Set(),
 ): void {
   validateDefaultWorker(config({ mode: undefined, isPreview: false }).worker);
   validateDefaultWorker(
@@ -191,8 +201,7 @@ export function validateCloudflareConfig(
   for (const target of Object.keys(deploymentEnvironments).filter(
     isDeploymentTarget,
   )) {
-    const { mode, domain, databaseIdPlaceholder } =
-      deploymentEnvironments[target];
+    const { mode, domain } = deploymentEnvironments[target];
     const { worker } = config({ mode, isPreview: false });
     const databaseId = validateEnvironment(worker, target, domain);
     if (databaseIds.has(databaseId)) {
@@ -201,10 +210,5 @@ export function validateCloudflareConfig(
       );
     }
     databaseIds.add(databaseId);
-    if (deploymentTargets.has(target) && databaseId === databaseIdPlaceholder) {
-      throw new Error(
-        `${target} D1 is not provisioned; replace the sentinel with the dedicated database ID`,
-      );
-    }
   }
 }

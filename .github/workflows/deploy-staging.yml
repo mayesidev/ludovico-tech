@@ -204,7 +204,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: >-
           node "$RUNNER_TEMP/release-gates.ts" check-migration-compatibility
-          migrations "$DEPLOYMENT_DATABASE_ID"
+          migrations staging "$DEPLOYMENT_DATABASE_ID"
 
       - name: Deploy exact release in maintenance mode
         id: maintenance
