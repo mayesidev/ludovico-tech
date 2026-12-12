@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -61,7 +61,7 @@ describe("accessible dialogs", () => {
     await user.click(trigger);
     expect(screen.getByRole("dialog", { name: "Edit Movie" })).toBeVisible();
     const input = screen.getByRole("textbox", { name: "Movie title" });
-    expect(input).toHaveFocus();
+    await waitFor(() => expect(input).toHaveFocus());
     await user.clear(input);
     await user.click(screen.getByRole("button", { name: "Save Changes" }));
     expect(screen.getByText("Enter a movie title.")).toHaveRole("alert");
@@ -78,13 +78,15 @@ describe("accessible dialogs", () => {
       versionReferenceUrl: null,
       versionRuntime: null,
     });
+    await waitFor(() => expect(trigger).toHaveFocus());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
 
     await user.click(trigger);
+    const reopenedTitle = screen.getByRole("textbox", { name: "Movie title" });
+    await waitFor(() => expect(reopenedTitle).toHaveFocus());
     await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
   });
 
   it("searches again after a title change and updates collection membership", async () => {
@@ -117,18 +119,23 @@ describe("accessible dialogs", () => {
 
     await user.click(screen.getByRole("button", { name: "Open edit" }));
     const title = screen.getByRole("textbox", { name: "Movie title" });
+    await waitFor(() => expect(title).toHaveFocus());
     await user.clear(title);
     await user.type(title, "Candidate Title");
     expect(
       screen.queryByText(/TMDB #[0-9]+ will be checked/),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Search TMDB" }));
+    await user.keyboard("{Enter}");
     const result = await screen.findByRole("button", {
       name: /Authoritative Title/,
     });
-    await user.tab();
-    await user.tab();
-    expect(result).toHaveFocus();
+    const search = screen.getByRole("button", { name: "Search TMDB" });
+    const tmdbId = screen.getByRole("textbox", { name: /TMDB movie ID/ });
+    await waitFor(() => expect(search).toBeEnabled());
+    for (const target of [search, tmdbId, result]) {
+      await user.tab();
+      await waitFor(() => expect(target).toHaveFocus());
+    }
     await user.keyboard("{Enter}");
     expect(
       screen.queryByRole("button", { name: /Authoritative Title/ }),
@@ -139,7 +146,7 @@ describe("accessible dialogs", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Confirmed: Authoritative Title (TMDB #42)",
     );
-    expect(screen.getByRole("status")).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveFocus());
     expect(
       screen.queryByRole("button", { name: "Check ID" }),
     ).not.toBeInTheDocument();

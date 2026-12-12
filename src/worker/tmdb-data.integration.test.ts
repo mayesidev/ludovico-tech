@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withD1Overrides } from "../../test/d1-overrides";
+import { deferred } from "../../test/deferred";
 import { getTmdbMetadataContractId } from "../shared/tmdb-metadata-contract";
 import type { AppEnv } from "./env";
 import type { TmdbMovieResult } from "./tmdb";
@@ -542,26 +543,29 @@ describe("scheduled TMDB enrichment refresh", () => {
     for (let index = 1; index <= 7; index += 1) {
       await insertLinkedMovie(`concurrent-${index}`, 80 + index);
     }
-    let activeRequests = 0;
-    let maximumActiveRequests = 0;
+    const release = deferred();
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
-      activeRequests += 1;
-      maximumActiveRequests = Math.max(maximumActiveRequests, activeRequests);
-      await new Promise((resolve) => setTimeout(resolve, 2));
-      activeRequests -= 1;
+      await release.promise;
       const url = new URL(input instanceof Request ? input.url : input);
       const tmdbId = Number(url.pathname.split("/").at(-1));
       return responseFor(tmdbId);
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    expect(await refreshDueTmdbData(tmdbEnv(), timestamp, 7)).toMatchObject({
+    const refresh = refreshDueTmdbData(tmdbEnv(), timestamp, 7);
+    try {
+      await vi.waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(6);
+      });
+    } finally {
+      release.resolve();
+    }
+    expect(await refresh).toMatchObject({
       attempted: 7,
       failed: 0,
       refreshed: 7,
     });
     expect(fetchMock).toHaveBeenCalledTimes(7);
-    expect(maximumActiveRequests).toBe(6);
   });
 
   it("rolls back every validated snapshot when batch persistence fails", async () => {

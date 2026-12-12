@@ -1,4 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
+import { deferred } from "../test/deferred";
 import { expect, test } from "./fixtures";
 
 const anonymousAuth = { user: null, authenticated: false, local: false };
@@ -11,6 +12,31 @@ async function seedMovie(
   await expect(
     await request.post("/api/movies", { data: { title, ...fields } }),
   ).toBeOK();
+}
+
+async function rollMovie(page: Page, { reducedMotion = false } = {}) {
+  if (reducedMotion) await page.emulateMedia({ reducedMotion: "reduce" });
+  const release = deferred();
+  await page.route(
+    "**/api/roll",
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const reveal = page.getByRole("status");
+  try {
+    await page
+      .getByRole("button", { name: "Roll What’s Next", exact: true })
+      .click();
+    await expect(reveal).toBeVisible();
+    await expect(reveal).toContainText("Rolling...");
+    if (reducedMotion) await expect(reveal).toHaveCSS("animation-name", "none");
+  } finally {
+    release.resolve();
+  }
+  await expect(reveal).toBeHidden();
 }
 
 async function scrollPositionAfterWheel(page: Page, deltaY: number) {
@@ -107,14 +133,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(page).toHaveURL(/\/movies\/[^/]+$/);
     await page.getByRole("link", { name: "Now Showing" }).click();
 
-    await page
-      .getByRole("button", { name: "Roll What’s Next", exact: true })
-      .click();
-    const reveal = page.getByRole("status");
-    await expect(reveal).toContainText("Rolling...");
-    await expect(reveal).toBeHidden({
-      timeout: 5_000,
-    });
+    await rollMovie(page);
 
     const rating = page.getByRole("slider", { name: "Rating" });
     await rating.fill("4");
@@ -164,9 +183,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     await seedMovie(request, "Browser Chapter Three", { collectionName });
     await page.getByRole("link", { name: "Now Showing" }).click();
 
-    await page
-      .getByRole("button", { name: "Roll What’s Next", exact: true })
-      .click();
+    await rollMovie(page);
     await expect(
       page.getByRole("heading", { level: 1, name: "Browser Chapter One" }),
     ).toBeVisible();
@@ -199,12 +216,7 @@ test.describe("Ludovico Tech browser workflows", () => {
       .fill("Back to chapter one");
     await page.getByRole("button", { name: "Rate It" }).click();
 
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.getByRole("button", { name: "Roll What’s Next" }).click();
-    const reveal = page.getByRole("status");
-    await expect(reveal).toBeVisible();
-    await expect(reveal).toHaveCSS("animation-name", "none");
-    await expect(reveal).toBeHidden({ timeout: 5_000 });
+    await rollMovie(page, { reducedMotion: true });
     await expect(
       page.getByRole("heading", { level: 1, name: "Browser Chapter Three" }),
     ).toBeVisible();
@@ -479,10 +491,14 @@ test.describe("Ludovico Tech browser workflows", () => {
     await page.keyboard.press("Enter");
     const result = page.getByRole("button", { name: /Chosen Movie/ });
     await expect(result).toBeVisible();
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
-    await expect(result).toBeFocused();
+    const search = page.getByRole("button", { name: "Search TMDB" });
+    const tmdbId = page.getByRole("textbox", { name: /TMDB movie ID/ });
+    await expect(search).toBeEnabled();
+    await expect(title).toBeFocused();
+    for (const target of [search, tmdbId, result]) {
+      await page.keyboard.press("Tab");
+      await expect(target).toBeFocused();
+    }
     await page.keyboard.press("Enter");
     await expect(page.getByRole("status")).toBeFocused();
     await page.keyboard.press("Tab");
