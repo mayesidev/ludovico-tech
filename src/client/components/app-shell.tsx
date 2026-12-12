@@ -33,7 +33,7 @@ export function AppHeader({
 }: AppHeaderProps) {
   return (
     <header className="relative z-10 border-b border-border-subtle bg-canvas/80">
-      <div className="mx-auto grid min-h-[88px] max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-5 md:grid-cols-[minmax(260px,1fr)_auto_minmax(260px,1fr)] lg:px-8">
+      <div className="mx-auto grid min-h-[88px] max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-5 lg:px-8 xl:grid-cols-[minmax(260px,1fr)_auto_minmax(260px,1fr)]">
         <AppLink
           aria-label="Ludovico Tech home"
           href="/"
@@ -68,7 +68,7 @@ export function AppHeader({
 
         <nav
           aria-label="Primary navigation"
-          className="col-span-2 row-start-2 flex min-h-[50px] items-stretch justify-start overflow-x-auto border-t border-border-subtle md:col-span-1 md:col-start-2 md:row-start-1 md:min-h-[87px] md:justify-center md:overflow-visible md:border-t-0"
+          className="col-span-2 row-start-2 flex min-h-[50px] items-stretch justify-start overflow-x-auto border-t border-border-subtle md:justify-center xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:min-h-[87px] xl:overflow-visible xl:border-t-0"
         >
           <NavButton active={tab === "home"} href="/" onNavigate={onNavigate}>
             Now Showing
@@ -98,7 +98,7 @@ export function AppHeader({
           )}
         </nav>
 
-        <div className="col-start-2 row-start-1 flex items-center gap-2 justify-self-end md:col-start-3">
+        <div className="col-start-2 row-start-1 flex items-center gap-2 justify-self-end xl:col-start-3">
           {action}
           <AuthControls auth={auth} onLogin={onLogin} onLogout={onLogout} />
         </div>
