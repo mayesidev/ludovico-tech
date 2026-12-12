@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -68,7 +75,10 @@ const renderLibrary = (canMutate = true) =>
     />,
   );
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe("movie library", () => {
   it("does not replace a newer page with an out-of-order response", async () => {
@@ -139,6 +149,7 @@ describe("movie library", () => {
   });
 
   it("debounces whole-library search and requests server sorting", async () => {
+    vi.useFakeTimers();
     const load = vi
       .spyOn(api, "library")
       .mockImplementation((query: LibraryQuery) => {
@@ -149,35 +160,36 @@ describe("movie library", () => {
         }
         return Promise.resolve(response([...movies].reverse()));
       });
-    const user = userEvent.setup();
     renderLibrary();
-    await screen.findByText("Alpha Movie");
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByText("Alpha Movie")).toBeVisible();
+    load.mockClear();
 
-    await user.type(
-      screen.getByRole("textbox", { name: "Search movie library" }),
-      "Zulu",
+    const search = screen.getByRole("textbox", {
+      name: "Search movie library",
+    });
+    fireEvent.change(search, { target: { value: "Zu" } });
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    fireEvent.change(search, { target: { value: "Zulu" } });
+    expect(load).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(load).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ page: 1, search: "Zulu" }),
     );
-    await waitFor(() =>
-      expect(load).toHaveBeenLastCalledWith(
-        expect.objectContaining({ page: 1, search: "Zulu" }),
-      ),
-    );
-    expect(await screen.findByText("Zulu Movie")).toBeVisible();
+    expect(screen.getByText("Zulu Movie")).toBeVisible();
     expect(screen.queryByText("Alpha Movie")).not.toBeInTheDocument();
 
-    await user.clear(
-      screen.getByRole("textbox", { name: "Search movie library" }),
+    fireEvent.change(search, { target: { value: "" } });
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(load).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: "" }),
     );
-    await waitFor(() =>
-      expect(load).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: "" }),
-      ),
-    );
-    await user.click(screen.getByRole("button", { name: /Title/ }));
-    await waitFor(() =>
-      expect(load).toHaveBeenLastCalledWith(
-        expect.objectContaining({ direction: "desc", sort: "title" }),
-      ),
+    vi.useRealTimers();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: /Title/ }));
+    expect(load).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: "desc", sort: "title" }),
     );
     expect(screen.getByRole("columnheader", { name: /Title/ })).toHaveAttribute(
       "aria-sort",

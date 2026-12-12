@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { normalizeCollectionName } from "../src/shared/normalize-collection-name";
+import { createCatalogDatabase } from "../test/catalog-database";
 import {
   COLLECTION_BACKFILL_MAX_BUFFER,
   parseCollectionBackfillArguments,
@@ -13,10 +14,6 @@ import {
 } from "./collection-name-backfill";
 import { Buffer } from "./node-buffer";
 
-const migrations = () =>
-  readdirSync("migrations")
-    .filter((name) => name.endsWith(".sql"))
-    .sort();
 const options = () =>
   parseCollectionBackfillArguments([
     "--environment",
@@ -42,18 +39,14 @@ const importOutput = `├ Checking if file needs uploading
 │
 ${JSON.stringify([{ success: true, results: [{ "Rows written": 1 }] }])}`;
 const createDatabase = () => {
-  const database = new DatabaseSync(":memory:");
-  for (const name of migrations())
-    database.exec(readFileSync(`migrations/${name}`, "utf8"));
+  const database = createCatalogDatabase();
   database.exec(`INSERT INTO collections (id, name, name_key, created_at, updated_at)
     VALUES ('private-id', '東宝', '', '2026-08-01', '2026-08-01');`);
   return database;
 };
 const queryOutput = (database: DatabaseSync, args: string[]) => {
   const command = args[args.indexOf("--command") + 1];
-  const results = command.includes("d1_migrations")
-    ? migrations().map((name) => ({ name }))
-    : database.prepare(command).all();
+  const results = database.prepare(command).all();
   return JSON.stringify([{ success: true, results }]);
 };
 

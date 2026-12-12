@@ -45,6 +45,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@actions/expressions": "0.3.62",
     "@babel/core": "8.1.5",
     "@cloudflare/vite-plugin": "1.72.1",
     "@cloudflare/vitest-plugin": "1.10.3",
@@ -81,6 +82,7 @@
     "eslint-plugin-react-refresh": "0.5.8",
     "eslint-plugin-testing-library": "7.16.3",
     "globals": "17.15.0",
+    "js-yaml": "5.5.0",
     "jsdom": "31.0.1",
     "jsonc-parser": "3.3.1",
     "postcss": "8.5.34",

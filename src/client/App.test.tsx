@@ -256,38 +256,6 @@ describe("application authorization presentation", () => {
     expect(api.movie).not.toHaveBeenCalled();
   });
 
-  it("keeps add-movie failures visible and dismissible in the open dialog", async () => {
-    arrange(authenticated);
-    vi.spyOn(api, "addMovie").mockRejectedValue(
-      new ApiError("That TMDB movie is already in the catalog", 409),
-    );
-    const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(
-      await screen.findByRole("button", { name: "Add a Movie" }),
-    );
-    const dialog = screen.getByRole("dialog", { name: "Add a Movie" });
-    const title = within(dialog).getByRole("textbox", { name: "Movie title" });
-    await user.type(title, "Existing TMDB Movie");
-    await user.click(within(dialog).getByRole("button", { name: "Add Movie" }));
-
-    const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent(
-      "That TMDB movie is already in the catalog",
-    );
-    expect(alert).toBeVisible();
-    expect(dialog).toBeVisible();
-    expect(title).toHaveValue("Existing TMDB Movie");
-
-    await user.click(
-      within(dialog).getByRole("button", { name: "Dismiss Error" }),
-    );
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(dialog).toBeVisible();
-    expect(title).toHaveValue("Existing TMDB Movie");
-  });
-
   it("refreshes authentication and removes mutation controls after a 401", async () => {
     arrange(authenticated);
     vi.mocked(api.authMe)

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Movie } from "../api";
@@ -23,7 +23,7 @@ const movie: Movie = {
 };
 
 describe("delete movie confirmation", () => {
-  it("starts on the safe action and requires explicit confirmation", async () => {
+  it("requires explicit confirmation to delete", async () => {
     const onClose = vi.fn();
     const onConfirm = vi.fn();
     const user = userEvent.setup();
@@ -39,15 +39,13 @@ describe("delete movie confirmation", () => {
     expect(
       screen.getByRole("dialog", { name: "Delete Unwatched Movie?" }),
     ).toBeVisible();
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Keep Movie" })).toHaveFocus(),
-    );
+    expect(onConfirm).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Delete Movie" }));
     expect(onConfirm).toHaveBeenCalledOnce();
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("closes with Escape without confirming", async () => {
+  it("closes without confirming when the user keeps the movie", async () => {
     const onClose = vi.fn();
     const onConfirm = vi.fn();
     const user = userEvent.setup();
@@ -60,7 +58,7 @@ describe("delete movie confirmation", () => {
       />,
     );
 
-    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Keep Movie" }));
     expect(onClose).toHaveBeenCalledOnce();
     expect(onConfirm).not.toHaveBeenCalled();
   });

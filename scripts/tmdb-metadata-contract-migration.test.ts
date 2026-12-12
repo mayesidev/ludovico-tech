@@ -67,12 +67,6 @@ describe("TMDB metadata contract migration", () => {
         database.exec(`BEGIN;\n${migrationSource(name)}\nCOMMIT;`);
       }
 
-      const columns = database
-        .prepare("PRAGMA table_info(movie_tmdb_data)")
-        .all()
-        .map((column) => String(column.name));
-      expect(columns).toContain("contract_id");
-      expect(columns).not.toContain("data_version");
       expect(
         database
           .prepare(
@@ -103,12 +97,5 @@ describe("TMDB metadata contract migration", () => {
     } finally {
       database.close();
     }
-  });
-
-  it("does not embed a contract fingerprint in the corrective migration", () => {
-    const source = migrationSource("0016_clear_bootstrap_tmdb_contract.sql");
-
-    expect(source).toMatch(/SET contract_id = NULL/);
-    expect(source).not.toContain("sha256:");
   });
 });

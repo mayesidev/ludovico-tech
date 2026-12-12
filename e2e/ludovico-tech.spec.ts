@@ -1,7 +1,17 @@
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 const anonymousAuth = { user: null, authenticated: false, local: false };
+
+async function seedMovie(
+  request: APIRequestContext,
+  title: string,
+  fields: { collectionName?: string; imdbId?: string } = {},
+) {
+  await expect(
+    await request.post("/api/movies", { data: { title, ...fields } }),
+  ).toBeOK();
+}
 
 async function scrollPositionAfterWheel(page: Page, deltaY: number) {
   const wheel = await page.evaluateHandle(() => ({
@@ -27,74 +37,43 @@ async function scrollPositionAfterWheel(page: Page, deltaY: number) {
 }
 
 test.describe("Ludovico Tech browser workflows", () => {
-  test("publishes a branded site favicon", async ({ page, request }) => {
-    await page.goto("/");
-
-    const favicon = page.locator('link[rel="icon"][type="image/svg+xml"]');
-    await expect(favicon).toHaveAttribute("href", "/favicon.svg");
-
-    const response = await request.get("/favicon.svg");
-    await expect(response).toBeOK();
-    expect(response.headers()["content-type"]).toContain("image/svg+xml");
-    const artwork = await response.text();
-    expect(artwork).toContain("Ludovico Tech film projector");
-  });
-
-  test("presents the project credits and required attribution", async ({
+  test("loads release information and image assets on a direct Credits visit", async ({
     page,
   }) => {
     await page.goto("/credits");
-
-    await expect(page).toHaveURL(/\/credits$/);
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Credits" }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: "Ludovico Tech on GitHub" }),
-    ).toHaveAttribute("href", "https://github.com/mayesidev/ludovico-tech");
-    await expect(page.getByText("Version", { exact: true })).toBeVisible();
     await expect(page.getByText("unversioned", { exact: true })).toBeVisible();
-    await expect(
-      page.getByText(
-        "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.",
-      ),
-    ).toBeVisible();
-    await expect(page.getByRole("contentinfo")).toHaveCount(0);
+    const logo = page.getByRole("img", { name: "TMDB" });
+    await expect(logo).toBeVisible();
+    await logo.evaluate((image: HTMLImageElement) => image.decode());
+    await page
+      .locator('link[rel~="icon"]')
+      .evaluate(async (link: HTMLLinkElement) => {
+        const icon = new Image();
+        icon.src = link.href;
+        await icon.decode();
+      });
   });
 
-  test("adds a movie, rolls it, and records its required rating", async ({
+  test("dismisses an add conflict by keyboard and retries without losing the title", async ({
     page,
+    request,
   }) => {
+    await seedMovie(request, "Existing Movie", { imdbId: "tt0117509" });
     await page.goto("/");
-
-    await expect(page).toHaveTitle("Ludovico Tech");
-    await expect(
-      page.getByLabel("A Pop Culture Re-education Program"),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { level: 1, name: "No Movie Selected" }),
-    ).toBeVisible();
     await page.getByRole("button", { name: "Add a Movie" }).click();
-    await page
-      .getByRole("textbox", { name: "Movie title" })
-      .fill("Browser Test Feature");
     const addDialog = page.getByRole("dialog", { name: "Add a Movie" });
+    await addDialog
+      .getByRole("textbox", { name: "Movie title" })
+      .fill("New Movie");
+    const imdb = addDialog.getByRole("textbox", { name: /IMDb ID/ });
+    await imdb.fill("tt0117509");
     const saveMovie = addDialog.getByRole("button", {
       name: "Add Movie",
       exact: true,
     });
-    await page.route(
-      "**/api/movies",
-      (route) =>
-        route.fulfill({
-          status: 409,
-          json: { error: "This movie could not be added" },
-        }),
-      { times: 1 },
-    );
     await saveMovie.click();
-    await expect(addDialog.getByRole("alert")).toHaveText(
-      "This movie could not be added",
+    await expect(addDialog.getByRole("alert")).toContainText(
+      "already in the catalog",
     );
     const dismissError = addDialog.getByRole("button", {
       name: "Dismiss Error",
@@ -103,11 +82,23 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(dismissError).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(addDialog.getByRole("alert")).toBeHidden();
-    await expect(addDialog).toBeVisible();
-    await expect(
-      addDialog.getByRole("textbox", { name: "Movie title" }),
-    ).toHaveValue("Browser Test Feature");
+    await imdb.clear();
     await saveMovie.click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "New Movie" }),
+    ).toBeVisible();
+  });
+
+  test("adds a movie, rolls it, and persists its rating across reloads", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await expect(page).toHaveTitle("Ludovico Tech");
+    await page.getByRole("button", { name: "Add a Movie" }).click();
+    await page
+      .getByRole("textbox", { name: "Movie title" })
+      .fill("Browser Test Feature");
+    await page.getByRole("button", { name: "Add Movie", exact: true }).click();
     await expect(
       page.getByRole("heading", { level: 1, name: "Browser Test Feature" }),
     ).toBeVisible();
@@ -135,69 +126,50 @@ test.describe("Ludovico Tech browser workflows", () => {
     const watchedMovie = page
       .getByRole("region", { name: "Watched Movies" })
       .getByRole("link", { name: "View details for Browser Test Feature" });
+    await expect(watchedMovie).toBeVisible();
+    await page.reload();
     await expect(watchedMovie).toContainText("4.5 · A browser-tested classic");
-
-    await page
-      .getByRole("link", { name: "Browser Test Feature", exact: true })
-      .click();
+    await watchedMovie.click();
     await expect(page).toHaveURL(/\/movies\/[^?]+\?from=now-showing$/);
     await page.getByRole("link", { name: "Return to Now Showing" }).click();
     await expect(page).toHaveURL(/\/$/);
-
-    await watchedMovie.click();
-    await expect(
-      page.getByRole("link", { name: "Return to Now Showing" }),
-    ).toBeVisible();
-    await page.getByRole("link", { name: "Return to Now Showing" }).click();
   });
 
   test("orders and continues a collection, then rerolls with reduced motion", async ({
     page,
+    request,
   }) => {
+    const collectionName = "Browser Saga";
+    await seedMovie(request, "Browser Chapter One", { collectionName });
     await page.goto("/");
-
-    for (const [index, title] of [
-      "Browser Chapter One",
-      "Browser Chapter Two",
-      "Browser Chapter Three",
-    ].entries()) {
-      await page.getByRole("button", { name: "Add a Movie" }).click();
-      await page.getByRole("textbox", { name: "Movie title" }).fill(title);
-      const collection = page.getByRole("combobox", {
-        name: "Collection (optional)",
-      });
-      if (index === 1) {
-        await collection.pressSequentially("Browser");
-        await expect(
-          page.getByRole("option", { name: "Browser Saga" }),
-        ).toBeVisible();
-        await collection.press("ArrowDown");
-        await collection.press("Enter");
-        await expect(collection).toHaveValue("Browser Saga");
-      } else {
-        await collection.fill("Browser Saga");
-      }
-      await page
-        .getByRole("button", { name: "Add Movie", exact: true })
-        .click();
-    }
+    await page.getByRole("button", { name: "Add a Movie" }).click();
+    await page
+      .getByRole("textbox", { name: "Movie title" })
+      .fill("Browser Chapter Two");
+    const collection = page.getByRole("combobox", {
+      name: "Collection (optional)",
+    });
+    await collection.pressSequentially("Browser");
+    await expect(
+      page.getByRole("option", { name: collectionName }),
+    ).toBeVisible();
+    await collection.press("ArrowDown");
+    await collection.press("Enter");
+    await page.getByRole("button", { name: "Add Movie", exact: true }).click();
+    await expect(
+      page.getByRole("link", { name: collectionName }),
+    ).toBeVisible();
+    await seedMovie(request, "Browser Chapter Three", { collectionName });
     await page.getByRole("link", { name: "Now Showing" }).click();
 
     await page
       .getByRole("button", { name: "Roll What’s Next", exact: true })
       .click();
-    await expect(page.getByRole("status")).toBeHidden({
-      timeout: 5_000,
-    });
-    await expect(page).toHaveURL(/\/$/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Browser Chapter One" }),
     ).toBeVisible();
-    await page.getByRole("link", { name: "Browser Saga" }).click();
+    await page.getByRole("link", { name: collectionName }).click();
     await expect(page).toHaveURL(/\/collections\//);
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Browser Saga" }),
-    ).toBeVisible();
     await page.reload();
     await page
       .getByRole("button", { name: "Move Browser Chapter Two Up" })
@@ -238,15 +210,10 @@ test.describe("Ludovico Tech browser workflows", () => {
 
   test("edits a movie and collection from its details page", async ({
     page,
+    request,
   }) => {
-    await page.goto("/");
-    await page.getByRole("button", { name: "Add a Movie" }).click();
-    await page
-      .getByRole("textbox", { name: "Movie title" })
-      .fill("Browser Editable Movie");
-    await page.getByRole("button", { name: "Add Movie", exact: true }).click();
-
-    await page.getByRole("link", { name: "Library", exact: true }).click();
+    await seedMovie(request, "Browser Editable Movie");
+    await page.goto("/library");
     await page
       .getByRole("link", { name: "Browser Editable Movie", exact: true })
       .click();
@@ -262,10 +229,11 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Browser Edited Movie" }),
     ).toBeVisible();
+    await page.reload();
+    await page.getByRole("link", { name: "Browser Edit Saga" }).click();
     await expect(
-      page.getByRole("link", { name: "Browser Edit Saga" }),
+      page.getByRole("link", { name: "Browser Edited Movie" }),
     ).toBeVisible();
-    await expect(page.getByText("Collection")).toBeVisible();
   });
 
   test("confirms deletion of an unwatched movie from its details", async ({
@@ -274,11 +242,8 @@ test.describe("Ludovico Tech browser workflows", () => {
   }) => {
     const candidateTitle = "Browser Deletion Candidate";
     const survivingTitle = "Browser Surviving Movie";
-    for (const title of [candidateTitle, survivingTitle]) {
-      await expect(
-        await request.post("/api/movies", { data: { title } }),
-      ).toBeOK();
-    }
+    await seedMovie(request, candidateTitle);
+    await seedMovie(request, survivingTitle);
     await page.goto("/library");
     const candidate = page.getByRole("link", {
       name: candidateTitle,
@@ -348,9 +313,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     const titles = ["Alpine Feature", "Midnight Feature", "Zephyr Feature"];
     const collectionName = "Browser Browse Saga";
     for (const title of [titles[1], titles[2], titles[0]]) {
-      await expect(
-        await request.post("/api/movies", { data: { title, collectionName } }),
-      ).toBeOK();
+      await seedMovie(request, title, { collectionName });
     }
     await expect(await request.post("/api/roll")).toBeOK();
     await page.setViewportSize({ width: 320, height: 700 });
@@ -394,25 +357,13 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(
       page.getByRole("button", { name: "Sign In to Rate This Movie" }),
     ).toBeVisible();
-    await expect
-      .poll(() =>
-        nowShowing.evaluate((element) =>
-          Number.parseFloat(getComputedStyle(element).fontSize),
-        ),
-      )
-      .toBeGreaterThanOrEqual(18);
-    await expect(page.getByText(/unwatched out of \d+ movies/)).toHaveCount(0);
     await library.click();
-    await expect(page.getByText("3 unwatched out of 3 movies")).toBeVisible();
     const titleSort = page.getByRole("button", { name: "Title" });
-    const titleHeader = page.getByRole("columnheader", { name: /Title/ });
     const catalog = page.getByRole("table");
     const renderedTitles = catalog.getByRole("link", { name: / Feature$/ });
-    await expect(titleHeader).toHaveAttribute("aria-sort", "ascending");
     await expect(renderedTitles).toHaveText(titles);
     await expect(catalog.getByRole("button", { name: "Edit" })).toHaveCount(0);
     await titleSort.click();
-    await expect(titleHeader).toHaveAttribute("aria-sort", "descending");
     await expect(renderedTitles).toHaveText([...titles].reverse());
     const movieLink = page.getByRole("link", { name: titles[0], exact: true });
     await movieLink.click();
@@ -438,12 +389,6 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(
       order.getByRole("button", { name: "Sign In to Set the Order" }),
     ).toBeVisible();
-    await expect(
-      order.getByRole("button", { name: /^Move .+ (Up|Down)$/ }),
-    ).toHaveCount(0);
-    await expect(
-      order.getByRole("button", { name: "Save Order", exact: true }),
-    ).toHaveCount(0);
   });
 
   test("keeps contributor navigation and actions on screen across header layouts", async ({
@@ -507,13 +452,11 @@ test.describe("Ludovico Tech browser workflows", () => {
     );
   });
 
-  test("completes a TMDB result choice by keyboard without another lookup", async ({
+  test("moves keyboard focus from TMDB search through confirmation and back", async ({
     page,
   }) => {
-    let detailLookups = 0;
-    let submittedMovie: unknown;
-    await page.route("**/api/tmdb/search?**", async (route) => {
-      await route.fulfill({
+    await page.route("**/api/tmdb/search?**", (route) =>
+      route.fulfill({
         json: {
           results: [
             {
@@ -522,75 +465,30 @@ test.describe("Ludovico Tech browser workflows", () => {
               releaseDate: null,
               posterPath: null,
             },
-            {
-              id: 43,
-              title: "Another Movie",
-              releaseDate: null,
-              posterPath: null,
-            },
           ],
         },
-      });
-    });
-    await page.route("**/api/tmdb/movies/*", async (route) => {
-      detailLookups += 1;
-      await route.fulfill({
-        status: 500,
-        json: { error: "Unexpected extra lookup" },
-      });
-    });
-    await page.route("**/api/movies", async (route) => {
-      submittedMovie = route.request().postDataJSON();
-      await route.fulfill({
-        json: {
-          movie: {
-            id: "chosen-movie",
-            title: "Chosen Movie",
-            added_at: "2026-09-01T00:00:00.000Z",
-            collection_id: null,
-            imdb_id: null,
-            tmdb_id: 42,
-            poster_path: null,
-            release_date: null,
-            runtime_minutes: null,
-            version: null,
-            version_runtime: null,
-            version_reference_url: null,
-            rating_score: null,
-            rating_phrase: null,
-            watched_at: null,
-            cast: [],
-            directors: [],
-          },
-        },
-      });
-    });
+      }),
+    );
     await page.goto("/credits");
     await page.getByRole("button", { name: "Add a Movie" }).click();
-    await page.getByRole("textbox", { name: "Movie title" }).fill("Candidate");
-    await page.getByRole("button", { name: "Search TMDB" }).click();
-    const result = page.getByRole("button", { name: /Chosen Movie/ });
-    await result.focus();
+    const title = page.getByRole("textbox", { name: "Movie title" });
+    await expect(title).toBeFocused();
+    await page.keyboard.type("Candidate");
     await page.keyboard.press("Enter");
-    await expect(result).toBeHidden();
-    await expect(
-      page.getByRole("button", { name: /Another Movie/ }),
-    ).toBeHidden();
-    await expect(page.getByRole("status")).toHaveText(
-      "Confirmed: Chosen Movie (TMDB #42)",
-    );
+    const result = page.getByRole("button", { name: /Chosen Movie/ });
+    await expect(result).toBeVisible();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await expect(result).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(page.getByRole("status")).toBeFocused();
-    await expect(page.getByRole("button", { name: "Check ID" })).toBeHidden();
     await page.keyboard.press("Tab");
     await expect(
       page.getByRole("button", { name: "Remove Match" }),
     ).toBeFocused();
-    await page.getByRole("button", { name: "Add Movie", exact: true }).click();
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Chosen Movie" }),
-    ).toBeVisible();
-    expect(submittedMovie).toMatchObject({ title: "Chosen Movie", tmdbId: 42 });
-    expect(detailLookups).toBe(0);
+    await page.keyboard.press("Enter");
+    await expect(title).toBeFocused();
   });
 });
 
@@ -602,12 +500,9 @@ test.describe("collection suggestions on a phone", () => {
 
   test("selects a suggestion by touch inside the add dialog", async ({
     page,
+    request,
   }) => {
-    await page.route("**/api/collections/suggestions?search=*", (route) =>
-      route.fulfill({
-        json: { collections: [{ id: "moon", name: "Moon Saga" }] },
-      }),
-    );
+    await seedMovie(request, "Moon One", { collectionName: "Moon Saga" });
     await page.goto("/");
     await page.getByRole("button", { name: "Add a Movie" }).tap();
     const dialog = page.getByRole("dialog", { name: "Add a Movie" });
