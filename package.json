@@ -89,7 +89,7 @@
     "prettier": "3.10.2",
     "prettier-plugin-organize-imports": "4.3.0",
     "prettier-plugin-tailwindcss": "0.8.1",
-    "semantic-release": "26.0.1",
+    "semantic-release": "26.0.2",
     "tailwind-csstree": "0.4.4",
     "tailwindcss": "4.3.5",
     "tsx": "4.23.15",
