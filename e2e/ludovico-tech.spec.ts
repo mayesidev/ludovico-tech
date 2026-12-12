@@ -1,5 +1,4 @@
 import type { APIRequestContext, Page } from "@playwright/test";
-import { deferred } from "../test/deferred";
 import { expect, test } from "./fixtures";
 
 const anonymousAuth = { user: null, authenticated: false, local: false };
@@ -16,7 +15,7 @@ async function seedMovie(
 
 async function rollMovie(page: Page, { reducedMotion = false } = {}) {
   if (reducedMotion) await page.emulateMedia({ reducedMotion: "reduce" });
-  const release = deferred();
+  const release = Promise.withResolvers();
   await page.route(
     "**/api/roll",
     async (route) => {
@@ -34,7 +33,7 @@ async function rollMovie(page: Page, { reducedMotion = false } = {}) {
     await expect(reveal).toContainText("Rolling...");
     if (reducedMotion) await expect(reveal).toHaveCSS("animation-name", "none");
   } finally {
-    release.resolve();
+    release.resolve(undefined);
   }
   await expect(reveal).toBeHidden();
 }

@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withD1Overrides } from "../../test/d1-overrides";
-import { deferred } from "../../test/deferred";
 import { getTmdbMetadataContractId } from "../shared/tmdb-metadata-contract";
 import type { AppEnv } from "./env";
 import type { TmdbMovieResult } from "./tmdb";
@@ -543,7 +542,7 @@ describe("scheduled TMDB enrichment refresh", () => {
     for (let index = 1; index <= 7; index += 1) {
       await insertLinkedMovie(`concurrent-${index}`, 80 + index);
     }
-    const release = deferred();
+    const release = Promise.withResolvers();
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       await release.promise;
       const url = new URL(input instanceof Request ? input.url : input);
@@ -558,7 +557,7 @@ describe("scheduled TMDB enrichment refresh", () => {
         expect(fetchMock).toHaveBeenCalledTimes(6);
       });
     } finally {
-      release.resolve();
+      release.resolve(undefined);
     }
     expect(await refresh).toMatchObject({
       attempted: 7,
