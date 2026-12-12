@@ -1,7 +1,14 @@
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import { load } from "js-yaml";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  mkdtempDisposableSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseCollectionBackfillArguments } from "./backfill-collection-names";
 
@@ -11,6 +18,7 @@ interface Step {
   id?: string;
   if?: string;
   env?: Record<string, string>;
+  with?: Record<string, string | boolean>;
   "continue-on-error"?: boolean | string;
 }
 
@@ -18,6 +26,7 @@ interface Job extends Step {
   environment?: string;
   steps?: Step[];
   needs?: string[];
+  strategy?: { matrix?: { target?: string[] } };
 }
 
 const directory = ".github/workflows";
@@ -59,8 +68,13 @@ const enabled = (
   failed = false,
 ) => evaluate(step.if ?? "success()", context, failed) === "true";
 
-const runShell = (script: string, env: Record<string, string>) => {
+const runShell = (
+  script: string,
+  env: Record<string, string>,
+  cwd?: string,
+) => {
   const result = spawnSync("/bin/bash", ["-e", "-c", script], {
+    cwd,
     encoding: "utf8",
     env: { PATH: "", ...env },
     timeout: 5000,
@@ -83,6 +97,27 @@ describe("workflow safety", () => {
         }
       }
     }
+  });
+
+  it("blocks risky dependency changes before installing PR dependencies", () => {
+    const { application } = workflow("ci.yml").jobs;
+    const steps = application.steps ?? [];
+    const review = steps.find((step) =>
+      step.uses?.startsWith("actions/dependency-review-action@"),
+    );
+    if (!review) throw new Error("Missing dependency review");
+    const github = { event_name: "pull_request" };
+    expect(enabled(application, { github })).toBe(true);
+    expect(enabled(review, { github })).toBe(true);
+    expect(steps.indexOf(review)).toBeLessThan(
+      steps.findIndex((step) => /\bpnpm install\b/.test(step.run ?? "")),
+    );
+    expect(review["continue-on-error"]).toBeFalsy();
+    expect(review.with?.["warn-only"]).toBeFalsy();
+    expect(review.with?.["fail-on-severity"]).toBe("moderate");
+    expect(
+      String(review.with?.["fail-on-scopes"]).split(/,\s*/).sort(),
+    ).toEqual(["development", "runtime", "unknown"]);
   });
 
   it.each([
@@ -139,6 +174,134 @@ describe("workflow safety", () => {
       expect(enabled(release, { github })).toBe(publish);
     },
   );
+});
+
+describe("security audits", () => {
+  const { dependencies, runtime } = workflow("security.yml").jobs;
+  const deployed = workflow("deployment-audit.yml").jobs[
+    "deployed-dependencies"
+  ];
+  const github = {
+    repository: "mayesidev/ludovico-tech",
+    ref: "refs/heads/main",
+    event_name: "schedule",
+  };
+
+  it("keeps repository scans available in forks without probing upstream sites", () => {
+    const fork = { github: { ...github, repository: "another/ludovico-tech" } };
+    expect(enabled(dependencies, fork)).toBe(true);
+    expect(enabled(runtime, fork)).toBe(true);
+    expect(enabled(deployed, fork)).toBe(false);
+    expect(enabled(deployed, { github })).toBe(true);
+    expect(
+      enabled(deployed, { github: { ...github, ref: "refs/heads/topic" } }),
+    ).toBe(false);
+    expect([...(deployed.strategy?.matrix?.target ?? [])].sort()).toEqual([
+      "production",
+      "production-family-bonding",
+    ]);
+  });
+
+  it.each([
+    ["main", 0],
+    ["main", 42],
+    ["production", 0],
+    ["production", 42],
+    ["production-family-bonding", 42],
+  ] as const)(
+    "audits the %s lockfile and propagates exit code %i",
+    (target, status) => {
+      const job = target === "main" ? dependencies : deployed;
+      const audit = job.steps?.find((step) =>
+        /\bpnpm audit\b/.test(step.run ?? ""),
+      );
+      if (!audit?.run) throw new Error("Missing dependency audit");
+      const context = { github, matrix: { target } };
+      expect(enabled(audit, context)).toBe(true);
+      expect(audit["continue-on-error"]).toBeFalsy();
+      expect(job["continue-on-error"]).toBeFalsy();
+      using workspace = mkdtempDisposableSync(join(tmpdir(), "audit-"));
+      writeFileSync(join(workspace.path, "pnpm-lock.yaml"), "main");
+      const result = runShell(
+        `
+          node() {
+            [[ "$1" == scripts/deployed-revision.ts && "$2" == "$EXPECTED_TARGET" ]] || return 2
+            echo "$RELEASE_SHA"
+          }
+          git() {
+            [[ "$1" == show && "$2" == "$RELEASE_SHA:pnpm-lock.yaml" ]] || return 3
+            echo released
+          }
+          pnpm() {
+            printf 'audited %s: %s\\n' "$(<pnpm-lock.yaml)" "$*"
+            return "$AUDIT_STATUS"
+          }
+          ${audit.run}`,
+        {
+          PATH: "/usr/bin:/bin",
+          AUDIT_STATUS: String(status),
+          EXPECTED_TARGET: target,
+          RELEASE_SHA: "a".repeat(40),
+          RUNNER_TEMP: workspace.path,
+          GITHUB_WORKSPACE: workspace.path,
+          GITHUB_STEP_SUMMARY: join(workspace.path, "summary"),
+          TARGET: audit.env?.TARGET ? evaluate(audit.env.TARGET, context) : "",
+        },
+        workspace.path,
+      );
+      const lockfile = target === "main" ? "main" : "released";
+      expect(result.stdout).toContain(
+        `audited ${lockfile}: audit --prod --audit-level moderate`,
+      );
+      expect(result.status).toBe(status);
+    },
+  );
+
+  it.each([
+    ["matching binary", "26.14.0", "26.14.0", 0],
+    ["wrong version", "26.13.0", "26.14.0", 1],
+    ["wrong CPE", "26.14.0", "26.13.0", 1],
+    ["empty inventory", null, null, 1],
+  ] as const)("Node inventory: %s", (_, version, cpeVersion, status) => {
+    const steps = runtime.steps ?? [];
+    const inventory = steps.find((step) =>
+      step.uses?.startsWith("anchore/sbom-action@"),
+    );
+    const scan = steps.find((step) =>
+      step.uses?.startsWith("anchore/scan-action@"),
+    );
+    const output = inventory?.with?.["output-file"];
+    if (!inventory || !scan || typeof output !== "string")
+      throw new Error("Missing inventory or scan");
+    expect(scan.with?.sbom).toBe(output);
+    const gate = steps
+      .slice(steps.indexOf(inventory) + 1, steps.indexOf(scan))
+      .find((step) => step.run);
+    if (!gate?.run) throw new Error("Missing inventory gate before scan");
+    expect(enabled(gate, { github })).toBe(true);
+    expect(gate["continue-on-error"]).toBeFalsy();
+    expect(enabled(scan, { github })).toBe(true);
+    expect(enabled(scan, { github }, true)).toBe(false);
+    using workspace = mkdtempDisposableSync(join(tmpdir(), "inventory-"));
+    writeFileSync(join(workspace.path, ".node-version"), "26.14.0\n");
+    const binary = {
+      name: "node",
+      type: "binary",
+      version,
+      cpes: [{ cpe: `cpe:2.3:a:nodejs:node.js:${cpeVersion}:*:*:*:*:*:*:*` }],
+    };
+    writeFileSync(
+      join(workspace.path, output),
+      JSON.stringify({ artifacts: version ? [binary] : [] }),
+    );
+    const result = runShell(
+      gate.run,
+      { PATH: process.env.PATH ?? "" },
+      workspace.path,
+    );
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(status);
+  });
 });
 
 describe.each([
