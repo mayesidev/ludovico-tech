@@ -82,7 +82,9 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(dismissError).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(addDialog.getByRole("alert")).toBeHidden();
+    await imdb.click();
     await imdb.clear();
+    await expect(imdb).toHaveValue("");
     await saveMovie.click();
     await expect(
       page.getByRole("heading", { level: 1, name: "New Movie" }),
@@ -288,9 +290,9 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(confirmation).toBeHidden();
     await expect(deleteTrigger).toBeFocused();
     const unlockedScroll = await page.evaluate(() => window.scrollY);
-    expect(await scrollPositionAfterWheel(page, -600)).toBeLessThan(
-      unlockedScroll,
-    );
+    await expect
+      .poll(() => scrollPositionAfterWheel(page, -600))
+      .toBeLessThan(unlockedScroll);
 
     await deleteTrigger.click();
     await confirmation.getByRole("button", { name: "Delete Movie" }).click();
