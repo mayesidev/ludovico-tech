@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { withD1Overrides } from "../../test/d1-overrides";
+import { pauseNextBatch } from "../../test/d1-overrides";
 import type { AppEnv } from "./env";
 import type { TmdbMovieResult } from "./tmdb";
 import { replaceTmdbDataStatements } from "./tmdb-data";
@@ -74,40 +74,9 @@ const saved = () =>
    LEFT JOIN collections ON collections.id = collection_memberships.collection_id
    WHERE movies.id = 'movie'`,
   ).first();
-const deferred = <T>() => {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-};
-const pauseNextBatch = () => {
-  const entered = deferred<undefined>();
-  const released = deferred<undefined>();
-  let paused = false;
-  return {
-    entered: entered.promise,
-    release: () => {
-      released.resolve(undefined);
-    },
-    bindings: {
-      ...bindings(),
-      DB: withD1Overrides(env.DB, {
-        batch: async <T>(statements: D1PreparedStatement[]) => {
-          if (!paused) {
-            paused = true;
-            entered.resolve(undefined);
-            await released.promise;
-          }
-          return env.DB.batch<T>(statements);
-        },
-      }),
-    },
-  };
-};
 const pauseProvider = () => {
-  const entered = deferred<undefined>();
-  const result = deferred<Response>();
+  const entered = Promise.withResolvers<undefined>();
+  const result = Promise.withResolvers<Response>();
   vi.stubGlobal(
     "fetch",
     vi.fn(() => {
@@ -210,7 +179,7 @@ describe("partial movie edits", () => {
     },
   ])("$name", async ({ linked, first, second, expected }) => {
     await seed(linked);
-    const barrier = pauseNextBatch();
+    const barrier = pauseNextBatch(bindings());
     const pending = patch(first, barrier.bindings);
     await barrier.entered;
     expect((await patch(second)).status).toBe(200);
@@ -300,8 +269,8 @@ describe("partial movie edits", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(timestamp);
     await seed(true);
-    const entered = deferred<undefined>();
-    const result = deferred<Response>();
+    const entered = Promise.withResolvers<undefined>();
+    const result = Promise.withResolvers<Response>();
     vi.stubGlobal(
       "fetch",
       vi
@@ -353,7 +322,7 @@ describe("partial movie edits", () => {
     "rolls back an edit whose required version state changed: $name",
     async ({ first, second }) => {
       await seed(true);
-      const barrier = pauseNextBatch();
+      const barrier = pauseNextBatch(bindings());
       const pending = patch(
         { ...first, imdbId: "tt1000001", collectionName: "Must roll back" },
         barrier.bindings,

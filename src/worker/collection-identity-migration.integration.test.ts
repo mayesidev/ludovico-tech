@@ -21,14 +21,6 @@ const restorePriorNames = () =>
     ),
     env.DB.prepare("DROP TABLE collection_name_backfill"),
   ]);
-const deferred = () => {
-  let resolve!: () => void;
-  const promise = new Promise<void>((complete) => {
-    resolve = complete;
-  });
-  return { promise, resolve };
-};
-
 describe("D1 collection identity cutover", () => {
   it("rejects a paused legacy collection creation batch after the column rename", async () => {
     await restorePriorNames();
@@ -44,10 +36,10 @@ describe("D1 collection identity cutover", () => {
         "INSERT INTO collection_movies (collection_id, movie_id, position) VALUES ('old-collection', 'old-movie', 1)",
       ),
     ];
-    const resume = deferred();
+    const resume = Promise.withResolvers<undefined>();
     const pending = resume.promise.then(() => env.DB.batch(statements));
     await applyCutover();
-    resume.resolve();
+    resume.resolve(undefined);
     await expect(pending).rejects.toThrow();
     expect(
       await env.DB.prepare("SELECT id FROM collections").all(),
@@ -81,7 +73,7 @@ describe("D1 collection identity cutover", () => {
         "INSERT INTO collection_movies (collection_id, movie_id, position) VALUES (?, 'old-movie', 1)",
       ).bind(collection.id),
     ];
-    const resume = deferred();
+    const resume = Promise.withResolvers<undefined>();
     const pending = resume.promise.then(() => env.DB.batch(statements));
     await applyCutover();
     await env.DB.prepare(
@@ -89,7 +81,7 @@ describe("D1 collection identity cutover", () => {
     )
       .bind(collection.id)
       .run();
-    resume.resolve();
+    resume.resolve(undefined);
     await expect(pending).rejects.toThrow();
     expect(await env.DB.prepare("SELECT id FROM movies").all()).toMatchObject({
       results: [],

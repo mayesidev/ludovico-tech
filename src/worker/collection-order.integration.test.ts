@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { assert, describe, expect, it } from "vitest";
+import { pauseNextBatch } from "../../test/d1-overrides";
 import { createApp } from "./index";
 
 const app = createApp();
@@ -90,37 +91,6 @@ const remove = async (movieId: string) => {
 const reorder = (ids: string[] = [...movieIds].reverse(), DB = env.DB) =>
   request(`/collections/${collectionId}/order`, { movieIds: ids }, "POST", DB);
 
-// Pause only this order immediately before its real D1 batch. Other requests
-// commit against the same database before the original batch resumes.
-const deferredWrite = () => {
-  let release!: () => void;
-  const resumed = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let reached!: () => void;
-  const ready = new Promise<void>((resolve) => {
-    reached = resolve;
-  });
-  let paused = false;
-  const DB = new Proxy(env.DB, {
-    get(target, property): unknown {
-      if (property === "batch") {
-        return async (statements: D1PreparedStatement[]) => {
-          if (!paused) {
-            paused = true;
-            reached();
-            await resumed;
-          }
-          return target.batch(statements);
-        };
-      }
-      const value: unknown = Reflect.get(target, property);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-  return { DB, ready, release };
-};
-
 describe("collection reorder commits against current members and ratings", () => {
   it("preserves supported identifiers through the JSON-bound order", async () => {
     await seed();
@@ -159,13 +129,13 @@ describe("collection reorder commits against current members and ratings", () =>
     async (rated) => {
       await seed();
       await select(movieIds[0]);
-      const deferred = deferredWrite();
-      const pending = reorder([...movieIds].reverse(), deferred.DB);
-      await deferred.ready;
+      const barrier = pauseNextBatch(env);
+      const pending = reorder([...movieIds].reverse(), barrier.bindings.DB);
+      await barrier.entered;
       try {
         await rate(rated === "next member" ? movieIds[2] : movieIds[0]);
       } finally {
-        deferred.release();
+        barrier.release();
       }
       expect((await pending).status).toBe(200);
       expect((await state())?.movie_id).toBe(
@@ -179,9 +149,9 @@ describe("collection reorder commits against current members and ratings", () =>
     async (change) => {
       await seed();
       await select(movieIds[0]);
-      const deferred = deferredWrite();
-      const pending = reorder([...movieIds].reverse(), deferred.DB);
-      await deferred.ready;
+      const barrier = pauseNextBatch(env);
+      const pending = reorder([...movieIds].reverse(), barrier.bindings.DB);
+      await barrier.entered;
       let afterChange: Awaited<ReturnType<typeof state>>;
       let members: D1Result;
       let collection: unknown;
@@ -215,7 +185,7 @@ describe("collection reorder commits against current members and ratings", () =>
         members = await getMembers();
         collection = await getCollection();
       } finally {
-        deferred.release();
+        barrier.release();
       }
       const response = await pending;
       expect(appendStatus).toBe(appends ? 201 : undefined);
@@ -233,15 +203,15 @@ describe("collection reorder commits against current members and ratings", () =>
   it("lets two valid orders commit in sequence with the later order controlling selection", async () => {
     await seed();
     await select(movieIds[0]);
-    const deferred = deferredWrite();
-    const pending = reorder([...movieIds].reverse(), deferred.DB);
-    await deferred.ready;
+    const barrier = pauseNextBatch(env);
+    const pending = reorder([...movieIds].reverse(), barrier.bindings.DB);
+    await barrier.entered;
     try {
       expect(
         (await reorder([movieIds[1], movieIds[0], movieIds[2]])).status,
       ).toBe(200);
     } finally {
-      deferred.release();
+      barrier.release();
     }
     expect((await pending).status).toBe(200);
     expect((await state())?.movie_id).toBe(movieIds[2]);

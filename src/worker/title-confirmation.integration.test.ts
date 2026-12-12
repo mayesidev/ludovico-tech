@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { withD1Overrides } from "../../test/d1-overrides";
+import { pauseNextBatch } from "../../test/d1-overrides";
 import type { AppEnv } from "./env";
 import type { TmdbMovieResult } from "./tmdb";
 import { replaceTmdbDataStatements } from "./tmdb-data";
@@ -97,35 +97,6 @@ const saved = async () => {
   ]);
   return results.map((result) => result.results);
 };
-const deferred = () => {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-};
-const pauseNextBatch = () => {
-  const entered = deferred();
-  const released = deferred();
-  let paused = false;
-  return {
-    entered: entered.promise,
-    release: released.resolve,
-    bindings: {
-      ...bindings(),
-      DB: withD1Overrides(env.DB, {
-        batch: async <T>(statements: D1PreparedStatement[]) => {
-          if (!paused) {
-            paused = true;
-            entered.resolve();
-            await released.promise;
-          }
-          return env.DB.batch<T>(statements);
-        },
-      }),
-    },
-  };
-};
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -136,7 +107,7 @@ describe("current title confirmation", () => {
     "rejects every side effect after a concurrent link with collectionName=%s",
     async (collectionName) => {
       await seed();
-      const barrier = pauseNextBatch();
+      const barrier = pauseNextBatch(bindings());
       const pending = request(
         {
           title: "Manual title",
@@ -167,7 +138,7 @@ describe("current title confirmation", () => {
 
   it("rechecks an initially unchanged linked title after a reassociation", async () => {
     await seed(true);
-    const barrier = pauseNextBatch();
+    const barrier = pauseNextBatch(bindings());
     const pending = request(
       { title: "Original", collectionName: "Target" },
       barrier.bindings,
@@ -183,7 +154,7 @@ describe("current title confirmation", () => {
 
   it("preserves an unlinked movie's disjoint edits and applies its complete requested move", async () => {
     await seed();
-    const barrier = pauseNextBatch();
+    const barrier = pauseNextBatch(bindings());
     const pending = request(
       { title: "Manual title", collectionName: "Target" },
       barrier.bindings,
@@ -230,7 +201,7 @@ describe("current title confirmation", () => {
 
   it("allows a manual title if a concurrent link was subsequently removed", async () => {
     await seed();
-    const barrier = pauseNextBatch();
+    const barrier = pauseNextBatch(bindings());
     const pending = request(
       { title: "Manual title", collectionName: "Target" },
       barrier.bindings,
@@ -249,7 +220,7 @@ describe("current title confirmation", () => {
 
   it("does not create a destination for a concurrently deleted movie", async () => {
     await seed();
-    const barrier = pauseNextBatch();
+    const barrier = pauseNextBatch(bindings());
     const pending = request(
       { title: "Manual title", collectionName: "New target" },
       barrier.bindings,

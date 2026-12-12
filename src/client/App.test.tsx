@@ -46,16 +46,6 @@ const movie: Movie = {
 
 const movieDetail: MovieDetail = { ...movie, cast: [], directors: [] };
 
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-};
-
 const followHistory = (path: string) =>
   act(() => {
     window.history.pushState(null, "", path);
@@ -540,7 +530,7 @@ describe("active route responses", () => {
     "keeps the current movie and edit target after an older %s",
     async (outcome) => {
       arrange(authenticated);
-      const old = deferred<{ movie: MovieDetail }>();
+      const old = Promise.withResolvers<{ movie: MovieDetail }>();
       vi.mocked(api.movie)
         .mockReturnValueOnce(old.promise)
         .mockResolvedValue({ movie: otherMovie });
@@ -574,8 +564,8 @@ describe("active route responses", () => {
 
   it("keeps a newer movie loading when an old request finishes first", async () => {
     arrange(anonymous);
-    const old = deferred<{ movie: MovieDetail }>();
-    const current = deferred<{ movie: MovieDetail }>();
+    const old = Promise.withResolvers<{ movie: MovieDetail }>();
+    const current = Promise.withResolvers<{ movie: MovieDetail }>();
     vi.mocked(api.movie)
       .mockReturnValueOnce(old.promise)
       .mockReturnValueOnce(current.promise);
@@ -602,7 +592,7 @@ describe("active route responses", () => {
 
   it("does not clear the active route's error when an earlier request succeeds", async () => {
     arrange(anonymous);
-    const old = deferred<{ movie: MovieDetail }>();
+    const old = Promise.withResolvers<{ movie: MovieDetail }>();
     vi.mocked(api.movie)
       .mockReturnValueOnce(old.promise)
       .mockRejectedValueOnce(new ApiError("Current request failed", 503));
@@ -623,7 +613,8 @@ describe("active route responses", () => {
 
   it("clears a current movie error when a mutation refresh confirms it is missing", async () => {
     arrange(authenticated);
-    const rating = deferred<Awaited<ReturnType<typeof api.rate>>>();
+    const rating =
+      Promise.withResolvers<Awaited<ReturnType<typeof api.rate>>>();
     vi.spyOn(api, "rate").mockReturnValue(rating.promise);
     vi.mocked(api.home).mockResolvedValue({
       hasNextCollectionMovie: false,
@@ -668,7 +659,8 @@ describe("active route responses", () => {
     "keeps a newer collection after an old collection %s",
     async (outcome) => {
       arrange(authenticated);
-      const old = deferred<Awaited<ReturnType<typeof api.collection>>>();
+      const old =
+        Promise.withResolvers<Awaited<ReturnType<typeof api.collection>>>();
       vi.mocked(api.collection)
         .mockReturnValueOnce(old.promise)
         .mockResolvedValue({
@@ -716,7 +708,8 @@ describe("active route responses", () => {
 
   it("refreshes the current route when a mutation finishes after navigation", async () => {
     arrange(authenticated);
-    const mutation = deferred<Awaited<ReturnType<typeof api.updateMovie>>>();
+    const mutation =
+      Promise.withResolvers<Awaited<ReturnType<typeof api.updateMovie>>>();
     vi.spyOn(api, "updateMovie").mockReturnValue(mutation.promise);
     vi.mocked(api.movie)
       .mockResolvedValueOnce({ movie: movieDetail })

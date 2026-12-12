@@ -20,16 +20,6 @@ const candidate: TmdbMovieDetail = {
   runtimeMinutes: null,
 };
 
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-};
-
 function Harness({
   onAuthExpired = () => Promise.resolve(),
   onSave,
@@ -68,7 +58,7 @@ describe("TMDB choice and lookup lifetime", () => {
   it.each(["title", "ID", "Remove Match"])(
     "discards a pending check after %s changes the choice",
     async (change) => {
-      const pending = deferred<{ movie: TmdbMovieDetail }>();
+      const pending = Promise.withResolvers<{ movie: TmdbMovieDetail }>();
       vi.spyOn(api, "tmdbMovie").mockReturnValue(pending.promise);
       const onSave = vi.fn();
       render(<Harness onSave={onSave} />);
@@ -139,7 +129,7 @@ describe("TMDB choice and lookup lifetime", () => {
   it.each(["success", "error"])(
     "ignores an older search %s after a newer choice",
     async (outcome) => {
-      const old = deferred<{ results: TmdbResult[] }>();
+      const old = Promise.withResolvers<{ results: TmdbResult[] }>();
       vi.spyOn(api, "tmdbSearch")
         .mockReturnValueOnce(old.promise)
         .mockResolvedValueOnce({ results: [candidate] });
@@ -166,7 +156,7 @@ describe("TMDB choice and lookup lifetime", () => {
   );
 
   it("does not reopen the list when an existing result is chosen during another search", async () => {
-    const next = deferred<{ results: TmdbResult[] }>();
+    const next = Promise.withResolvers<{ results: TmdbResult[] }>();
     vi.spyOn(api, "tmdbSearch")
       .mockResolvedValueOnce({ results: [candidate] })
       .mockReturnValueOnce(next.promise);
@@ -188,7 +178,7 @@ describe("TMDB choice and lookup lifetime", () => {
   it.each(["success", "401"])(
     "ignores a check's stale %s after selecting a search result",
     async (outcome) => {
-      const pending = deferred<{ movie: TmdbMovieDetail }>();
+      const pending = Promise.withResolvers<{ movie: TmdbMovieDetail }>();
       vi.spyOn(api, "tmdbMovie").mockReturnValue(pending.promise);
       vi.spyOn(api, "tmdbSearch").mockResolvedValue({ results: [candidate] });
       const onAuthExpired = vi.fn().mockResolvedValue(undefined);
@@ -214,7 +204,7 @@ describe("TMDB choice and lookup lifetime", () => {
   );
 
   it("ignores errors after unmounting", async () => {
-    const pending = deferred<{ results: TmdbResult[] }>();
+    const pending = Promise.withResolvers<{ results: TmdbResult[] }>();
     vi.spyOn(api, "tmdbSearch").mockReturnValue(pending.promise);
     const onAuthExpired = vi.fn().mockResolvedValue(undefined);
     const view = render(<Harness onAuthExpired={onAuthExpired} />);
@@ -228,7 +218,7 @@ describe("TMDB choice and lookup lifetime", () => {
   });
 
   it("does not show an obsolete error after authentication refresh finishes", async () => {
-    const refresh = deferred<void>();
+    const refresh = Promise.withResolvers<undefined>();
     vi.spyOn(api, "tmdbSearch").mockRejectedValue(new ApiError("Expired", 401));
     const onAuthExpired = vi.fn().mockReturnValue(refresh.promise);
     render(<Harness onAuthExpired={onAuthExpired} />);
@@ -236,7 +226,7 @@ describe("TMDB choice and lookup lifetime", () => {
     await waitFor(() => expect(onAuthExpired).toHaveBeenCalledOnce());
     fireEvent.change(titleInput(), { target: { value: "New query" } });
     await act(() => {
-      refresh.resolve();
+      refresh.resolve(undefined);
       return refresh.promise;
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

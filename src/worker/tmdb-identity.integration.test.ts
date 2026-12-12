@@ -99,14 +99,6 @@ const savedState = async () => {
     collections: collections.results,
   };
 };
-const deferred = <T>() => {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-};
-
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -180,8 +172,8 @@ describe("member TMDB identity changes", () => {
         await env.DB.prepare(
           "UPDATE movie_tmdb_data SET refresh_after = '1970-01-01T00:00:00.000Z'",
         ).run();
-        const started = deferred<undefined>();
-        const pending = deferred<Response>();
+        const started = Promise.withResolvers<undefined>();
+        const pending = Promise.withResolvers<Response>();
         const fetchMock = vi.fn(() => {
           started.resolve(undefined);
           return pending.promise;
@@ -271,8 +263,8 @@ describe("member TMDB identity changes", () => {
         "INSERT INTO movie_tmdb_data (movie_id, tmdb_id, refresh_after) VALUES ('member-movie', 1, '1970-01-01T00:00:00.000Z')",
       ),
     ]);
-    const started = deferred<undefined>();
-    const pending = deferred<Response>();
+    const started = Promise.withResolvers<undefined>();
+    const pending = Promise.withResolvers<Response>();
     vi.stubGlobal(
       "fetch",
       vi.fn(() => {
@@ -304,8 +296,8 @@ describe("member TMDB identity changes", () => {
     await env.DB.prepare(
       "UPDATE movie_tmdb_data SET refresh_after = '1970-01-01T00:00:00.000Z'",
     ).run();
-    const started = deferred<undefined>();
-    const pending = deferred<Response>();
+    const started = Promise.withResolvers<undefined>();
+    const pending = Promise.withResolvers<Response>();
     vi.stubGlobal(
       "fetch",
       vi.fn(() => {
@@ -342,8 +334,8 @@ describe("member TMDB identity changes", () => {
     await env.DB.prepare(
       "UPDATE movie_tmdb_data SET refresh_after = '1970-01-01T00:00:00.000Z'",
     ).run();
-    const bothStarted = deferred<undefined>();
-    const pending = deferred<Response>();
+    const bothStarted = Promise.withResolvers<undefined>();
+    const pending = Promise.withResolvers<Response>();
     let startedCount = 0;
     const valid = snapshot(2, "Valid B");
     valid.data.cast = [{ id: 10, name: "Valid shared actor" }];

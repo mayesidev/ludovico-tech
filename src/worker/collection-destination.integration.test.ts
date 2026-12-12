@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { withD1Overrides } from "../../test/d1-overrides";
+import { pauseNextBatch } from "../../test/d1-overrides";
 import type { AppEnv } from "./env";
 import type { TmdbMovieResult } from "./tmdb";
 import { replaceTmdbDataStatements } from "./tmdb-data";
@@ -85,35 +85,6 @@ const seed = async (linked = false) => {
     ),
   );
 };
-const deferred = () => {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-};
-const pauseNextBatch = () => {
-  const entered = deferred();
-  const released = deferred();
-  let paused = false;
-  return {
-    entered: entered.promise,
-    release: released.resolve,
-    bindings: {
-      ...bindings(),
-      DB: withD1Overrides(env.DB, {
-        batch: async <T>(statements: D1PreparedStatement[]) => {
-          if (!paused) {
-            paused = true;
-            entered.resolve();
-            await released.promise;
-          }
-          return env.DB.batch<T>(statements);
-        },
-      }),
-    },
-  };
-};
 const grouping = async () => {
   const results = await env.DB.batch([
     env.DB.prepare("SELECT * FROM collections ORDER BY id"),
@@ -149,7 +120,7 @@ describe("explicit collection destinations", () => {
     "applies an initially identical destination after a concurrent move to %s",
     async (concurrentDestination) => {
       await seed();
-      const barrier = pauseNextBatch();
+      const barrier = pauseNextBatch(bindings());
       const pending = request(
         { title: "Requested title", collectionName: " SOURCE " },
         barrier.bindings,
@@ -188,7 +159,7 @@ describe("explicit collection destinations", () => {
     "moves from the actual competing source and preserves another member=%s",
     async (otherMember) => {
       await seed();
-      const barrier = pauseNextBatch();
+      const barrier = pauseNextBatch(bindings());
       const pending = request({ collectionName: "Target" }, barrier.bindings);
       await barrier.entered;
       vi.setSystemTime(new Date(timestamp).getTime() + 1000);
@@ -231,7 +202,7 @@ describe("explicit collection destinations", () => {
 
   it("preserves an already-satisfied destination's position, attribution, and later selected member", async () => {
     await seed();
-    const barrier = pauseNextBatch();
+    const barrier = pauseNextBatch(bindings());
     const pending = request(
       { collectionName: "Target", imdbId: "tt1000002" },
       barrier.bindings,
@@ -256,7 +227,7 @@ describe("explicit collection destinations", () => {
 
   it("appends to the actual destination created while the request is pending", async () => {
     await seed();
-    const barrier = pauseNextBatch();
+    const barrier = pauseNextBatch(bindings());
     const pending = request({ collectionName: "New target" }, barrier.bindings);
     await barrier.entered;
     expect(
@@ -291,7 +262,7 @@ describe("explicit collection destinations", () => {
     async (soleSource) => {
       await seed();
       expect((await request({ collectionName: null })).status).toBe(200);
-      const barrier = pauseNextBatch();
+      const barrier = pauseNextBatch(bindings());
       const pending = request(
         { collectionName: null, title: "Standalone" },
         barrier.bindings,
@@ -334,7 +305,7 @@ describe("explicit collection destinations", () => {
 
   it("preserves a concurrent membership when the field is omitted", async () => {
     await seed();
-    const barrier = pauseNextBatch();
+    const barrier = pauseNextBatch(bindings());
     const pending = request({ title: "Requested title" }, barrier.bindings);
     await barrier.entered;
     expect((await request({ collectionName: "Target" })).status).toBe(200);
@@ -346,12 +317,12 @@ describe("explicit collection destinations", () => {
 
   it("applies a complete explicit metadata edit after a move during the provider request", async () => {
     await seed(true);
-    const entered = deferred();
-    const released = deferred();
+    const entered = Promise.withResolvers<undefined>();
+    const released = Promise.withResolvers<undefined>();
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
-        entered.resolve();
+        entered.resolve(undefined);
         await released.promise;
         return providerResponse(2);
       }),
@@ -369,7 +340,7 @@ describe("explicit collection destinations", () => {
     expect(
       (await request({ collectionName: "Target", imdbId: "tt1000003" })).status,
     ).toBe(200);
-    released.resolve();
+    released.resolve(undefined);
 
     const response = await pending;
     expect(response.status).toBe(200);
@@ -395,7 +366,7 @@ describe("explicit collection destinations", () => {
 
   it("unlinks TMDB and clears dependent version fields while applying explicit collection intent", async () => {
     await seed(true);
-    const barrier = pauseNextBatch();
+    const barrier = pauseNextBatch(bindings());
     const pending = request(
       {
         tmdbId: null,
@@ -427,7 +398,7 @@ describe("explicit collection destinations", () => {
 
   it("skips every catalog side effect when a concurrent link invalidates a stale same-destination title edit", async () => {
     await seed();
-    const barrier = pauseNextBatch();
+    const barrier = pauseNextBatch(bindings());
     const pending = request(
       {
         title: "Manual title",

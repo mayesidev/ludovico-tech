@@ -86,7 +86,6 @@ export default defineConfig(
         ...reactDoctor.configs.recommended.settings["react-doctor"],
         capabilities: [
           "client-only",
-          "pre-es2023",
           "react",
           "react:17",
           "react:18",
