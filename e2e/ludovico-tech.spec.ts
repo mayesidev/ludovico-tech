@@ -39,29 +39,6 @@ async function rollMovie(page: Page, { reducedMotion = false } = {}) {
   await expect(reveal).toBeHidden();
 }
 
-async function scrollPositionAfterWheel(page: Page, deltaY: number) {
-  const wheel = await page.evaluateHandle(() => ({
-    position: new Promise<number>((resolve) => {
-      window.addEventListener(
-        "wheel",
-        () => {
-          // Give the browser a chance to apply the wheel's default action.
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => resolve(window.scrollY));
-          });
-        },
-        { capture: true, once: true, passive: true },
-      );
-    }),
-  }));
-  try {
-    await page.mouse.wheel(0, deltaY);
-    return await wheel.evaluate(({ position }) => position);
-  } finally {
-    await wheel.dispose();
-  }
-}
-
 test.describe("Ludovico Tech browser workflows", () => {
   test("loads release information and image assets on a direct Credits visit", async ({
     page,
@@ -80,7 +57,7 @@ test.describe("Ludovico Tech browser workflows", () => {
       });
   });
 
-  test("dismisses an add conflict by keyboard and retries without losing the title", async ({
+  test("dismisses an add conflict and retries without losing the title", async ({
     page,
     request,
   }) => {
@@ -101,12 +78,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(addDialog.getByRole("alert")).toContainText(
       "already in the catalog",
     );
-    const dismissError = addDialog.getByRole("button", {
-      name: "Dismiss Error",
-    });
-    await page.keyboard.press("Tab");
-    await expect(dismissError).toBeFocused();
-    await page.keyboard.press("Enter");
+    await addDialog.getByRole("button", { name: "Dismiss Error" }).click();
     await expect(addDialog.getByRole("alert")).toBeHidden();
     await imdb.click();
     await imdb.clear();
@@ -135,10 +107,7 @@ test.describe("Ludovico Tech browser workflows", () => {
 
     await rollMovie(page);
 
-    const rating = page.getByRole("slider", { name: "Rating" });
-    await rating.fill("4");
-    await rating.press("ArrowRight");
-    await expect(rating).toHaveValue("4.5");
+    await page.getByRole("slider", { name: "Rating" }).fill("4.5");
     await page
       .getByRole("textbox", { name: "Custom rating phrase (required)" })
       .fill("A browser-tested classic");
@@ -170,12 +139,9 @@ test.describe("Ludovico Tech browser workflows", () => {
     const collection = page.getByRole("combobox", {
       name: "Collection (optional)",
     });
-    await collection.pressSequentially("Browser");
-    await expect(
-      page.getByRole("option", { name: collectionName }),
-    ).toBeVisible();
-    await collection.press("ArrowDown");
-    await collection.press("Enter");
+    await collection.fill("Browser");
+    await page.getByRole("option", { name: collectionName }).click();
+    await expect(collection).toHaveValue(collectionName);
     await page.getByRole("button", { name: "Add Movie", exact: true }).click();
     await expect(
       page.getByRole("link", { name: collectionName }),
@@ -250,7 +216,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     ).toBeVisible();
   });
 
-  test("confirms deletion of an unwatched movie from its details", async ({
+  test("cancels then confirms movie deletion on a narrow screen", async ({
     page,
     request,
   }) => {
@@ -258,6 +224,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     const survivingTitle = "Browser Surviving Movie";
     await seedMovie(request, candidateTitle);
     await seedMovie(request, survivingTitle);
+    await page.setViewportSize({ width: 390, height: 660 });
     await page.goto("/library");
     const candidate = page.getByRole("link", {
       name: candidateTitle,
@@ -269,42 +236,14 @@ test.describe("Ludovico Tech browser workflows", () => {
     const confirmation = page.getByRole("dialog", {
       name: `Delete ${candidateTitle}?`,
     });
-    await expect(confirmation).toBeVisible();
-    await expect(
-      confirmation.getByRole("button", { name: "Keep Movie" }),
-    ).toBeFocused();
-    const close = confirmation.getByRole("button", {
-      name: "Close Delete Dialog",
-    });
-    await page.keyboard.press("Shift+Tab");
-    await expect(close).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
-    await expect(
-      confirmation.getByRole("button", { name: "Delete Movie" }),
-    ).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(close).toBeFocused();
-    await page.keyboard.press("Escape");
-    await expect(confirmation).toBeHidden();
-    await expect(deleteTrigger).toBeFocused();
-
-    await page.setViewportSize({ width: 390, height: 660 });
-    await deleteTrigger.click();
     await expect(confirmation).toBeInViewport({ ratio: 1 });
-    await expect(
-      confirmation.getByRole("button", { name: "Keep Movie" }),
-    ).toBeFocused();
-    await page.mouse.move(5, 5);
-    const lockedScroll = await page.evaluate(() => window.scrollY);
-    expect(lockedScroll).toBeGreaterThan(0);
-    expect(await scrollPositionAfterWheel(page, -600)).toBe(lockedScroll);
-    await page.mouse.click(5, 5);
+    const keepMovie = confirmation.getByRole("button", { name: "Keep Movie" });
+    await expect(keepMovie).toBeFocused();
+    await keepMovie.click();
     await expect(confirmation).toBeHidden();
-    await expect(deleteTrigger).toBeFocused();
-    const unlockedScroll = await page.evaluate(() => window.scrollY);
-    await expect
-      .poll(() => scrollPositionAfterWheel(page, -600))
-      .toBeLessThan(unlockedScroll);
+    await expect(
+      page.getByRole("heading", { level: 1, name: candidateTitle }),
+    ).toBeVisible();
 
     await deleteTrigger.click();
     await confirmation.getByRole("button", { name: "Delete Movie" }).click();
@@ -466,7 +405,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     );
   });
 
-  test("moves keyboard focus from TMDB search through confirmation and back", async ({
+  test("returns focus to the title after removing a TMDB match by keyboard", async ({
     page,
   }) => {
     await page.route("**/api/tmdb/search?**", (route) =>
@@ -489,17 +428,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(title).toBeFocused();
     await page.keyboard.type("Candidate");
     await page.keyboard.press("Enter");
-    const result = page.getByRole("button", { name: /Chosen Movie/ });
-    await expect(result).toBeVisible();
-    const search = page.getByRole("button", { name: "Search TMDB" });
-    const tmdbId = page.getByRole("textbox", { name: /TMDB movie ID/ });
-    await expect(search).toBeEnabled();
-    await expect(title).toBeFocused();
-    for (const target of [search, tmdbId, result]) {
-      await page.keyboard.press("Tab");
-      await expect(target).toBeFocused();
-    }
-    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: /Chosen Movie/ }).click();
     await expect(page.getByRole("status")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(

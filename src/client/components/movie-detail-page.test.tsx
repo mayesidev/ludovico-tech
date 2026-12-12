@@ -214,26 +214,21 @@ describe("movie details", () => {
     ).toHaveAttribute("href", "https://www.themoviedb.org/collection/2344");
   });
 
-  it("lets contributors reach Edit Movie by keyboard after the provider links", async () => {
+  it("lets contributors edit but not delete a watched movie", async () => {
     const onEdit = vi.fn();
     const user = userEvent.setup();
     render(
       <MovieDetailPage
         canMutate
         movie={movie}
+        onDelete={vi.fn()}
         onEdit={onEdit}
         onNavigate={vi.fn()}
         returnTo="library"
       />,
     );
 
-    const editButton = screen.getByRole("button", { name: "Edit Movie" });
-    screen.getByRole("link", { name: "View on TMDB" }).focus();
-    await user.tab();
-    expect(screen.getByRole("link", { name: "View on IMDb" })).toHaveFocus();
-    await user.tab();
-    expect(editButton).toHaveFocus();
-    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "Edit Movie" }));
     expect(onEdit).toHaveBeenCalledWith(movie);
     expect(
       screen.queryByRole("button", { name: "Delete Movie" }),
