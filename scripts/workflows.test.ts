@@ -114,7 +114,7 @@ describe("workflow safety", () => {
     );
     expect(review["continue-on-error"]).toBeFalsy();
     expect(review.with?.["warn-only"]).toBeFalsy();
-    expect(review.with?.["fail-on-severity"]).toBe("moderate");
+    expect(review.with?.["fail-on-severity"]).toBe("high");
     expect(
       String(review.with?.["fail-on-scopes"]).split(/,\s*/).sort(),
     ).toEqual(["development", "runtime", "unknown"]);
