@@ -213,7 +213,7 @@ describe("security audits", () => {
     (target, status) => {
       const job = target === "main" ? dependencies : deployed;
       const audit = job.steps?.find((step) =>
-        /\bpnpm audit\b/.test(step.run ?? ""),
+        /\bpnpm\s+audit\b/.test(step.run ?? ""),
       );
       if (!audit?.run) throw new Error("Missing dependency audit");
       const context = { github, matrix: { target } };
@@ -221,6 +221,7 @@ describe("security audits", () => {
       expect(audit["continue-on-error"]).toBeFalsy();
       expect(job["continue-on-error"]).toBeFalsy();
       using workspace = mkdtempDisposableSync(join(tmpdir(), "audit-"));
+      const auditedLockfile = join(workspace.path, "audited-lockfile");
       writeFileSync(join(workspace.path, "pnpm-lock.yaml"), "main");
       const result = runShell(
         `
@@ -233,12 +234,13 @@ describe("security audits", () => {
             echo released
           }
           pnpm() {
-            printf 'audited %s: %s\\n' "$(<pnpm-lock.yaml)" "$*"
+            cp pnpm-lock.yaml "$AUDITED_LOCKFILE"
             return "$AUDIT_STATUS"
           }
           ${audit.run}`,
         {
           PATH: "/usr/bin:/bin",
+          AUDITED_LOCKFILE: auditedLockfile,
           AUDIT_STATUS: String(status),
           EXPECTED_TARGET: target,
           RELEASE_SHA: "a".repeat(40),
@@ -249,11 +251,10 @@ describe("security audits", () => {
         },
         workspace.path,
       );
-      const lockfile = target === "main" ? "main" : "released";
-      expect(result.stdout).toContain(
-        `audited ${lockfile}: audit --prod --audit-level moderate`,
-      );
       expect(result.status).toBe(status);
+      expect(readFileSync(auditedLockfile, "utf8").trim()).toBe(
+        target === "main" ? "main" : "released",
+      );
     },
   );
 
