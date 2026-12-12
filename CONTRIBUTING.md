@@ -29,5 +29,4 @@ The [CI workflow](.github/workflows/ci.yml) defines what runs. Open a failed
 check on the pull request to see the GitHub Actions job log.
 
 For a local check, follow the [README setup](README.md#develop) and run
-`pnpm check`. Workflow tests use Bash and `jq` to run checks against local
-fixtures. Run `pnpm test:e2e` separately for the browser suite.
+`pnpm check`. Run `pnpm test:e2e` separately for the browser suite.
