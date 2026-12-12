@@ -1,51 +1,40 @@
-import {
-  bindings,
-  triggers,
-  type ConfigContext,
-  type WorkerConfig,
-} from "cf/config";
+import { bindings, triggers, type WorkerConfig } from "cf/config";
 import { describe, expect, it } from "vitest";
 
 import cloudflareConfig from "../cloudflare.config";
 import { deploymentWorkers } from "../test/deployment-workers";
+import { validateDefaultWorker } from "./deploy-worker";
+import { managedWorker, type DeploymentTarget } from "./managed-config";
 import { validateCloudflareConfig } from "./validate-cloudflare-config-lib";
 
-const deploymentTargets = [
-  { target: "staging", mode: "staging" },
-  { target: "production", mode: "prod" },
-  { target: "production-family-bonding", mode: "production-family-bonding" },
-] as const;
+type Environment = "development" | DeploymentTarget;
 
-function withWorker(
-  mode: ConfigContext["mode"],
-  edit: (worker: WorkerConfig) => void,
-) {
-  return (context: ConfigContext) => {
-    const { worker } = cloudflareConfig(context);
-    if (context.mode !== mode) return { worker };
-
-    const edited: WorkerConfig = { ...worker };
-    edit(edited);
-    return { worker: edited };
+function withWorker(target: Environment, edit: (worker: WorkerConfig) => void) {
+  return (environment: Environment) => {
+    const worker: WorkerConfig = managedWorker(environment);
+    if (environment === target) edit(worker);
+    return worker;
   };
 }
 
 describe("Cloudflare environment isolation validation", () => {
   it("accepts the repository configuration for all deployment targets", () => {
-    expect(() => validateCloudflareConfig(cloudflareConfig)).not.toThrow();
+    expect(() => validateCloudflareConfig()).not.toThrow();
   });
 
   it.each([undefined, "production"])(
     "keeps the default Worker detached from live resources in mode %s",
     (mode) => {
-      const config = withWorker(mode, (worker) => {
-        worker.env = {
+      const { worker } = cloudflareConfig({ mode, isPreview: false });
+      const config = {
+        ...worker,
+        env: {
           ...worker.env,
           DB: bindings.d1({ name: "live-database" }),
-        };
-      });
+        },
+      };
 
-      expect(() => validateCloudflareConfig(config)).toThrow(
+      expect(() => validateDefaultWorker(config)).toThrow(
         "The default Worker must have only the ASSETS binding and no domains or triggers",
       );
     },
@@ -62,7 +51,7 @@ describe("Cloudflare environment isolation validation", () => {
   });
 
   it("requires workers.dev exposure to be disabled", () => {
-    const config = withWorker("prod", (worker) => {
+    const config = withWorker("production", (worker) => {
       worker.workersDev = true;
     });
 
@@ -107,10 +96,10 @@ describe("Cloudflare environment isolation validation", () => {
     );
   });
 
-  it.each(deploymentTargets)(
-    "requires a TMDB refresh trigger in $target",
-    ({ mode, target }) => {
-      const config = withWorker(mode, (worker) => {
+  it.each(["staging", "production", "production-family-bonding"] as const)(
+    "requires a TMDB refresh trigger in %s",
+    (target) => {
+      const config = withWorker(target, (worker) => {
         worker.triggers = [];
       });
 
@@ -144,7 +133,7 @@ describe("Cloudflare environment isolation validation", () => {
   });
 
   it("requires Google auth for public deployments", () => {
-    const config = withWorker("prod", (worker) => {
+    const config = withWorker("production", (worker) => {
       worker.env = { ...worker.env, AUTH_MODE: bindings.text("development") };
     });
 
@@ -154,16 +143,15 @@ describe("Cloudflare environment isolation validation", () => {
   });
 
   it("rejects a staging/production swap even though all IDs remain distinct", () => {
-    const swapped = (context: ConfigContext) => {
-      const { worker } = cloudflareConfig(context);
-      if (context.mode !== "staging" && context.mode !== "prod")
-        return { worker };
-      const other = context.mode === "staging" ? "production" : "staging";
+    const swapped = (target: Environment) => {
+      const worker = managedWorker(target);
+      if (target !== "staging" && target !== "production") return worker;
+      const other = target === "staging" ? "production" : "staging";
       const DB = bindings.d1({
         name: worker.name,
         id: deploymentWorkers[other].databaseId,
       });
-      return { worker: { ...worker, env: { ...worker.env, DB } } };
+      return { ...worker, env: { ...worker.env, DB } };
     };
 
     expect(() => validateCloudflareConfig(swapped)).toThrow(
@@ -185,7 +173,7 @@ describe("Cloudflare environment isolation validation", () => {
   });
 
   it("requires development to use the dedicated local database ID", () => {
-    const config = withWorker("dev", (worker) => {
+    const config = withWorker("development", (worker) => {
       worker.env = {
         ...worker.env,
         DB: bindings.d1({
@@ -201,7 +189,7 @@ describe("Cloudflare environment isolation validation", () => {
   });
 
   it("rejects secret-like values declared as public Worker variables", () => {
-    const config = withWorker("dev", (worker) => {
+    const config = withWorker("development", (worker) => {
       worker.env = {
         ...worker.env,
         GOOGLE_CLIENT_SECRET: bindings.json({ value: "example" }),
@@ -214,7 +202,7 @@ describe("Cloudflare environment isolation validation", () => {
   });
 
   it("requires the complete deployed secret allowlist", () => {
-    const config = withWorker("prod", (worker) => {
+    const config = withWorker("production", (worker) => {
       worker.env = { ...worker.env, GOOGLE_CLIENT_SECRET: false };
     });
 

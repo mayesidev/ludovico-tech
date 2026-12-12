@@ -44,6 +44,8 @@ jobs:
     needs: paths
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      bundle_digest: ${{ steps.package.outputs.digest }}
 
     steps:
       - name: Check out repository
@@ -109,7 +111,7 @@ jobs:
           fi
 
       - name: Validate Cloudflare configuration isolation
-        if: needs.paths.outputs.full == 'true'
+        if: needs.paths.outputs.full == 'true' || github.event_name == 'push'
         run: pnpm config:check
 
       - name: Check formatting
@@ -131,29 +133,46 @@ jobs:
         if: needs.paths.outputs.full == 'true'
         run: pnpm test:coverage
 
-      - name: Build staging assets
-        if: needs.paths.outputs.full == 'true'
-        run: pnpm build:staging
+      - name: Build and package the Worker
+        id: package
+        if: needs.paths.outputs.full == 'true' || github.event_name == 'push'
+        run: |
+          pnpm build
+          archive="$RUNNER_TEMP/ludovico-tech-worker.tar.gz"
+          bash scripts/release-bundle.sh pack "$archive"
+          digest=$(sha256sum "$archive")
+          printf 'digest=sha256:%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
 
-      - name: Dry-run the staging build
-        if: needs.paths.outputs.full == 'true'
-        run: pnpm exec cf deploy --prebuilt --mode staging --dry-run --no-provision
+      - name: Validate the packaged Worker against all deployment targets
+        if: needs.paths.outputs.full == 'true' || github.event_name == 'push'
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+          RELEASE_TAG: v0.0.0
+        run: |
+          for target in staging production production-family-bonding; do
+            export RELEASE_DIR="$RUNNER_TEMP/verify-$target"
+            bash scripts/release-bundle.sh unpack \
+              "$RUNNER_TEMP/ludovico-tech-worker.tar.gz" "$RELEASE_DIR" "$RELEASE_SHA"
+            DEPLOYMENT_DATABASE_ID=$(node scripts/managed-worker.ts configure "$target")
+            export DEPLOYMENT_DATABASE_ID
+            if [[ "$target" == staging ]]; then
+              node_modules/.bin/cf d1 migrations apply "$DEPLOYMENT_DATABASE_ID" --local \
+                --persist-to "$RELEASE_DIR/state" --dir "$RELEASE_DIR/migrations"
+              node scripts/smoke-release-worker.ts "$RELEASE_DIR"
+            fi
+            node scripts/managed-worker.ts deploy "$target" --maintenance --dry-run
+            node scripts/managed-worker.ts deploy "$target" --dry-run
+          done
 
-      - name: Build production assets
-        if: needs.paths.outputs.full == 'true'
-        run: pnpm build:production
-
-      - name: Dry-run the production build
-        if: needs.paths.outputs.full == 'true'
-        run: pnpm exec cf deploy --prebuilt --mode prod --dry-run --no-provision
-
-      - name: Build Family Bonding assets
-        if: needs.paths.outputs.full == 'true'
-        run: pnpm build:production-family-bonding
-
-      - name: Dry-run the Family Bonding build
-        if: needs.paths.outputs.full == 'true'
-        run: pnpm exec cf deploy --prebuilt --mode production-family-bonding --dry-run --no-provision
+      - name: Dry-run an independent deployment from the archive alone
+        if: needs.paths.outputs.full == 'true' || github.event_name == 'push'
+        run: |
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          mkdir "$RUNNER_TEMP/independent"
+          cd "$RUNNER_TEMP/independent"
+          tar -xzf "$RUNNER_TEMP/ludovico-tech-worker.tar.gz"
+          node deploy-worker.mjs configure target.example.json
+          node deploy-worker.mjs deploy target.example.json --tag v0.0.0 --dry-run
 
       - name: Audit production dependencies
         if: needs.paths.outputs.full == 'true'
@@ -162,6 +181,36 @@ jobs:
       - name: Check production dependency licenses
         if: needs.paths.outputs.full == 'true'
         run: pnpm licenses:check
+
+      - name: Upload the release bundle
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: worker-release-${{ github.sha }}
+          path: ${{ runner.temp }}/ludovico-tech-worker.tar.gz
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+
+  attest:
+    needs: [application, verify]
+    if: >-
+      !cancelled() && needs.application.result == 'success' &&
+      needs.verify.result == 'success' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Attest the verified Worker package
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ludovico-tech-worker.tar.gz
+          subject-digest: ${{ needs.application.outputs.bundle_digest }}
+          create-storage-record: false
 
   browser:
     needs: paths

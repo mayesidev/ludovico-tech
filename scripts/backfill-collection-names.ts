@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,7 @@ import {
   backfillCollectionNames,
   CollectionNameBackfillError,
 } from "./collection-name-backfill";
+import { assertReleaseMigrationsApplied, migrationNames } from "./d1-gates";
 import {
   assertD1OperatorWrite,
   cfOperatorBin,
@@ -17,7 +18,6 @@ import {
   d1OperatorScript,
   parseD1OperatorQuery,
 } from "./d1-operator";
-import { assertReleaseMigrationsApplied } from "./release-gates";
 
 const usage =
   "Usage: pnpm backfill:collection-names -- --environment <configured-environment> --database <exact-name> [--persist-to <local-directory>] --execute";
@@ -133,9 +133,7 @@ export const runCollectionNameBackfill = async (
     const migrations = await read("SELECT name FROM d1_migrations ORDER BY id");
     try {
       assertReleaseMigrationsApplied(
-        readdirSync("migrations")
-          .filter((name) => /^\d+.*\.sql$/.test(name))
-          .sort(),
+        migrationNames(join(process.env.RELEASE_DIR ?? ".", "migrations")),
         migrations,
       );
     } catch {

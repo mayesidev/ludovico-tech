@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as cloudflare from "../cloudflare.config";
 import { createCatalogDatabase } from "../test/catalog-database";
 import { deploymentWorkers } from "../test/deployment-workers";
 import { buildCatalogImportPlan, parseCatalogCsv } from "./catalog-import-lib";
 import { d1OperatorScript } from "./d1-operator";
+import { workerSettings } from "./deploy-worker";
 import {
   ImportOperatorError,
   executeCatalogImport,
@@ -13,6 +13,7 @@ import {
   type CommandRunner,
   type ImportOperatorOptions,
 } from "./import-operator-lib";
+import * as managed from "./managed-config";
 
 const createPlan = (selected = false) => {
   const parsed =
@@ -129,12 +130,13 @@ describe("catalog import execution", () => {
   };
 
   it("rejects a swapped DB ID before invoking any command", async () => {
-    const config = cloudflare.default({ mode: "prod", isPreview: false });
-    if (!("DB" in config.worker.env)) {
-      throw new Error("Missing production DB fixture");
-    }
-    config.worker.env.DB.id = deploymentWorkers.staging.databaseId;
-    const mock = vi.spyOn(cloudflare, "default").mockReturnValue(config);
+    const mock = vi.spyOn(managed, "managedWorker").mockReturnValue({
+      ...managed.managedWorker("production"),
+      ...workerSettings({
+        ...managed.managedTargets.production,
+        databaseId: deploymentWorkers.staging.databaseId,
+      }),
+    });
     const command = vi.fn();
     try {
       await expect(

@@ -17,6 +17,7 @@ on:
           - deploy
 
 permissions:
+  attestations: read
   contents: read
 
 concurrency:
@@ -40,15 +41,6 @@ jobs:
           persist-credentials: false
           ref: main
 
-      - name: Preserve the trusted deployment gate
-        run: |
-          cp scripts/release-gates.ts "$RUNNER_TEMP/release-gates.ts"
-          cp scripts/cloudflare-deployment.ts "$RUNNER_TEMP/cloudflare-deployment.ts"
-          cp scripts/verify-cloudflare-deployment.ts "$RUNNER_TEMP/verify-cloudflare-deployment.ts"
-          cp scripts/cloudflare-deployment-probe.ts "$RUNNER_TEMP/cloudflare-deployment-probe.ts"
-          cp scripts/production-audit.ts "$RUNNER_TEMP/production-audit.ts"
-          cp scripts/deploy-release-worker.sh "$RUNNER_TEMP/deploy-release-worker.sh"
-
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -58,59 +50,38 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-
-      - name: Validate the published release tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          node "$RUNNER_TEMP/release-gates.ts" validate-tag "$RELEASE_TAG"
-          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
-          test "$(jq -r '.tag_name' <<<"$release_json")" = "$RELEASE_TAG"
-          test "$(jq -r '.draft' <<<"$release_json")" = "false"
-          test "$(jq -r '.prerelease' <<<"$release_json")" = "false"
-          release_sha="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
-          git checkout --detach "$release_sha"
-          test "$(git rev-parse HEAD)" = "$release_sha"
-          printf 'RELEASE_SHA=%s\n' "$release_sha" >> "$GITHUB_ENV"
-          if [ ! -f cloudflare.config.ts ]; then
-            printf 'Release %s predates the Cloudflare CLI deployment configuration.\n' "$RELEASE_TAG" >&2
-            exit 1
-          fi
-
-      - name: Set up release Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
           cache: pnpm
 
-      - name: Verify release Node.js version
+      - name: Verify deployment tooling Node.js version
         run: |
           required="$(node -p 'require("./package.json").engines?.node ?? "(missing engines.node)"')"
           actual="$(node -p 'process.versions.node')"
           if [[ "$actual" != "$required" ]]; then
-            printf 'Release requires Node.js %s. Found %s.\n' "$required" "$actual" >&2
+            printf 'Deployment tooling requires Node.js %s. Found %s.\n' "$required" "$actual" >&2
             exit 1
           fi
 
-      - name: Install dependencies
+      - name: Download and verify the published package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-bundle.sh download
+
+      - name: Validate the deployment target
+        run: >-
+          node scripts/release-gates.ts validate-target
+          "$PRODUCTION_FAMILY_BONDING_BASE_URL" "$RELEASE_TAG" "$RELEASE_SHA" production-family-bonding
+
+      - name: Audit the packaged production dependencies
+        run: |
+          cd "$RELEASE_DIR"
+          node "$GITHUB_WORKSPACE/scripts/production-audit.ts"
+
+      - name: Install deployment tooling
         run: pnpm install --frozen-lockfile
 
-      - name: Validate Family Bonding configuration and target
+      - name: Configure the packaged Worker and select D1
         run: |
-          pnpm config:check:production-family-bonding
-          node "$RUNNER_TEMP/release-gates.ts" validate-target \
-            "$PRODUCTION_FAMILY_BONDING_BASE_URL" "$RELEASE_TAG" "$RELEASE_SHA" production-family-bonding
-
-      - name: Audit production dependencies
-        run: node "$RUNNER_TEMP/production-audit.ts"
-
-      - name: Build Family Bonding assets
-        run: pnpm build:production-family-bonding
-
-      - name: Select D1 database from the release build
-        run: |
-          database_id="$(node "$RUNNER_TEMP/release-gates.ts" deployment-database \
-            .cloudflare/output/v1/workers/default/worker.config.json production-family-bonding)"
+          database_id="$(node scripts/managed-worker.ts configure production-family-bonding)"
           printf 'DEPLOYMENT_DATABASE_ID=%s\n' "$database_id" >> "$GITHUB_ENV"
 
       - name: Prepare Family Bonding deployment secrets
@@ -149,8 +120,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: >-
-          node "$RUNNER_TEMP/release-gates.ts" check-migration-compatibility
-          migrations production-family-bonding "$DEPLOYMENT_DATABASE_ID" "$DEPLOYMENT_MODE"
+          node scripts/release-gates.ts check-migration-compatibility
+          "$RELEASE_DIR/migrations" production-family-bonding "$DEPLOYMENT_DATABASE_ID" "$DEPLOYMENT_MODE"
 
       - name: Deploy exact release in maintenance mode
         id: maintenance
@@ -159,8 +130,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/maintenance-deployment.ndjson
         run: |
-          bash "$RUNNER_TEMP/deploy-release-worker.sh" production-family-bonding \
-            "$RUNNER_TEMP/production-family-bonding-secrets.json" true
+          node scripts/managed-worker.ts deploy production-family-bonding \
+            --secrets-file "$RUNNER_TEMP/production-family-bonding-secrets.json" --maintenance
 
       - name: Verify deployed Family Bonding maintenance mode
         env:
@@ -168,7 +139,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          node "$RUNNER_TEMP/verify-cloudflare-deployment.ts" maintenance \
+          node scripts/verify-cloudflare-deployment.ts maintenance \
             "$PRODUCTION_FAMILY_BONDING_BASE_URL" "$RELEASE_TAG" "$RELEASE_SHA" production-family-bonding \
             "$RUNNER_TEMP/maintenance-deployment.ndjson"
 
@@ -182,13 +153,13 @@ jobs:
             node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID" \
               --sql "SELECT enabled, lease_expires_at FROM tmdb_refresh_schedule WHERE id = 1" \
               > "$RUNNER_TEMP/refresh-schedule.json"
-            if node "$RUNNER_TEMP/release-gates.ts" check-refresh-idle \
+            if node scripts/release-gates.ts check-refresh-idle \
               "$RUNNER_TEMP/refresh-schedule.json" 2>/dev/null
             then
               exit 0
             fi
             if [ "$attempt" -eq 21 ]; then
-              node "$RUNNER_TEMP/release-gates.ts" check-refresh-idle \
+              node scripts/release-gates.ts check-refresh-idle \
                 "$RUNNER_TEMP/refresh-schedule.json"
             fi
             sleep 15
@@ -213,7 +184,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: >-
-          node_modules/.bin/cf d1 migrations apply "$DEPLOYMENT_DATABASE_ID" --dir migrations
+          node_modules/.bin/cf d1 migrations apply "$DEPLOYMENT_DATABASE_ID" --dir "$RELEASE_DIR/migrations"
 
       - name: Verify exact release migration set
         env:
@@ -223,8 +194,8 @@ jobs:
           node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID" \
             --sql "SELECT name FROM d1_migrations ORDER BY id" \
             > "$RUNNER_TEMP/applied-migrations.json"
-          node "$RUNNER_TEMP/release-gates.ts" check-migrations \
-            migrations "$RUNNER_TEMP/applied-migrations.json"
+          node scripts/release-gates.ts check-migrations \
+            "$RELEASE_DIR/migrations" "$RUNNER_TEMP/applied-migrations.json"
 
       - name: Verify collection name backfill before activation
         env:
@@ -232,7 +203,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          if [ -f migrations/0029_collection_name_backfill.sql ]; then
+          if [ -f "$RELEASE_DIR/migrations/0029_collection_name_backfill.sql" ]; then
             pnpm backfill:collection-names -- \
               --environment production-family-bonding \
               --database ludovico-tech-production-family-bonding --execute
@@ -260,7 +231,7 @@ jobs:
           node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID" \
             --sql "SELECT enabled, lease_expires_at FROM tmdb_refresh_schedule WHERE id = 1" \
             > "$RUNNER_TEMP/refresh-schedule.json"
-          node "$RUNNER_TEMP/release-gates.ts" check-refresh-disabled \
+          node scripts/release-gates.ts check-refresh-disabled \
             "$RUNNER_TEMP/refresh-schedule.json"
 
       - name: Verify the initial import target is empty
@@ -277,7 +248,7 @@ jobs:
               EXISTS(SELECT 1 FROM movie_tmdb_data) AS has_tmdb_links,
               (SELECT movie_id FROM now_showing WHERE id = 1) AS now_showing_movie_id" \
             > "$RUNNER_TEMP/production-family-bonding-state.json"
-          node "$RUNNER_TEMP/release-gates.ts" check-production-family-bonding-empty \
+          node scripts/release-gates.ts check-production-family-bonding-empty \
             "$RUNNER_TEMP/production-family-bonding-state.json"
 
       - name: Capture pre-import recovery checkpoint
@@ -307,7 +278,7 @@ jobs:
               EXISTS(SELECT 1 FROM movie_tmdb_data) AS has_tmdb_links,
               (SELECT movie_id FROM now_showing WHERE id = 1) AS now_showing_movie_id" \
             > "$RUNNER_TEMP/production-family-bonding-state.json"
-          node "$RUNNER_TEMP/release-gates.ts" check-production-family-bonding-initial \
+          node scripts/release-gates.ts check-production-family-bonding-initial \
             "$RUNNER_TEMP/production-family-bonding-state.json"
 
       - name: Verify the managed catalog is populated
@@ -324,7 +295,7 @@ jobs:
               EXISTS(SELECT 1 FROM movie_tmdb_data) AS has_tmdb_links,
               (SELECT movie_id FROM now_showing WHERE id = 1) AS now_showing_movie_id" \
             > "$RUNNER_TEMP/production-family-bonding-state.json"
-          node "$RUNNER_TEMP/release-gates.ts" check-production-family-bonding-populated \
+          node scripts/release-gates.ts check-production-family-bonding-populated \
             "$RUNNER_TEMP/production-family-bonding-state.json"
 
       - name: Capture pre-activation recovery checkpoint
@@ -349,7 +320,7 @@ jobs:
           node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID" \
             --sql "SELECT enabled, lease_expires_at FROM tmdb_refresh_schedule WHERE id = 1" \
             > "$RUNNER_TEMP/refresh-schedule-after-migrations.json"
-          node "$RUNNER_TEMP/release-gates.ts" check-refresh-idle \
+          node scripts/release-gates.ts check-refresh-idle \
             "$RUNNER_TEMP/refresh-schedule-after-migrations.json"
 
       - name: Deploy exact release commit
@@ -359,8 +330,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/active-deployment.ndjson
         run: |
-          bash "$RUNNER_TEMP/deploy-release-worker.sh" production-family-bonding \
-            "$RUNNER_TEMP/production-family-bonding-secrets.json" false
+          node scripts/managed-worker.ts deploy production-family-bonding \
+            --secrets-file "$RUNNER_TEMP/production-family-bonding-secrets.json"
 
       - name: Verify deployed release health
         if: inputs.mode == 'activate' || inputs.mode == 'deploy'
@@ -369,7 +340,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          node "$RUNNER_TEMP/verify-cloudflare-deployment.ts" active \
+          node scripts/verify-cloudflare-deployment.ts active \
             "$PRODUCTION_FAMILY_BONDING_BASE_URL" "$RELEASE_TAG" "$RELEASE_SHA" production-family-bonding \
             "$RUNNER_TEMP/active-deployment.ndjson"
 
@@ -380,8 +351,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/fallback-deployment.ndjson
         run: |
-          bash "$RUNNER_TEMP/deploy-release-worker.sh" production-family-bonding \
-            "$RUNNER_TEMP/production-family-bonding-secrets.json" true
+          node scripts/managed-worker.ts deploy production-family-bonding \
+            --secrets-file "$RUNNER_TEMP/production-family-bonding-secrets.json" --maintenance
 
       - name: Verify maintenance fallback
         if: ${{ failure() && steps.maintenance.outcome == 'success' }}
@@ -390,6 +361,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          node "$RUNNER_TEMP/verify-cloudflare-deployment.ts" maintenance \
+          node scripts/verify-cloudflare-deployment.ts maintenance \
             "$PRODUCTION_FAMILY_BONDING_BASE_URL" "$RELEASE_TAG" "$RELEASE_SHA" production-family-bonding \
             "$RUNNER_TEMP/fallback-deployment.ndjson"

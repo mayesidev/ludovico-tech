@@ -6,7 +6,6 @@ import {
   mkdtempDisposableSync,
   readdirSync,
   readFileSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +13,7 @@ import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { describe, expect, it } from "vitest";
 import { createCatalogDatabase } from "../test/catalog-database";
-import { deploymentWorkers } from "../test/deployment-workers";
+import { deploymentWorkers, portableWorker } from "../test/deployment-workers";
 import { parseCollectionBackfillArguments } from "./backfill-collection-names";
 import { classifyCiPaths } from "./ci-paths";
 
@@ -51,6 +50,7 @@ const evaluate = (
   const functions = [
     { name: "always", value: true },
     { name: "failure", value: failed },
+    { name: "cancelled", value: false },
     { name: "success", value: !failed },
   ].map(({ name, value }) => ({
     name,
@@ -211,8 +211,38 @@ describe("workflow safety", () => {
     "release after %s CI with conclusion %s: %s",
     (event, conclusion, publish) => {
       const { release } = workflow("release.yml").jobs;
-      const github = { event: { workflow_run: { event, conclusion } } };
+      const repository = "owner/project";
+      const github = {
+        repository,
+        event: {
+          workflow_run: {
+            event,
+            conclusion,
+            head_repository: { full_name: repository },
+          },
+        },
+      };
       expect(enabled(release, { github })).toBe(publish);
+      github.event.workflow_run.head_repository.full_name = "fork/project";
+      expect(enabled(release, { github })).toBe(false);
+    },
+  );
+
+  it.each([
+    ["pull_request", "refs/pull/1/merge", "success", false],
+    ["push", "refs/heads/main", "failure", false],
+    ["push", "refs/heads/main", "skipped", false],
+    ["push", "refs/heads/other", "success", false],
+    ["push", "refs/heads/main", "success", true],
+  ] as const)(
+    "signing a %s on %s with verification %s: %s",
+    (event, ref, result, allowed) => {
+      const { attest } = workflow("ci.yml").jobs;
+      const github = { event_name: event, ref };
+      const needs = { application: { result: "success" }, verify: { result } };
+      expect(enabled(attest, { github, needs }, result === "failure")).toBe(
+        allowed,
+      );
     },
   );
 });
@@ -396,15 +426,10 @@ describe.each([
 
   const failedCommandArgs = (
     step: Step,
-    command: "bash" | "node" | "node_modules/.bin/cf" | "pnpm",
+    command: "node" | "node_modules/.bin/cf" | "pnpm",
     env: NodeJS.ProcessEnv = {},
   ) => {
     using workspace = mkdtempDisposableSync(join(tmpdir(), "workflow-"));
-    symlinkSync(
-      join(process.cwd(), "migrations"),
-      join(workspace.path, "migrations"),
-      "dir",
-    );
     const result = runShell(
       `function ${command} { printf '%s\\0' "$@"; return 42; }\n${step.run}`,
       env,
@@ -414,61 +439,70 @@ describe.each([
     return result.stdout.split("\0").slice(0, -1);
   };
 
-  const deployCommand = /bash .*deploy-release-worker\.sh/;
+  const deployCommand = /managed-worker\.ts deploy\b/;
   const migrationCommand = /\bd1\s+migrations\s+apply\b/;
   const expectDeployment = (step: Step, maintenance: boolean) => {
-    expect(failedCommandArgs(step, "bash", { RUNNER_TEMP: "/runner" })).toEqual(
+    expect(failedCommandArgs(step, "node", { RUNNER_TEMP: "/runner" })).toEqual(
       [
-        "/runner/deploy-release-worker.sh",
+        "scripts/managed-worker.ts",
+        "deploy",
         target,
+        "--secrets-file",
         `/runner/${target}-secrets.json`,
-        String(maintenance),
+        ...(maintenance ? ["--maintenance"] : []),
       ],
     );
   };
 
-  const writeBuild = (directory: string, databaseId: string) => {
+  const configure = (directory: string) => {
     const output = join(directory, ".cloudflare/output/v1/workers/default");
     mkdirSync(output, { recursive: true });
-    const database = { type: "d1", name: worker.name, id: databaseId };
-    writeFileSync(
-      join(output, "worker.config.json"),
-      JSON.stringify({ name: worker.name, env: { DB: database } }),
-    );
+    const config = join(output, "worker.config.json");
+    writeFileSync(config, JSON.stringify(portableWorker()));
+    const selection = requiredStep(/managed-worker\.ts configure/);
+    const envFile = join(directory, "github-env");
+    const selected = runShell(selection.run, {
+      PATH: process.env.PATH ?? "",
+      RELEASE_DIR: directory,
+      GITHUB_ENV: envFile,
+    });
+    expect(selected.status).toBe(0);
+    const env: NodeJS.ProcessEnv = {
+      ...parseEnv(readFileSync(envFile, "utf8")),
+      RELEASE_DIR: directory,
+    };
+    return { config, env };
   };
 
-  it("passes the build's database to preflight and migration and propagates failures", () => {
+  it("uses the configured package's database and migrations throughout cutover", () => {
     using workspace = mkdtempDisposableSync(join(tmpdir(), "deploy-"));
-    writeBuild(workspace.path, worker.databaseId);
-    const selection = requiredStep(/\bdeployment-database\b/);
-    const envFile = join(workspace.path, "github-env");
-    const runner = join(process.cwd(), "scripts");
-    const selected = runShell(
-      selection.run,
-      {
-        PATH: process.env.PATH ?? "",
-        RUNNER_TEMP: runner,
-        GITHUB_ENV: envFile,
-      },
-      workspace.path,
-    );
-    expect(selected.status).toBe(0);
-    const env = parseEnv(readFileSync(envFile, "utf8"));
+    const { config, env } = configure(workspace.path);
     expect(env.DEPLOYMENT_DATABASE_ID).toBe(worker.databaseId);
+    expect(JSON.parse(readFileSync(config, "utf8"))).toMatchObject({
+      compatibilityDate: "2026-01-15",
+      name: worker.name,
+      domains: [worker.domain],
+      env: {
+        DB: { id: worker.databaseId, name: worker.name },
+        AUTH_MODE: { value: "google" },
+        APP_ENV: { value: target === "staging" ? "staging" : "production" },
+      },
+      triggers: [{ type: "scheduled", schedule: "*/15 * * * *" }],
+    });
+    const migrations = join(workspace.path, "migrations");
 
     const preflight = requiredStep(/\bcheck-migration-compatibility\b/);
     for (const mode of modes) {
       const args = failedCommandArgs(preflight, "node", {
         ...env,
-        RUNNER_TEMP: runner,
         DEPLOYMENT_MODE: evaluate(preflight.env?.DEPLOYMENT_MODE ?? "''", {
           inputs: { mode },
         }),
       });
       expect(args).toEqual([
-        join(runner, "release-gates.ts"),
+        "scripts/release-gates.ts",
         "check-migration-compatibility",
-        "migrations",
+        migrations,
         target,
         worker.databaseId,
         ...(mode ? [mode] : []),
@@ -482,21 +516,65 @@ describe.each([
       "apply",
       worker.databaseId,
       "--dir",
-      "migrations",
+      migrations,
     ]);
+    const checked = requiredStep(/\bcheck-migrations\b/);
+    expect(
+      failedCommandArgs(
+        {
+          ...checked,
+          run: `function node_modules/.bin/cf { printf '%s\\0' "$@" >> "$RUNNER_TEMP/ledger-query"; }\n${checked.run}`,
+        },
+        "node",
+        { ...env, RUNNER_TEMP: workspace.path },
+      ),
+    ).toEqual([
+      "scripts/release-gates.ts",
+      "check-migrations",
+      migrations,
+      join(workspace.path, "applied-migrations.json"),
+    ]);
+    const query = readFileSync(join(workspace.path, "ledger-query"), "utf8")
+      .split("\0")
+      .slice(0, -1);
+    expect(query).toEqual([
+      "d1",
+      "query",
+      worker.databaseId,
+      "--sql",
+      expect.any(String),
+    ]);
+    using database = createCatalogDatabase();
+    expect(database.prepare(query[4]).all()).toEqual(
+      readdirSync("migrations")
+        .filter((name) => name.endsWith(".sql"))
+        .sort()
+        .map((name) => ({ name })),
+    );
   });
 
   it("rejects a swapped database in the private deployment copy", () => {
     using workspace = mkdtempDisposableSync(join(tmpdir(), "deploy-"));
     const other = target === "production" ? "staging" : "production";
-    writeBuild(workspace.path, deploymentWorkers[other].databaseId);
-    writeFileSync(join(workspace.path, "secrets.json"), "{}");
+    const release = join(workspace.path, "package");
+    const { config, env } = configure(release);
+    const configured = readFileSync(config, "utf8");
+    writeFileSync(
+      config,
+      configured.replace(
+        worker.databaseId,
+        deploymentWorkers[other].databaseId,
+      ),
+    );
+    writeFileSync(join(release, "commit"), "a".repeat(40));
     const result = runShell(
-      'bash "$SCRIPT" "$TARGET" secrets.json true',
+      'node "$SCRIPT" deploy "$TARGET" --dry-run',
       {
+        ...env,
         PATH: process.env.PATH ?? "",
-        SCRIPT: join(process.cwd(), "scripts/deploy-release-worker.sh"),
+        SCRIPT: join(process.cwd(), "scripts/managed-worker.ts"),
         TARGET: target,
+        RELEASE_DIR: release,
         RELEASE_TAG: "v1.0.0",
         RELEASE_SHA: "a".repeat(40),
       },
@@ -510,7 +588,9 @@ describe.each([
 
   it("requires verified maintenance before migration and backfill before activation", () => {
     expect(deploy.environment).toBe(target);
-    const selection = requiredStep(/\bdeployment-database\b/);
+    const download = requiredStep(/release-bundle\.sh download/);
+    const audit = requiredStep(/production-audit\.ts/);
+    const selection = requiredStep(/managed-worker\.ts configure/);
     const preflight = requiredStep(/\bcheck-migration-compatibility\b/);
     const maintenance = requiredStep(deployCommand);
     const verified = requiredStep(
@@ -524,6 +604,8 @@ describe.each([
       /verify-cloudflare-deployment\.ts"?\s+active\b/,
     );
     const mandatory = [
+      download,
+      audit,
       selection,
       preflight,
       maintenance,
@@ -624,7 +706,9 @@ describe.each([
 
   it("propagates a failed backfill against the intended database", () => {
     const backfill = requiredStep(/\bbackfill:collection-names\b/);
-    const [command, ...args] = failedCommandArgs(backfill, "pnpm");
+    const [command, ...args] = failedCommandArgs(backfill, "pnpm", {
+      RELEASE_DIR: process.cwd(),
+    });
     expect(command).toBe("backfill:collection-names");
     expect(parseCollectionBackfillArguments(args).environment).toBe(target);
   });

@@ -49,9 +49,10 @@ the same shell so it uses the prepared database.
 
 ## Import into a deployed environment
 
-Run the preflight with the target `--environment` and its exact `--database`
-name from [`cloudflare.config.ts`](../cloudflare.config.ts). Omit `--persist-to` for remote
-targets.
+Use the [managed target](../deployments/) filename without `.json` for
+`--environment` and its `databaseName` for `--database`. Multiple deployments
+can share the same `environment` security profile. Omit `--persist-to` for
+remote targets.
 
 After review, an operator can add `--execute` against an empty target with the
 same migrations as the checkout. Keep CSV processing out of CI and deployment

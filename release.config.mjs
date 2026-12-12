@@ -16,6 +16,9 @@ export default {
       "@semantic-release/release-notes-generator",
       { config: releasePresetConfig },
     ],
-    "@semantic-release/github",
+    [
+      "@semantic-release/github",
+      { assets: ["dist/release-assets/ludovico-tech-worker.tar.gz"] },
+    ],
   ],
 };

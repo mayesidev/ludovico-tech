@@ -1,8 +1,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-export const createCatalogDatabase = () => {
-  const database = new DatabaseSync(":memory:");
+export const createCatalogDatabase = (path = ":memory:") => {
+  const database = new DatabaseSync(path);
   database.exec(
     "CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
   );
