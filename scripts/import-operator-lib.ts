@@ -1,8 +1,9 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { z } from "zod";
 import { renderSqlChunks, type CatalogImportPlan } from "./catalog-import-lib";
+import { assertReleaseMigrationsApplied, migrationNames } from "./d1-gates";
 import {
   assertD1OperatorWrite,
   cfOperatorBin,
@@ -11,7 +12,6 @@ import {
   d1OperatorScript,
   parseD1OperatorQuery,
 } from "./d1-operator";
-import { assertReleaseMigrationsApplied } from "./release-gates";
 
 export class ImportOperatorError extends Error {
   constructor(message: string) {
@@ -218,11 +218,6 @@ const assertImportedDatabase = (
   }
 };
 
-const migrationNames = () =>
-  readdirSync("migrations")
-    .filter((name) => /^\d+.*\.sql$/.test(name))
-    .sort();
-
 const formatCount = (value: number, singular: string) =>
   `${value} ${singular}${value === 1 ? "" : "s"}`;
 
@@ -277,7 +272,7 @@ export const executeCatalogImport = async (
   };
   try {
     assertReleaseMigrationsApplied(
-      migrationNames(),
+      migrationNames("migrations"),
       await query(migrationsQuery, "Migration verification failed"),
     );
   } catch {

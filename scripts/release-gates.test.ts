@@ -7,11 +7,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createCatalogDatabase } from "../test/catalog-database";
 import { deploymentWorkers } from "../test/deployment-workers";
 import {
+  assertReleaseMigrationsApplied,
+  assertTmdbRefreshIdle,
+} from "./d1-gates";
+import {
   assertFamilyBondingInitialCatalog,
   assertFamilyBondingPopulated,
-  assertReleaseMigrationsApplied,
   assertTmdbRefreshDisabled,
-  assertTmdbRefreshIdle,
   deploymentDatabaseId,
   isReleaseTag,
   runReleaseGate,

@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,7 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs, parseEnv } from "node:util";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createCatalogDatabase } from "../test/catalog-database";
 import { portableWorker } from "../test/deployment-workers";
 import { workerSettings } from "./deploy-worker";
 
@@ -65,7 +67,7 @@ const scaffold = () => {
     join(directory, `${worker}/assets/index.html`),
     "<title>Example</title>",
   );
-  writeFileSync(join(directory, "migrations/0001_schema.sql"), "SELECT 1;");
+  cpSync("migrations", join(directory, "migrations"), { recursive: true });
   writeFileSync(join(directory, "pnpm-lock.yaml"), "lockfileVersion: '9.0'");
   writeFileSync(join(directory, "docs/deploy-release.md"), "# Deployment");
   const runGit = (...args: string[]) =>
@@ -172,10 +174,10 @@ describe("portable release bundle", () => {
       expect(env.RELEASE_SHA).toBe(sha);
       expect(
         readFileSync(
-          join(env.RELEASE_DIR!, "migrations/0001_schema.sql"),
+          join(env.RELEASE_DIR!, "migrations/0001_initial.sql"),
           "utf8",
         ),
-      ).toBe("SELECT 1;");
+      ).toBe(readFileSync("migrations/0001_initial.sql", "utf8"));
     },
   );
 
@@ -209,7 +211,7 @@ cat ${worker}/worker.config.json
     const run = (action: string, ...args: string[]) =>
       execFileSync(
         process.execPath,
-        [join(destination, "deploy-worker.ts"), action, target, ...args],
+        [join(destination, "deploy-worker.mjs"), action, target, ...args],
         {
           cwd: directory,
           env: { PATH: `${directory}:/usr/bin:/bin`, CAPTURE: capture },
@@ -244,6 +246,7 @@ cat ${worker}/worker.config.json
         ...(maintenance ? ["--maintenance"] : []),
       );
       expect(JSON.parse(deployed)).toMatchObject({
+        compatibilityDate: "2026-01-15",
         name: independent.worker,
         domains: [independent.domain],
         manifest,
@@ -273,13 +276,123 @@ cat ${worker}/worker.config.json
       `${worker}/bundle/additional.wasm`,
       `${worker}/assets/index.html`,
       `${output}/config.json`,
-      "migrations/0001_schema.sql",
+      "migrations/0001_initial.sql",
       "pnpm-lock.yaml",
     ]) {
       expect(readFileSync(join(destination, path))).toEqual(
         readFileSync(join(directory, path)),
       );
     }
+  });
+
+  const standaloneBackfill = () => {
+    const { directory, destination, target } = independentRelease();
+    const account = "a".repeat(32);
+    const run = (id = independent.databaseId) =>
+      execFileSync(
+        process.execPath,
+        [
+          "--import",
+          resolve("test/release-d1.ts"),
+          join(destination, "deploy-worker.mjs"),
+          "backfill",
+          target,
+          "--execute",
+          id,
+        ],
+        {
+          cwd: directory,
+          encoding: "utf8",
+          stdio: "pipe",
+          env: {
+            CLOUDFLARE_ACCOUNT_ID: account,
+            CLOUDFLARE_API_TOKEN: "test-token",
+            TEST_D1_URL: `https://api.cloudflare.com/client/v4/accounts/${account}/d1/database/${independent.databaseId}/query`,
+          },
+        },
+      );
+    return {
+      run,
+      target,
+      destination,
+      database: createCatalogDatabase(join(directory, "catalog.sqlite")),
+    };
+  };
+
+  it.each([false, true])(
+    "finishes an independent backfill and safely retries (existing catalog: %s)",
+    (existing) => {
+      const release = standaloneBackfill();
+      using database = release.database;
+      if (existing)
+        database.exec(`INSERT INTO collections (id,name,name_key,created_at,updated_at)
+      VALUES ('movie-club','東宝','','2026-01-01','2026-01-01')`);
+      expect(release.run()).toContain(`(${existing ? 1 : 0} updated)`);
+      expect(
+        database
+          .prepare("SELECT completed FROM collection_name_backfill")
+          .get(),
+      ).toEqual({ completed: 1 });
+      expect(
+        database.prepare("SELECT name_key FROM collections").all(),
+      ).toEqual(existing ? [{ name_key: "東宝" }] : []);
+      expect(release.run()).toContain("already verified");
+    },
+  );
+
+  it("refuses a different D1 identity, active refresh or mismatched package before writing", () => {
+    const release = standaloneBackfill();
+    using database = release.database;
+    const other = "bbbbbbbb-0000-4000-8000-000000000002";
+    expect(() => release.run(other)).toThrow("Confirmed D1 UUID");
+    database.exec(
+      "UPDATE tmdb_refresh_schedule SET lease_expires_at = '2099-01-01'",
+    );
+    expect(() => release.run()).toThrow("no active lease");
+    database.exec("UPDATE tmdb_refresh_schedule SET lease_expires_at = NULL");
+    writeFileSync(
+      join(release.destination, "migrations/9999_pending.sql"),
+      "SELECT 1;",
+    );
+    expect(() => release.run()).toThrow("pending release migration");
+    writeFileSync(
+      release.target,
+      JSON.stringify({ ...independent, databaseId: other }),
+    );
+    expect(() => release.run(other)).toThrow(
+      "does not match the trusted target",
+    );
+    expect(
+      database.prepare("SELECT completed FROM collection_name_backfill").get(),
+    ).toEqual({ completed: 0 });
+  });
+
+  it("keeps the backfill pending and hides private details on a failed D1 write", () => {
+    const release = standaloneBackfill();
+    using database = release.database;
+    database.exec(`CREATE TRIGGER fail_write BEFORE UPDATE ON collection_name_backfill
+      BEGIN SELECT RAISE(ABORT, 'private database error'); END;`);
+    const failure = vi.fn(release.run);
+    expect(failure).toThrow("D1 request failed");
+    expect(String(failure.mock.results[0].value)).not.toContain(
+      "private database error",
+    );
+    expect(
+      database.prepare("SELECT completed FROM collection_name_backfill").get(),
+    ).toEqual({ completed: 0 });
+  });
+
+  it("rejects an invalid release compatibility date before invoking cf", () => {
+    const { config, run, capture } = independentRelease();
+    const invalid = readFileSync(config, "utf8").replace(
+      "2026-01-15",
+      "2026-02-30",
+    );
+    writeFileSync(config, invalid);
+    expect(() => run("deploy", "--tag", "v1.2.3", "--dry-run")).toThrow(
+      "Incompatible Worker Build Output",
+    );
+    expect(existsSync(capture)).toBe(false);
   });
 
   it("blocks a target change after configuration before invoking cf", () => {

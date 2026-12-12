@@ -1,4 +1,3 @@
-import cloudflareConfig from "../cloudflare.config";
 import {
   managedTargets,
   type DeploymentTarget,
@@ -6,8 +5,7 @@ import {
 
 export const portableWorker = () => ({
   name: "ludovico-tech",
-  compatibilityDate: cloudflareConfig({ mode: "production", isPreview: false })
-    .worker.compatibilityDate,
+  compatibilityDate: "2026-01-15",
   assets: {
     notFoundHandling: "single-page-application",
     runWorkerFirst: ["/api/*"],
