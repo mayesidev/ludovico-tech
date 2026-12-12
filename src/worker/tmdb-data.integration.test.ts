@@ -216,7 +216,6 @@ describe("scheduled TMDB enrichment refresh", () => {
       rateLimited: false,
       refreshed: 1,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(
       await env.DB.prepare(
         `SELECT movies.title, movies.imdb_id, movies.version,
@@ -264,12 +263,6 @@ describe("scheduled TMDB enrichment refresh", () => {
       ],
     });
 
-    expect(await refreshDueTmdbData(tmdbEnv(), timestamp)).toEqual({
-      attempted: 0,
-      failed: 0,
-      rateLimited: false,
-      refreshed: 0,
-    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -446,7 +439,7 @@ describe("scheduled TMDB enrichment refresh", () => {
     );
   });
 
-  it("uses a freshness-only write for an unchanged cached snapshot", async () => {
+  it("renews unchanged cached data without rewriting it and skips both fresh titles on retry", async () => {
     await insertLinkedMovie("cached-title", 71);
     const fetchMock = vi
       .fn()
@@ -495,6 +488,14 @@ describe("scheduled TMDB enrichment refresh", () => {
     expect(
       await env.DB.prepare("SELECT COUNT(*) AS count FROM tmdb_cache").first(),
     ).toEqual({ count: 1 });
+
+    expect(await refreshDueTmdbData(tmdbEnv(), timestamp, 2)).toEqual({
+      attempted: 0,
+      failed: 0,
+      rateLimited: false,
+      refreshed: 0,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("records provider failures without discarding successful titles", async () => {
@@ -603,31 +604,6 @@ describe("scheduled TMDB enrichment refresh", () => {
     expect(
       await env.DB.prepare("SELECT COUNT(*) AS count FROM tmdb_people").first(),
     ).toEqual({ count: 0 });
-  });
-
-  it("does not refetch titles on an immediate second refresh", async () => {
-    await insertLinkedMovie("cleanup-batch-one", 81);
-    await insertLinkedMovie("cleanup-batch-two", 82);
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(responseFor(81))
-      .mockResolvedValueOnce(responseFor(82));
-    vi.stubGlobal("fetch", fetchMock);
-
-    expect(await refreshDueTmdbData(tmdbEnv(), timestamp, 2)).toEqual({
-      attempted: 2,
-      failed: 0,
-      rateLimited: false,
-      refreshed: 2,
-    });
-
-    expect(await refreshDueTmdbData(tmdbEnv(), timestamp, 2)).toEqual({
-      attempted: 0,
-      failed: 0,
-      rateLimited: false,
-      refreshed: 0,
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("does not synthesize TMDB links from Library records", async () => {

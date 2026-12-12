@@ -98,17 +98,25 @@ describe("one-time collection name backfill", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it("stops conflicting identities before writing or inventing merged memberships", async () => {
-    addCollection("legacy", "東宝 Saga");
-    addCollection("converted", "東宝 Saga", "東宝 saga");
-    migrate();
-    const execute = vi.fn(adapter.execute);
-    await expect(
-      backfillCollectionNames({ ...adapter, execute }),
-    ).rejects.toThrow("conflicting identities");
-    expect(execute).not.toHaveBeenCalled();
-    pending();
-  });
+  it.each([
+    ["within one read", 1],
+    ["across read boundaries", COLLECTION_NAME_READ_SIZE],
+  ] as const)(
+    "rejects conflicting identities %s before writing",
+    async (_, size) => {
+      for (let index = 0; index < size; index++) {
+        addCollection(String(index).padStart(5, "0"), `東宝 ${index}`);
+      }
+      addCollection("last", "東宝 0", "東宝 0");
+      migrate();
+      const execute = vi.fn(adapter.execute);
+      await expect(
+        backfillCollectionNames({ ...adapter, execute }),
+      ).rejects.toThrow("conflicting identities");
+      expect(execute).not.toHaveBeenCalled();
+      pending();
+    },
+  );
 
   it("stops unexpected legacy keys before writing", async () => {
     addCollection("one", "東宝", "unexpected private key");
@@ -277,24 +285,6 @@ describe("one-time collection name backfill", () => {
         .prepare("SELECT name_key FROM collections WHERE id = 'last'")
         .get(),
     ).toEqual({ name_key: "москва saga" });
-  });
-
-  it("finds collisions across read boundaries before any write", async () => {
-    for (let index = 0; index < COLLECTION_NAME_READ_SIZE; index++) {
-      addCollection(String(index).padStart(5, "0"), `東宝 ${index}`);
-    }
-    addCollection(
-      String(COLLECTION_NAME_READ_SIZE).padStart(5, "0"),
-      "東宝 0",
-      "東宝 0",
-    );
-    migrate();
-    const execute = vi.fn(adapter.execute);
-    await expect(
-      backfillCollectionNames({ ...adapter, execute }),
-    ).rejects.toThrow("conflicting identities");
-    expect(execute).not.toHaveBeenCalled();
-    pending();
   });
 
   it("bounds the first run without modifying an oversized catalog", async () => {
