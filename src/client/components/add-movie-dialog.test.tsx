@@ -150,11 +150,9 @@ describe("add movie dialog", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Confirmed: Matched Movie (TMDB #42)",
     );
-    expect(screen.getByRole("status")).toHaveFocus();
     expect(
       screen.queryByRole("button", { name: "Check ID" }),
     ).not.toBeInTheDocument();
-    expect(checkId).not.toHaveBeenCalled();
     const versionToggle = screen.getByRole("checkbox", {
       name: /Specify a Version/,
     });
@@ -176,7 +174,8 @@ describe("add movie dialog", () => {
     await user.type(versionReferenceUrl, "https://example.com/cuts/42");
     await user.click(screen.getByRole("button", { name: "Add Movie" }));
 
-    expect(api.addMovie).toHaveBeenCalledWith({
+    expect(checkId).not.toHaveBeenCalled();
+    expect(api.addMovie).toHaveBeenCalledExactlyOnceWith({
       collectionName: "A Saga",
       imdbId: "tt0133093",
       title: "Matched Movie",

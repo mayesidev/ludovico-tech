@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { CreditsPage } from "./credits-page";
@@ -57,20 +57,20 @@ describe("credits page", () => {
     expect(
       within(movieData).getByRole("link", { name: "The Movie Database" }),
     ).toHaveAttribute("href", "https://www.themoviedb.org/");
-    expect(within(movieData).getByAltText("TMDB")).toHaveAttribute(
-      "src",
-      expect.stringMatching(/^data:image\/svg\+xml/),
-    );
+    expect(within(movieData).getByRole("img", { name: "TMDB" })).toBeVisible();
     const tmdbNotice = within(movieData).getByText(
       "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.",
     );
     expect(tmdbNotice).toBeVisible();
   });
 
-  it("remains available when release health cannot be loaded", () => {
-    vi.spyOn(api, "health").mockRejectedValue(new Error("Unavailable"));
+  it("remains available when release health cannot be loaded", async () => {
+    const health = Promise.reject(new Error("Failed to load health"));
+    const load = vi.spyOn(api, "health").mockReturnValue(health);
 
     render(<CreditsPage />);
+    expect(load).toHaveBeenCalledOnce();
+    await act(() => health.catch(() => undefined));
 
     expect(screen.getByText("Version")).toBeVisible();
     expect(screen.getByText("Unavailable")).toBeVisible();

@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeTitle } from "../src/shared/normalize-title";
 import {
   backfillCollectionNames,
-  COLLECTION_NAME_BACKFILL_LIMIT,
   COLLECTION_NAME_READ_SIZE,
   type CollectionNameBackfillDatabase,
 } from "./collection-name-backfill";
@@ -96,21 +95,28 @@ describe("one-time collection name backfill", () => {
       updated: 0,
     });
     expect(query).toHaveBeenCalledTimes(1);
-    expect(query.mock.calls[0][0]).toContain("collection_name_backfill");
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it("stops conflicting identities before writing or inventing merged memberships", async () => {
-    addCollection("legacy", "東宝 Saga");
-    addCollection("converted", "東宝 Saga", "東宝 saga");
-    migrate();
-    const execute = vi.fn(adapter.execute);
-    await expect(
-      backfillCollectionNames({ ...adapter, execute }),
-    ).rejects.toThrow("conflicting identities");
-    expect(execute).not.toHaveBeenCalled();
-    pending();
-  });
+  it.each([
+    ["within one read", 1],
+    ["across read boundaries", COLLECTION_NAME_READ_SIZE],
+  ] as const)(
+    "rejects conflicting identities %s before writing",
+    async (_, size) => {
+      for (let index = 0; index < size; index++) {
+        addCollection(String(index).padStart(5, "0"), `東宝 ${index}`);
+      }
+      addCollection("last", "東宝 0", "東宝 0");
+      migrate();
+      const execute = vi.fn(adapter.execute);
+      await expect(
+        backfillCollectionNames({ ...adapter, execute }),
+      ).rejects.toThrow("conflicting identities");
+      expect(execute).not.toHaveBeenCalled();
+      pending();
+    },
+  );
 
   it("stops unexpected legacy keys before writing", async () => {
     addCollection("one", "東宝", "unexpected private key");
@@ -259,67 +265,39 @@ describe("one-time collection name backfill", () => {
   });
 
   it("preflights and verifies collections across bounded reads", async () => {
-    for (let index = 0; index <= COLLECTION_NAME_READ_SIZE; index++) {
+    for (let index = 0; index < 1000; index++) {
       const name = `東宝 ${index}`;
       addCollection(String(index).padStart(5, "0"), name, name);
     }
+    addCollection("last", "Москва Saga");
     migrate();
-    const query = vi.fn(adapter.query);
+    const query = async (sql: string) => {
+      const rows = await adapter.query(sql);
+      expect(rows.length).toBeLessThanOrEqual(1000);
+      return rows;
+    };
     expect(await backfillCollectionNames({ ...adapter, query })).toEqual({
       alreadyComplete: false,
-      updated: 0,
+      updated: 1,
     });
-    const collectionReads = query.mock.calls
-      .map(([sql]) => sql)
-      .filter((sql) => sql.includes("FROM collections"));
-    expect(collectionReads).toHaveLength(4);
-    expect(collectionReads.map((sql) => /OFFSET (\d+)/.exec(sql)?.[1])).toEqual(
-      ["0", "1000", "0", "1000"],
-    );
+    expect(
+      database
+        .prepare("SELECT name_key FROM collections WHERE id = 'last'")
+        .get(),
+    ).toEqual({ name_key: "москва saga" });
   });
 
-  it("finds collisions across read boundaries before any write", async () => {
-    for (let index = 0; index < COLLECTION_NAME_READ_SIZE; index++) {
-      addCollection(String(index).padStart(5, "0"), `東宝 ${index}`);
-    }
-    addCollection(
-      String(COLLECTION_NAME_READ_SIZE).padStart(5, "0"),
-      "東宝 0",
-      "東宝 0",
-    );
+  it("bounds the first run without modifying an oversized catalog", async () => {
+    database.exec(`WITH RECURSIVE ids(id) AS (
+      VALUES (1) UNION ALL SELECT id + 1 FROM ids WHERE id < 10001
+    ) INSERT INTO collections (id, name, name_normalized, created_at, updated_at)
+      SELECT id, '東宝 ' || id, id, '${timestamp}', '${timestamp}' FROM ids`);
     migrate();
     const execute = vi.fn(adapter.execute);
     await expect(
       backfillCollectionNames({ ...adapter, execute }),
-    ).rejects.toThrow("conflicting identities");
+    ).rejects.toThrow("reviewed collection limit");
     expect(execute).not.toHaveBeenCalled();
     pending();
-  });
-
-  it("bounds the first run without modifying an oversized catalog", async () => {
-    const rows = Array.from(
-      { length: COLLECTION_NAME_BACKFILL_LIMIT + 1 },
-      (_, index) => ({
-        id_hex: Buffer.from(String(index)).toString("hex"),
-        name_hex: Buffer.from(String(index)).toString("hex"),
-        key_hex: Buffer.from(String(index)).toString("hex"),
-      }),
-    );
-    const query = vi.fn((sql: string) => {
-      if (sql.includes("collection_name_backfill"))
-        return Promise.resolve([{ completed: 0 }]);
-      const match = /LIMIT (\d+) OFFSET (\d+)/.exec(sql)!;
-      const offset = Number(match[2]);
-      return Promise.resolve(rows.slice(offset, offset + Number(match[1])));
-    });
-    const execute = vi.fn();
-    await expect(backfillCollectionNames({ query, execute })).rejects.toThrow(
-      "reviewed collection limit",
-    );
-    expect(query.mock.calls.at(-1)![0]).toContain(
-      `LIMIT 1 OFFSET ${COLLECTION_NAME_BACKFILL_LIMIT}`,
-    );
-    expect(query.mock.calls).toHaveLength(12);
-    expect(execute).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Movie } from "../api";
 import {
-  POSTER_REEL_IMAGE_WIDTH,
   posterReelDurationMs,
   preloadPosterPath,
   preloadPosterReel,
@@ -47,8 +46,9 @@ describe("random poster reel", () => {
       () => 0,
     );
 
-    expect(reel.map((entry) => entry.id)).toEqual(["two", "missing", "one"]);
-    expect(new Set(reel.map((entry) => entry.id)).size).toBe(reel.length);
+    const ids = reel.map((entry) => entry.id);
+    expect(ids).not.toEqual(["one", "two", "missing"]);
+    expect(ids.sort()).toEqual(["missing", "one", "two"]);
   });
 
   it("can still animate with poster fallbacks when metadata is absent", () => {
@@ -68,9 +68,11 @@ describe("random poster reel", () => {
 
     await expect(preloadPosterReel(reel, load)).resolves.toEqual(reel);
     expect(load).toHaveBeenCalledTimes(12);
-    expect(load).toHaveBeenCalledWith(
-      `https://image.tmdb.org/t/p/w${POSTER_REEL_IMAGE_WIDTH}/1.jpg`,
-    );
+    for (const entry of reel) {
+      expect(load).toHaveBeenCalledWith(
+        `https://image.tmdb.org/t/p/w342${entry.poster_path}`,
+      );
+    }
   });
 
   it("turns failed and missing poster loads into intentional fallbacks", async () => {

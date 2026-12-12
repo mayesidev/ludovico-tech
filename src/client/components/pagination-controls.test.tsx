@@ -25,21 +25,26 @@ const renderControls = (
 describe("pagination controls", () => {
   it("offers every page and supports direct, previous, and next navigation", async () => {
     const user = userEvent.setup();
-    const { props, rerender } = renderControls();
+    const onPageChange = vi.fn();
+    const { props, rerender } = renderControls({ onPageChange });
     const pageSelector = screen.getByRole("combobox", {
       name: "Test catalog page",
     });
 
     expect(within(pageSelector).getAllByRole("option")).toHaveLength(4);
     await user.selectOptions(pageSelector, "3");
-    expect(props.onPageChange).toHaveBeenCalledWith(3);
+    expect(onPageChange).toHaveBeenCalledExactlyOnceWith(3);
+
+    rerender(<PaginationControls {...props} page={3} />);
+    onPageChange.mockClear();
     await user.click(screen.getByRole("button", { name: /Next/ }));
-    expect(props.onPageChange).toHaveBeenCalledWith(2);
+    expect(onPageChange).toHaveBeenCalledExactlyOnceWith(4);
 
     rerender(<PaginationControls {...props} page={4} />);
     expect(screen.getByRole("button", { name: /Next/ })).toBeDisabled();
+    onPageChange.mockClear();
     await user.click(screen.getByRole("button", { name: /Previous/ }));
-    expect(props.onPageChange).toHaveBeenCalledWith(3);
+    expect(onPageChange).toHaveBeenCalledExactlyOnceWith(3);
   });
 
   it("disables navigation for one page and while refreshing", () => {

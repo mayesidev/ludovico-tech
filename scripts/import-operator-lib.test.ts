@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { basename } from "node:path";
-import { describe, expect, it, vi } from "vitest";
-import { type CatalogImportPlan } from "./catalog-import-lib";
+import { existsSync, readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createCatalogDatabase } from "../test/catalog-database";
+import { buildCatalogImportPlan, parseCatalogCsv } from "./catalog-import-lib";
 import {
   ImportOperatorError,
   executeCatalogImport,
@@ -11,19 +11,18 @@ import {
   type ImportOperatorOptions,
 } from "./import-operator-lib";
 
-const createPlan = (
-  nowShowing: CatalogImportPlan["nowShowing"] = null,
-): CatalogImportPlan => ({
-  counts: {
-    collectionMemberships: 2,
-    collections: 1,
-    movies: 2,
-    ratings: 1,
-    tmdbLinks: 1,
-  },
-  nowShowing,
-  statements: ["SELECT 'private import data';"],
-});
+const createPlan = (selected = false) => {
+  const parsed =
+    parseCatalogCsv(`title,collection,rating_score,rating_phrase,tmdb_id,now_showing
+Private First,Saga,4,Good,,false
+Private Second,Saga,,,42,${selected}
+`);
+  return buildCatalogImportPlan(
+    parsed.movies,
+    parsed.nowShowingTitle,
+    "2026-08-25T12:00:00.000Z",
+  );
+};
 
 const productionOptions = (): ImportOperatorOptions => ({
   csvPath: "data/catalog.csv",
@@ -33,50 +32,14 @@ const productionOptions = (): ImportOperatorOptions => ({
   persistTo: null,
 });
 
-const d1Response = (results: Record<string, unknown>[]) =>
-  JSON.stringify([{ results, success: true }]);
-
-const summary = (overrides: Record<string, unknown> = {}) =>
-  d1Response([
-    {
-      collection_memberships: 0,
-      collections: 0,
-      movies: 0,
-      now_showing_collection_id: null,
-      now_showing_movie_id: null,
-      now_showing_status: "empty",
-      ratings: 0,
-      tmdb_links: 0,
-      ...overrides,
-    },
-  ]);
-
-const migrationResponse = () =>
-  d1Response(
-    readdirSync("migrations")
-      .filter((name) => /^\d+.*\.sql$/.test(name))
-      .map((name) => ({ name })),
-  );
-
-const isConfigValidation = (arguments_: string[]) =>
-  arguments_.length === 1 ||
-  arguments_.includes("scripts/validate-cloudflare-config.ts");
-
-const commandRunner =
-  (run: (...args: Parameters<CommandRunner>) => string): CommandRunner =>
-  (...args) =>
-    new Promise((resolve) => resolve(run(...args)));
-
 describe("catalog import input and target confirmation", () => {
   it("reports durable counts without private values", () => {
     expect(importPreflightSummary(createPlan())).toBe(
       "Preflight passed: 2 movies, 1 collection, 2 collection memberships, 1 rating, 1 TMDB link, Now Showing empty",
     );
-    expect(
-      importPreflightSummary(
-        createPlan({ collectionId: null, movieId: "movie-2" }),
-      ),
-    ).toContain("Now Showing selected");
+    expect(importPreflightSummary(createPlan(true))).toContain(
+      "Now Showing selected",
+    );
   });
 
   it("requires the configured database and complete import inputs", () => {
@@ -133,97 +96,60 @@ describe("catalog import input and target confirmation", () => {
 });
 
 describe("catalog import execution", () => {
-  it("checks the target, applies temporary SQL, and verifies durable state", async () => {
-    const calls: { arguments_: string[]; executable: string }[] = [];
-    const temporaryFiles: { path: string; contents: string }[] = [];
-    let summaryCall = 0;
-    const runner = commandRunner((executable, arguments_) => {
-      calls.push({ arguments_, executable });
-      if (isConfigValidation(arguments_)) return "";
-      if (arguments_.includes("SELECT name FROM d1_migrations ORDER BY id")) {
-        return migrationResponse();
-      }
-      if (arguments_.includes("--file")) {
-        const path = arguments_.at(-1)!;
-        temporaryFiles.push({ path, contents: readFileSync(path, "utf8") });
-        return "[]";
-      }
-      if (arguments_.includes("--command")) {
-        summaryCall += 1;
-        return summaryCall === 1
-          ? summary()
-          : summary({
-              collection_memberships: 2,
-              collections: 1,
-              movies: 2,
-              ratings: 1,
-              tmdb_links: 1,
-            });
-      }
-      return "[]";
-    });
+  let database: ReturnType<typeof createCatalogDatabase>;
+  let files: string[];
+  beforeEach(() => {
+    database = createCatalogDatabase();
+    files = [];
+  });
+  afterEach(() => database.close());
+
+  const runner: CommandRunner = (_executable, args) => {
+    if (args.includes("scripts/validate-cloudflare-config.ts"))
+      return Promise.resolve("");
+    if (
+      !args.includes("--remote") ||
+      args[args.indexOf("--env") + 1] !== "production"
+    ) {
+      throw new Error("Wrong database target");
+    }
+    if (args.includes("--file")) {
+      const path = args[args.indexOf("--file") + 1];
+      files.push(path);
+      database.exec(readFileSync(path, "utf8"));
+      return Promise.resolve("[]");
+    }
+    const results = database.prepare(args[args.indexOf("--command") + 1]).all();
+    return Promise.resolve(JSON.stringify([{ success: true, results }]));
+  };
+
+  it("imports into an empty target, removes private files and logs only counts", async () => {
     const log = vi.fn();
-
     await executeCatalogImport(createPlan(), productionOptions(), runner, log);
-
-    expect(calls[0]).toEqual({
-      arguments_: [
-        "exec",
-        "tsx",
-        "scripts/validate-cloudflare-config.ts",
-        "--production",
-      ],
-      executable: "pnpm",
-    });
     expect(
-      temporaryFiles.map(({ path, contents }) => ({
-        name: basename(path),
-        contents,
-      })),
-    ).toEqual([
-      {
-        name: "chunk-0001.sql",
-        contents: expect.stringContaining("private import data") as unknown,
-      },
-    ]);
-    expect(temporaryFiles.every(({ path }) => !existsSync(path))).toBe(true);
+      database.prepare("SELECT title FROM movies ORDER BY title").all(),
+    ).toEqual([{ title: "Private First" }, { title: "Private Second" }]);
+    expect(files.length).toBeGreaterThan(0);
+    for (const path of files) expect(existsSync(path)).toBe(false);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("Private");
     expect(log).toHaveBeenLastCalledWith(
       "Verified 2 movies, 1 collection, 2 collection memberships, 1 rating, and 1 TMDB link",
     );
   });
 
-  it("verifies the exact selected Now Showing state", async () => {
-    const plan = createPlan({
-      collectionId: "collection-1",
-      movieId: "movie-2",
-    });
-    let summaryCall = 0;
-    const runner = commandRunner((_executable, arguments_) => {
-      if (isConfigValidation(arguments_)) return "";
-      if (arguments_.includes("SELECT name FROM d1_migrations ORDER BY id")) {
-        return migrationResponse();
-      }
-      if (arguments_.includes("--command")) {
-        summaryCall += 1;
-        return summaryCall === 1
-          ? summary()
-          : summary({
-              collection_memberships: 2,
-              collections: 1,
-              movies: 2,
-              now_showing_collection_id: "collection-1",
-              now_showing_movie_id: "movie-2",
-              now_showing_status: "ready",
-              ratings: 1,
-              tmdb_links: 1,
-            });
-      }
-      return "[]";
-    });
-
-    await expect(
-      executeCatalogImport(plan, productionOptions(), runner, vi.fn()),
-    ).resolves.toBeUndefined();
+  it("verifies the selected title and collection, not just row counts", async () => {
+    const plan = createPlan(true);
+    await executeCatalogImport(plan, productionOptions(), runner, vi.fn());
+    expect(
+      database
+        .prepare(
+          `SELECT movies.title, collections.name FROM now_showing
+      JOIN movies ON movies.id = now_showing.movie_id
+      JOIN collection_memberships AS membership ON membership.movie_id = movies.id
+      JOIN collections ON collections.id = membership.collection_id`,
+        )
+        .get(),
+    ).toEqual({ title: "Private Second", name: "Saga" });
   });
 
   it("does not contact the database without --execute", async () => {
@@ -233,77 +159,38 @@ describe("catalog import execution", () => {
     expect(runner).not.toHaveBeenCalled();
   });
 
-  it("stops before writes when migrations or empty-target checks fail", async () => {
-    const missingMigration = commandRunner((_executable, arguments_) => {
-      if (isConfigValidation(arguments_)) return "";
-      if (arguments_.includes("SELECT name FROM d1_migrations ORDER BY id")) {
-        return d1Response([]);
-      }
-      return summary();
-    });
+  it.each([
+    ["DELETE FROM d1_migrations", "Migration verification failed"],
+    [
+      "INSERT INTO movies (id, title, added_at) VALUES ('old', 'Existing', '2026-08-01')",
+      "not an empty migrated import target",
+    ],
+  ])("refuses to write to an unsafe target: %s", async (setup, message) => {
+    database.exec(setup);
     await expect(
-      executeCatalogImport(
-        createPlan(),
-        productionOptions(),
-        missingMigration,
-        vi.fn(),
-      ),
-    ).rejects.toThrow("Migration verification failed");
-
-    const occupied = commandRunner((_executable, arguments_) => {
-      if (isConfigValidation(arguments_)) return "";
-      if (arguments_.includes("SELECT name FROM d1_migrations ORDER BY id")) {
-        return migrationResponse();
-      }
-      return summary({ movies: 1 });
-    });
-    await expect(
-      executeCatalogImport(
-        createPlan(),
-        productionOptions(),
-        occupied,
-        vi.fn(),
-      ),
-    ).rejects.toThrow("not an empty migrated import target");
+      executeCatalogImport(createPlan(), productionOptions(), runner, vi.fn()),
+    ).rejects.toThrow(message);
+    expect(files).toHaveLength(0);
   });
 
-  it("reports a stop condition after a write or postcheck failure", async () => {
-    const failedChunk = commandRunner((_executable, arguments_) => {
-      if (isConfigValidation(arguments_)) return "";
-      if (arguments_.includes("SELECT name FROM d1_migrations ORDER BY id")) {
-        return migrationResponse();
-      }
-      if (arguments_.includes("--command")) return summary();
-      throw new Error("private write failure");
-    });
+  it("removes the temporary file and warns against retrying a failed write", async () => {
+    database.exec(`CREATE TRIGGER fail_import BEFORE INSERT ON movies
+      BEGIN SELECT RAISE(ABORT, 'private write failure'); END`);
     await expect(
-      executeCatalogImport(
-        createPlan(),
-        productionOptions(),
-        failedChunk,
-        vi.fn(),
-      ),
+      executeCatalogImport(createPlan(), productionOptions(), runner, vi.fn()),
     ).rejects.toThrow("do not rerun against this target");
+    expect(files.length).toBeGreaterThan(0);
+    for (const path of files) expect(existsSync(path)).toBe(false);
+  });
 
-    let summaryCall = 0;
-    const failedPostcheck = commandRunner((_executable, arguments_) => {
-      if (isConfigValidation(arguments_)) return "";
-      if (arguments_.includes("SELECT name FROM d1_migrations ORDER BY id")) {
-        return migrationResponse();
-      }
-      if (arguments_.includes("--command")) {
-        summaryCall += 1;
-        return summaryCall === 1 ? summary() : summary({ movies: 2 });
-      }
-      return "[]";
-    });
+  it("rejects a wrong Now Showing selection even when all counts match", async () => {
+    const plan = createPlan(true);
+    plan.statements.push(
+      "UPDATE ratings SET movie_id = (SELECT id FROM movies WHERE title = 'Private Second');",
+      "UPDATE now_showing SET movie_id = (SELECT id FROM movies WHERE title = 'Private First');",
+    );
     await expect(
-      executeCatalogImport(
-        createPlan(),
-        productionOptions(),
-        failedPostcheck,
-        vi.fn(),
-      ),
+      executeCatalogImport(plan, productionOptions(), runner, vi.fn()),
     ).rejects.toThrow("Post-import database verification failed; do not rerun");
   });
 

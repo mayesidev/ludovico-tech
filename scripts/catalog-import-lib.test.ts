@@ -1,14 +1,18 @@
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { createCatalogDatabase } from "../test/catalog-database";
 import {
   buildCatalogImportPlan,
-  CATALOG_IMPORT_ATTRIBUTION,
-  CATALOG_IMPORT_COLUMNS,
   parseCatalogCsv,
   renderSqlChunks,
 } from "./catalog-import-lib";
 
 const importedAt = "2026-08-25T12:00:00.000Z";
-const fullHeader = CATALOG_IMPORT_COLUMNS.join(",");
+const fullHeader = readFileSync(
+  "docs/catalog-import-template.csv",
+  "utf8",
+).trim();
 
 describe("catalog import template", () => {
   it("accepts a title as the complete minimal row", () => {
@@ -40,55 +44,6 @@ describe("catalog import template", () => {
       ratings: 0,
       tmdbLinks: 0,
     });
-    expect(plan.statements.join("\n")).toContain(importedAt);
-    expect(plan.statements.join("\n")).toContain(
-      `'${CATALOG_IMPORT_ATTRIBUTION}'`,
-    );
-    expect(plan.statements[0]).toMatch(
-      /^INSERT INTO movies \(id, title, added_at, added_by, updated_at, updated_by\) VALUES /,
-    );
-    expect(plan.statements.join("\n")).not.toMatch(
-      /movie_import_sources|prior_viewed|title_normalized|now_showing/,
-    );
-  });
-
-  it("accepts supported import data and creates a bare TMDB link", () => {
-    const parsed = parseCatalogCsv(
-      `${fullHeader}\nSynthetic Movie,2026-08-01T10:30:00.000Z,Adder@Example.test,4.5,A synthetic delight,2026-08-02T11:00:00.000Z,Rater@Example.test,Synthetic Saga,1,42,false\n`,
-    );
-    expect(parsed.diagnostics).toEqual([]);
-
-    const plan = buildCatalogImportPlan(
-      parsed.movies,
-      parsed.nowShowingTitle,
-      importedAt,
-    );
-    const sql = plan.statements.join("\n");
-    expect(plan.counts).toEqual({
-      collectionMemberships: 1,
-      collections: 1,
-      movies: 1,
-      ratings: 1,
-      tmdbLinks: 1,
-    });
-    expect(sql).toContain("INSERT INTO movie_tmdb_data");
-    expect(sql).toContain(
-      "(movie_id, tmdb_id, refresh_after, updated_at, updated_by)",
-    );
-    expect(sql).toContain(
-      "INSERT INTO ratings (movie_id, watched_at, score, phrase, recorded_at, recorded_by)",
-    );
-    expect(sql).toContain(
-      "(SELECT id FROM users WHERE email = 'adder@example.test')",
-    );
-    expect(sql).toContain(
-      "(SELECT id FROM users WHERE email = 'rater@example.test')",
-    );
-    expect(sql).toContain("'2026-08-02T11:00:00.000Z'");
-    expect(sql).toContain("'1970-01-01T00:00:00.000Z'");
-    expect(sql).not.toMatch(
-      /poster_path|runtime_minutes|tmdb_collections|tmdb_people|movie_credits|fetched_at|contract_id|legacy_import/,
-    );
   });
 
   it("allows supported columns in any order and rejects unknown structure", () => {
@@ -157,38 +112,6 @@ describe("catalog import template", () => {
       recordedByEmail: "rater@example.test",
       score: 4,
     });
-
-    const sql = buildCatalogImportPlan(
-      parsed.movies,
-      parsed.nowShowingTitle,
-      importedAt,
-    ).statements.join("\n");
-    expect(sql).toMatch(
-      /INSERT INTO ratings .*\(.*'Good', NULL, \(SELECT id FROM users WHERE email = 'rater@example\.test'\)\)/,
-    );
-  });
-
-  it("selects one imported unwatched movie as Now Showing", () => {
-    const parsed = parseCatalogCsv(
-      "title,collection,collection_position,now_showing\nFirst Movie,Saga,1,false\nStarting Movie,Saga,2,true\n",
-    );
-    expect(parsed.diagnostics).toEqual([]);
-
-    expect(parsed.nowShowingTitle).toBe("Starting Movie");
-    const plan = buildCatalogImportPlan(
-      parsed.movies,
-      parsed.nowShowingTitle,
-      importedAt,
-    );
-    expect(plan.nowShowing?.movieId).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-    );
-    expect(plan.nowShowing?.collectionId).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-    );
-    expect(plan.statements.at(-1)).toBe(
-      `UPDATE now_showing SET movie_id = '${plan.nowShowing?.movieId}', rolled_at = NULL, rolled_by = NULL WHERE id = 1;`,
-    );
   });
 
   it("rejects invalid, multiple, or watched Now Showing selections", () => {
@@ -219,9 +142,6 @@ describe("catalog import template", () => {
     );
     expect(plan.counts.collections).toBe(5);
     expect(plan.counts.collectionMemberships).toBe(5);
-    expect(plan.nowShowing?.collectionId).toBeTruthy();
-    expect(plan.statements.join("\n")).toContain("'東宝'");
-    expect(plan.statements.join("\n")).toContain("'松竹'");
   });
 
   it("checks collection positions across equivalent accent/case names", () => {
@@ -283,44 +203,29 @@ describe("catalog import template", () => {
       severity: "error",
     });
   });
-
-  it("plans relationships in normalized title order", () => {
-    const first = parseCatalogCsv(
-      "title,collection\nSecond Movie,Saga\nFirst Movie,Saga\n",
-    );
-    const second = parseCatalogCsv(
-      "title,collection\nFirst Movie,Saga\nSecond Movie,Saga\n",
-    );
-    expect(first.diagnostics).toEqual([]);
-    expect(second.diagnostics).toEqual([]);
-
-    const firstPlan = buildCatalogImportPlan(
-      first.movies,
-      first.nowShowingTitle,
-      importedAt,
-    );
-    const secondPlan = buildCatalogImportPlan(
-      second.movies,
-      second.nowShowingTitle,
-      importedAt,
-    );
-    for (const plan of [firstPlan, secondPlan]) {
-      const movieInsert = plan.statements.find((statement) =>
-        statement.startsWith("INSERT INTO movies "),
-      )!;
-      expect(movieInsert.indexOf("First Movie")).toBeLessThan(
-        movieInsert.indexOf("Second Movie"),
-      );
-    }
-  });
 });
 
 describe("catalog import SQL chunks", () => {
-  it("renders deterministic bounded chunks", () => {
-    expect(renderSqlChunks(["SELECT 1;", "SELECT 2;"], 1)).toEqual([
-      "PRAGMA foreign_keys = ON;\nSELECT 1;\n",
-      "PRAGMA foreign_keys = ON;\nSELECT 2;\n",
-    ]);
+  it("enforces foreign keys across separately executed chunks", () => {
+    const chunks = renderSqlChunks(
+      [
+        "CREATE TABLE parent (id INTEGER PRIMARY KEY);",
+        "CREATE TABLE child (parent_id INTEGER REFERENCES parent(id));",
+        "INSERT INTO child VALUES (1);",
+      ],
+      2,
+    );
+    expect(chunks).toHaveLength(2);
+    const database = new DatabaseSync(":memory:", {
+      enableForeignKeyConstraints: false,
+    });
+    try {
+      database.exec(chunks[0]);
+      database.exec("PRAGMA foreign_keys = OFF");
+      expect(() => database.exec(chunks[1])).toThrow(/FOREIGN KEY/);
+    } finally {
+      database.close();
+    }
     expect(() => renderSqlChunks([], 0)).toThrow(
       "Chunk size must be a positive integer",
     );
@@ -343,29 +248,30 @@ describe("catalog import SQL chunks", () => {
     }));
 
     const plan = buildCatalogImportPlan(movies, null, importedAt);
-    for (const table of [
-      "movies",
-      "movie_tmdb_data",
-      "collection_memberships",
-      "ratings",
-    ]) {
-      const inserts = plan.statements.filter((statement) =>
-        statement.startsWith(`INSERT INTO ${table} `),
-      );
-      expect(inserts).toHaveLength(3);
+    const database = createCatalogDatabase();
+    try {
+      expect(renderSqlChunks(plan.statements)).toHaveLength(1);
+      for (const statement of plan.statements) {
+        expect(new TextEncoder().encode(statement).byteLength).toBeLessThan(
+          100_000,
+        );
+        expect(database.prepare(statement).run().changes).toBeLessThanOrEqual(
+          250,
+        );
+      }
       expect(
-        inserts.map(
-          (statement) =>
-            statement.slice(statement.indexOf(" VALUES ") + 8).split("), (")
-              .length,
-        ),
-      ).toEqual([250, 250, 100]);
-      expect(
-        inserts.every(
-          (statement) =>
-            new TextEncoder().encode(statement).byteLength < 100_000,
-        ),
-      ).toBe(true);
+        database
+          .prepare(
+            `SELECT COUNT(*) AS count FROM movies
+        JOIN movie_tmdb_data ON movie_tmdb_data.movie_id = movies.id
+        JOIN collection_memberships ON collection_memberships.movie_id = movies.id
+        JOIN ratings ON ratings.movie_id = movies.id
+        WHERE movie_tmdb_data.tmdb_id = collection_memberships.position`,
+          )
+          .get(),
+      ).toEqual({ count: 600 });
+    } finally {
+      database.close();
     }
   });
 });

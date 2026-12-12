@@ -1125,6 +1125,7 @@ describe("TMDB routes and metadata attachment", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const upstream = requestUrl(fetchMock.mock.calls[0][0]);
     expect(upstream.searchParams.get("append_to_response")).toBe("credits");
+    expect(upstream.searchParams.get("language")).toBe("en-US");
 
     const detailCache = await env.DB.prepare(
       "SELECT cache_key FROM tmdb_cache WHERE payload_json LIKE ?",

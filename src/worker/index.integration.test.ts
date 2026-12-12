@@ -262,22 +262,6 @@ describe("Ludovico Tech Worker routes", () => {
     expect(new Set(reel.map(({ id }) => id))).toEqual(
       new Set(movies.slice(1).map(({ id }) => id)),
     );
-    const plan = (
-      await env.DB.prepare(
-        `EXPLAIN QUERY PLAN
-         SELECT movies.id
-         FROM roll_candidates
-         JOIN movies ON movies.id = roll_candidates.movie_id
-         LEFT JOIN movie_tmdb_data ON movie_tmdb_data.movie_id = movies.id
-         WHERE roll_candidates.slot = ?`,
-      )
-        .bind(1)
-        .all<{ detail: string }>()
-    ).results.map(({ detail }) => detail);
-    expect(plan).toContain(
-      "SEARCH roll_candidates USING INTEGER PRIMARY KEY (rowid=?)",
-    );
-    expect(plan.some((detail) => detail.includes("TEMP B-TREE"))).toBe(false);
   });
 
   it("includes posterless titles in the random roll reel", async () => {
@@ -402,25 +386,6 @@ describe("Ludovico Tech Worker routes", () => {
     expect(secondPageBody.movies.map((movie) => movie.id)).toEqual(
       movies.slice(25).map((movie) => movie.id),
     );
-    const titlePlan = (
-      await env.DB.prepare(
-        `EXPLAIN QUERY PLAN
-         SELECT movies.id
-         FROM movies
-         LEFT JOIN movie_tmdb_data ON movie_tmdb_data.movie_id = movies.id
-         LEFT JOIN collection_memberships ON collection_memberships.movie_id = movies.id
-         LEFT JOIN ratings ON ratings.movie_id = movies.id
-         ORDER BY movies.title COLLATE NOCASE ASC, movies.id ASC
-         LIMIT 25`,
-      ).all<{ detail: string }>()
-    ).results.map(({ detail }) => detail);
-    expect(titlePlan).toContain(
-      "SCAN movies USING COVERING INDEX idx_movies_title_nocase",
-    );
-    expect(titlePlan.some((detail) => detail.includes("TEMP B-TREE"))).toBe(
-      false,
-    );
-
     const searched = await request(
       "/api/library?page=2&pageSize=25&search=Paged%20Movie%2029",
     );

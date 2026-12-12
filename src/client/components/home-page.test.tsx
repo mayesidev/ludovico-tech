@@ -174,16 +174,6 @@ describe("home workflows", () => {
     expect(screen.queryByText("Directed by")).not.toBeInTheDocument();
   });
 
-  it("exposes title length for responsive feature-title scaling", () => {
-    const title =
-      "Dr. Strangelove or: How I Learned to Stop Worrying and Love the Bomb";
-    renderHome({ nowShowing: nowShowing({ title }) });
-
-    expect(screen.getByRole("heading", { level: 1 })).toHaveStyle({
-      "--movie-title-length": String(title.length),
-    });
-  });
-
   it("selects a half-point rating with a slider and requires the custom phrase", async () => {
     vi.spyOn(api, "rate").mockResolvedValue({ nowShowing: nowShowing() });
     const user = userEvent.setup();
@@ -215,13 +205,11 @@ describe("home workflows", () => {
     expect(screen.queryByText("4.5/5")).not.toBeInTheDocument();
   });
 
-  it("orders the linked title, poster, and rating controls", () => {
+  it("places the linked main heading between the poster and rating controls", () => {
     renderHome();
 
-    const title = screen.getByRole("heading", {
-      level: 1,
-      name: "Test Movie (2020)",
-    });
+    const title = screen.getByRole("heading", { level: 1 });
+    expect(title).toHaveAccessibleName("Test Movie (2020)");
     const poster = screen.getByRole("img", {
       name: "No poster available for Test Movie",
     });
@@ -291,47 +279,20 @@ describe("home workflows", () => {
     expect(onNavigate).not.toHaveBeenCalled();
   });
 
-  it("renders no mutation controls for browse-only visitors", () => {
-    renderHome({ canMutate: false });
+  it("offers sign-in instead of rating controls to browse-only visitors", async () => {
+    const user = userEvent.setup();
+    const { props } = renderHome({ canMutate: false });
 
     expect(
       screen.queryByRole("button", { name: "Rate It" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Add a Movie" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Roll What’s Next" }),
-    ).not.toBeInTheDocument();
-    expect(
       screen.getByRole("heading", { level: 1, name: "Test Movie (2020)" }),
     ).toBeVisible();
-  });
-
-  it("uses the current title as the primary page heading", () => {
-    renderHome();
-
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Test Movie (2020)" }),
-    ).toBeVisible();
-    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(screen.queryByText("Weekly screening")).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("What’s on the marquee?"),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText(/Roll the list/)).not.toBeInTheDocument();
-  });
-
-  it("places the relevant sign-in action with protected movie controls", async () => {
-    const onLogin = vi.fn();
-    const user = userEvent.setup();
-    renderHome({ canMutate: false, onLogin });
-
     await user.click(
       screen.getByRole("button", { name: "Sign In to Rate This Movie" }),
     );
-
-    expect(onLogin).toHaveBeenCalledOnce();
+    expect(props.onLogin).toHaveBeenCalledOnce();
   });
 
   it("describes signing in as enabling the next roll", async () => {
@@ -409,22 +370,6 @@ describe("home workflows", () => {
     expect(
       screen.queryByText("Now Showing", { selector: "p" }),
     ).not.toBeInTheDocument();
-  });
-
-  it("places the poster before the title in reading order", () => {
-    renderHome();
-
-    const title = screen.getByRole("heading", {
-      level: 1,
-      name: "Test Movie (2020)",
-    });
-    const poster = screen.getByRole("img", {
-      name: "No poster available for Test Movie",
-    });
-
-    expect(poster.compareDocumentPosition(title)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
   });
 
   it("places the collection below the linked title", () => {

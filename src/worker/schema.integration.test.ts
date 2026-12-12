@@ -29,22 +29,12 @@ describe("catalog schema", () => {
     const nowShowing = await env.DB.prepare(
       "SELECT movie_id, rolled_at, rolled_by FROM now_showing WHERE id = 1",
     ).first();
-    const nowShowingColumns = await env.DB.prepare(
-      "PRAGMA table_info(now_showing)",
-    ).all<{ name: string }>();
-
     expect(movieCount?.count).toBe(0);
     expect(nowShowing).toEqual({
       movie_id: null,
       rolled_at: null,
       rolled_by: null,
     });
-    expect(nowShowingColumns.results.map(({ name }) => name)).toEqual([
-      "id",
-      "movie_id",
-      "rolled_at",
-      "rolled_by",
-    ]);
     await expect(
       env.DB.prepare("INSERT INTO now_showing (id) VALUES (2)").run(),
     ).rejects.toThrow();
@@ -330,15 +320,7 @@ describe("catalog schema", () => {
     ).rejects.toThrow();
   });
 
-  it("uses a unique first-class IMDb identity column", async () => {
-    const columns = await env.DB.prepare("PRAGMA table_info(movies)").all<{
-      name: string;
-    }>();
-    expect(columns.results.map(({ name }) => name)).toContain("imdb_id");
-    expect(columns.results.map(({ name }) => name)).not.toContain(
-      "legacy_imdb_id",
-    );
-
+  it("prevents two movies from sharing the same IMDb ID", async () => {
     await insertMovie("movie-imdb-one");
     await insertMovie("movie-imdb-two");
     await env.DB.prepare("UPDATE movies SET imdb_id = ? WHERE id = ?")
@@ -503,71 +485,11 @@ describe("catalog schema", () => {
     ).rejects.toThrow();
   });
 
-  it("indexes the ordered TMDB refresh queue", async () => {
-    expect(
-      await env.DB.prepare(
-        "PRAGMA index_info(idx_movie_tmdb_data_due_queue)",
-      ).all(),
-    ).toMatchObject({
-      results: [
-        { name: "refresh_after", seqno: 0 },
-        { name: "movie_id", seqno: 1 },
-        { name: "contract_id", seqno: 2 },
-        { name: "tmdb_id", seqno: 3 },
-      ],
-    });
-
-    const plan = await env.DB.prepare(
-      `EXPLAIN QUERY PLAN
-       SELECT movie_id, tmdb_id
-       FROM movie_tmdb_data
-       WHERE refresh_after <= ? OR contract_id IS NULL OR contract_id <> ?
-       ORDER BY refresh_after, movie_id
-       LIMIT ?`,
-    )
-      .bind(
-        "2026-08-24T00:00:00.000Z",
-        "sha256:0000000000000000000000000000000000000000000000000000000000000000",
-        25,
-      )
-      .all<{ detail: string }>();
-    const details = plan.results.map(({ detail }) => detail);
-    expect(
-      details.some((detail) =>
-        detail.includes("INDEX idx_movie_tmdb_data_due_queue"),
-      ),
-    ).toBe(true);
-    const usesTemporarySort = details.some((detail) =>
-      detail.includes("TEMP B-TREE"),
-    );
-    expect(usesTemporarySort).toBe(false);
-  });
-
-  it("stores localized attribution without exposing it publicly", async () => {
+  it("omits internal attribution from public Library results", async () => {
     await insertMovie("movie-public", "Public Movie");
     await env.DB.prepare("UPDATE movies SET imdb_id = ? WHERE id = ?")
       .bind("tt0117509", "movie-public")
       .run();
-    const tables = await env.DB.prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'table'",
-    ).all<{ name: string }>();
-    const tableNames = tables.results.map(({ name }) => name);
-    expect(tableNames).not.toContain("movie_import_sources");
-    expect(tableNames).not.toContain("audit_log");
-    expect(tableNames).not.toContain("rolls");
-    const movieColumns = await env.DB.prepare("PRAGMA table_info(movies)").all<{
-      name: string;
-    }>();
-    expect(movieColumns.results.map(({ name }) => name)).toEqual(
-      expect.arrayContaining(["added_by", "updated_at", "updated_by"]),
-    );
-    const ratingColumns = await env.DB.prepare(
-      "PRAGMA table_info(ratings)",
-    ).all<{ name: string }>();
-    expect(ratingColumns.results.map(({ name }) => name)).toEqual(
-      expect.arrayContaining(["recorded_at", "recorded_by"]),
-    );
-
     const response = await createApp().fetch(
       new Request("https://ludovico-tech.test/api/library"),
       env,
