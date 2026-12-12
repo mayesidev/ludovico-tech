@@ -1,6 +1,9 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { parseArgs } from "node:util";
 import { describe, expect, it, vi } from "vitest";
+import { localDatabaseId } from "../cloudflare.config";
 import { normalizeCollectionName } from "../src/shared/normalize-collection-name";
 import { createCatalogDatabase } from "../test/catalog-database";
 import { deploymentWorkers } from "../test/deployment-workers";
@@ -129,16 +132,12 @@ describe("collection backfill operator boundary", () => {
   });
 
   it.each(["local", "remote"])(
-    "verifies %s writes privately and removes temporary files",
+    "targets the selected %s database for reads and private writes and removes temporary files",
     async (target) => {
       const database = createDatabase();
       const files: { path: string; mode: number }[] = [];
       try {
         const runner = vi.fn((_executable: string, args: string[]) => {
-          expect(args.includes("--local")).toBe(target === "local");
-          expect(args).toContain(target === "local" ? "raw" : "query");
-          expect(args.join(" ")).not.toContain("private-id");
-          expect(args.join(" ")).not.toContain("東宝");
           if (args[0] === d1OperatorScript) {
             const path = args[1];
             files.push({ path, mode: statSync(path).mode & 0o777 });
@@ -147,14 +146,38 @@ describe("collection backfill operator boundary", () => {
           }
           return Promise.resolve(queryOutput(database, args));
         });
-        const selectedOptions =
-          target === "local" ? options() : remoteOptions();
+        const local = target === "local";
+        const selectedOptions = local ? options() : remoteOptions();
         expect(
           await runCollectionNameBackfill(selectedOptions, runner),
         ).toEqual({
           alreadyComplete: false,
           updated: 1,
         });
+        for (const [, args] of runner.mock.calls) {
+          const { positionals, values } = parseArgs({
+            args: args.slice(args[0] === d1OperatorScript ? 2 : 1),
+            allowPositionals: true,
+            options: {
+              local: { type: "boolean", default: false },
+              mode: { type: "string" },
+              "persist-to": { type: "string" },
+              sql: { type: "string" },
+            },
+          });
+          expect(positionals).toEqual(
+            local
+              ? ["d1", "raw", localDatabaseId]
+              : ["d1", "query", deploymentWorkers.staging.databaseId],
+          );
+          expect(values.local).toBe(local);
+          expect(values.mode).toBe(local ? "dev" : undefined);
+          expect(values["persist-to"]).toBe(
+            local ? resolve("data/synthetic-backfill") : undefined,
+          );
+          expect(args.join(" ")).not.toContain("private-id");
+          expect(args.join(" ")).not.toContain("東宝");
+        }
         expect(
           database.prepare("SELECT name_key FROM collections").get(),
         ).toEqual({ name_key: "東宝" });

@@ -1,4 +1,9 @@
-import { bindings, type ConfigContext, type WorkerConfig } from "cf/config";
+import {
+  bindings,
+  triggers,
+  type ConfigContext,
+  type WorkerConfig,
+} from "cf/config";
 import { describe, expect, it } from "vitest";
 
 import cloudflareConfig from "../cloudflare.config";
@@ -103,7 +108,7 @@ describe("Cloudflare environment isolation validation", () => {
   });
 
   it.each(deploymentTargets)(
-    "requires the bounded TMDB refresh schedule in $target",
+    "requires a TMDB refresh trigger in $target",
     ({ mode, target }) => {
       const config = withWorker(mode, (worker) => {
         worker.triggers = [];
@@ -114,6 +119,16 @@ describe("Cloudflare environment isolation validation", () => {
       );
     },
   );
+
+  it("rejects a refresh trigger that runs every minute instead of every 15 minutes", () => {
+    const config = withWorker("staging", (worker) => {
+      worker.triggers = [triggers.scheduled({ schedule: "* * * * *" })];
+    });
+
+    expect(() => validateCloudflareConfig(config)).toThrow(
+      "staging TMDB refresh schedule is incorrect",
+    );
+  });
 
   it("keeps the Family Bonding target in the production runtime security class", () => {
     const config = withWorker("production-family-bonding", (worker) => {

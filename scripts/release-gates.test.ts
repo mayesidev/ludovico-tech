@@ -149,7 +149,7 @@ describe("deployment database selection", () => {
   const { name: worker, databaseId: id } = deploymentWorkers.staging;
   const buildConfig = (
     name: string,
-    databaseName = name,
+    databaseName: string,
     databaseId: string = id,
   ) =>
     JSON.stringify({
@@ -174,10 +174,21 @@ describe("deployment database selection", () => {
     },
   );
 
-  it("rejects wrong names, unknown IDs and ambiguous D1 bindings", () => {
+  it.each([
+    ["Worker", deploymentWorkers.production.name, worker],
+    ["database", worker, deploymentWorkers.production.name],
+  ])(
+    "rejects a mismatched %s name even with the correct D1 ID",
+    (_, name, databaseName) => {
+      const config = buildConfig(name, databaseName);
+      expect(() => deploymentDatabaseId(config, "staging")).toThrow(
+        "target D1 database",
+      );
+    },
+  );
+
+  it("rejects unknown IDs and missing or ambiguous D1 bindings", () => {
     for (const config of [
-      buildConfig("ludovico-tech-production"),
-      buildConfig(worker, "ludovico-tech-production"),
       buildConfig(worker, worker, "bad-id"),
       buildConfig(worker, worker, "6e577a86-176d-4121-b2cc-d05dd42813ad"),
       JSON.stringify({ name: worker, env: {} }),

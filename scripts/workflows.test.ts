@@ -415,6 +415,7 @@ describe.each([
   };
 
   const deployCommand = /bash .*deploy-release-worker\.sh/;
+  const migrationCommand = /\bd1\s+migrations\s+apply\b/;
   const expectDeployment = (step: Step, maintenance: boolean) => {
     expect(failedCommandArgs(step, "bash", { RUNNER_TEMP: "/runner" })).toEqual(
       [
@@ -474,7 +475,7 @@ describe.each([
       ]);
     }
 
-    const migrate = requiredStep(/\bd1 migrations apply\b/);
+    const migrate = requiredStep(migrationCommand);
     expect(failedCommandArgs(migrate, "node_modules/.bin/cf", env)).toEqual([
       "d1",
       "migrations",
@@ -515,7 +516,7 @@ describe.each([
     const verified = requiredStep(
       /verify-cloudflare-deployment\.ts"?\s+maintenance\b/,
     );
-    const migrate = requiredStep(/\bd1 migrations apply\b/);
+    const migrate = requiredStep(migrationCommand);
     const checked = requiredStep(/\bcheck-migrations\b/);
     const backfill = requiredStep(/\bbackfill:collection-names\b/);
     const activate = requiredStep(deployCommand, 1);
@@ -552,15 +553,19 @@ describe.each([
 
   it("checks for an idle refresh before migrating an existing catalog", () => {
     const idle = requiredStep(/\bcheck-refresh-idle\b/);
-    const migrate = requiredStep(/\bd1 migrations apply\b/);
-    expect(enabled(idle, { inputs: { mode: "deploy" } })).toBe(true);
+    const migrate = requiredStep(migrationCommand);
+    for (const mode of modes) {
+      expect(enabled(idle, { inputs: { mode } })).toBe(
+        mode === undefined || mode === "deploy",
+      );
+    }
     expect(steps.indexOf(idle)).toBeLessThan(steps.indexOf(migrate));
   });
 
   if (target === "production-family-bonding") {
     it("disables refresh only on an idle schedule during preparation", () => {
       const disable = requiredStep(/UPDATE tmdb_refresh_schedule/);
-      for (const mode of ["prepare", "activate", "deploy"]) {
+      for (const mode of modes) {
         expect(enabled(disable, { inputs: { mode } })).toBe(mode === "prepare");
       }
       const args = failedCommandArgs(disable, "node_modules/.bin/cf", {
@@ -595,19 +600,26 @@ describe.each([
       ["activate", /\bcheck-production-family-bonding-initial\b/],
       ["deploy", /\bcheck-production-family-bonding-populated\b/],
     ] as const)(
-      "requires the appropriate catalog state for %s",
-      (mode, check) => {
+      "runs the %s catalog gate only in that mode",
+      (expectedMode, check) => {
         const gate = requiredStep(check);
-        const context = { inputs: { mode } };
-        expect(enabled(gate, context)).toBe(true);
+        for (const mode of modes) {
+          expect(enabled(gate, { inputs: { mode } })).toBe(
+            mode === expectedMode,
+          );
+        }
         expect(steps.indexOf(gate)).toBeLessThan(
           steps.indexOf(requiredStep(deployCommand, 1)),
         );
-        expect(
-          enabled(requiredStep(/\bcheck-refresh-disabled\b/), context),
-        ).toBe(mode !== "deploy");
       },
     );
+
+    it("requires refresh to remain disabled only during initial setup", () => {
+      const disabled = requiredStep(/\bcheck-refresh-disabled\b/);
+      for (const mode of modes) {
+        expect(enabled(disabled, { inputs: { mode } })).toBe(mode !== "deploy");
+      }
+    });
   }
 
   it("propagates a failed backfill against the intended database", () => {
