@@ -203,6 +203,9 @@ describe("portable release bundle", () => {
       `#!/bin/sh
 set -e
 printf '%s\\n' "$@" > "$CAPTURE"
+diff -r "$ORIGINAL/${worker}/bundle" "${worker}/bundle"
+diff -r "$ORIGINAL/${worker}/assets" "${worker}/assets"
+cmp "$ORIGINAL/${output}/config.json" "${output}/config.json"
 cat ${worker}/worker.config.json
 `,
       { mode: 0o700 },
@@ -214,7 +217,11 @@ cat ${worker}/worker.config.json
         [join(destination, "deploy-worker.mjs"), action, target, ...args],
         {
           cwd: directory,
-          env: { PATH: `${directory}:/usr/bin:/bin`, CAPTURE: capture },
+          env: {
+            PATH: `${directory}:/usr/bin:/bin`,
+            CAPTURE: capture,
+            ORIGINAL: directory,
+          },
           encoding: "utf8",
           stdio: "pipe",
         },
@@ -233,7 +240,7 @@ cat ${worker}/worker.config.json
     };
   };
 
-  it("deploys an independent Worker from the archive without project files or dependencies", () => {
+  it("passes unchanged Worker modules and assets to cf for maintenance and activation from the archive alone", () => {
     const { directory, destination, run, config, capture, manifest, sha } =
       independentRelease();
     const configured = readFileSync(config, "utf8");
@@ -325,17 +332,27 @@ cat ${worker}/worker.config.json
       const release = standaloneBackfill();
       using database = release.database;
       if (existing)
-        database.exec(`INSERT INTO collections (id,name,name_key,created_at,updated_at)
-      VALUES ('movie-club','東宝','','2026-01-01','2026-01-01')`);
-      expect(release.run()).toContain(`(${existing ? 1 : 0} updated)`);
+        database.exec(`INSERT INTO collections (id, name, name_key, created_at, updated_at) VALUES
+          ('first', '東宝', '', '2026-01-01', '2026-01-01'),
+          ('second', 'Москва Saga', 'saga', '2026-01-01', '2026-01-01')`);
+      expect(release.run()).toContain(`(${existing ? 2 : 0} updated)`);
       expect(
         database
           .prepare("SELECT completed FROM collection_name_backfill")
           .get(),
       ).toEqual({ completed: 1 });
       expect(
-        database.prepare("SELECT name_key FROM collections").all(),
-      ).toEqual(existing ? [{ name_key: "東宝" }] : []);
+        database
+          .prepare("SELECT id, name_key FROM collections ORDER BY id")
+          .all(),
+      ).toEqual(
+        existing
+          ? [
+              { id: "first", name_key: "東宝" },
+              { id: "second", name_key: "москва saga" },
+            ]
+          : [],
+      );
       expect(release.run()).toContain("already verified");
     },
   );
