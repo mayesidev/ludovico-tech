@@ -58,6 +58,10 @@ deployed. When replacing a managed database, verify its name and UUID in
 Cloudflare before updating both the target JSON and
 [`scripts/release-gates.ts`](scripts/release-gates.ts).
 
+If publication fails after tagging, rerun the failed **Release** job while
+the original CI artifact is available. Keep the tag and draft in place so
+the retry can finish publishing the same verified package.
+
 To load an existing library into an empty deployment, follow the
 [catalog import runbook](docs/private-import.md).
 

@@ -102,10 +102,173 @@ const scaffold = () => {
     bundle,
     destination,
     directory,
+    runGit,
     manifest: built.manifest,
     sha,
   };
 };
+
+describe("retrying release publication", () => {
+  const asset = "ludovico-tech-worker.tar.gz";
+  const draft = {
+    id: 7,
+    name: "v1.0.0",
+    tag_name: "v1.0.0",
+    target_commitish: "main",
+    author: { login: "github-actions[bot]" },
+    draft: true,
+    prerelease: false,
+    body: "Original semantic-release notes",
+    assets: [],
+  };
+
+  const retry = (initial: object | null = draft) => {
+    const { directory, sha, runGit } = scaffold();
+    const file = (name: string) => join(directory, name);
+    mkdirSync(file("dist/release-assets"), { recursive: true });
+    const archive = file("dist/release-assets/" + asset);
+    writeFileSync(file("commit"), sha + "\n");
+    execFileSync("tar", ["-czf", archive, "-C", directory, "commit"]);
+    symlinkSync(resolve("scripts"), file("scripts"), "dir");
+    writeFileSync(file("release.json"), JSON.stringify(initial));
+    writeFileSync(file("writes"), "");
+    const publish = (env: Record<string, string> = {}) =>
+      execFileSync(
+        "bash",
+        [
+          "-ec",
+          `
+        gh() { [[ "$1 $2" == "attestation verify" && "$FAIL" != attestation ]]; }
+        # On a tagged commit semantic-release exits successfully without publishing.
+        pnpm() { [[ "$1 $2" == "exec semantic-release" ]]; }
+        export -f gh pnpm
+        bash scripts/release-bundle.sh publish "$SHA"
+      `,
+        ],
+        {
+          cwd: directory,
+          stdio: "pipe",
+          env: {
+            PATH: process.env.PATH,
+            NODE_OPTIONS: "--import=" + resolve("test/release-github.ts"),
+            SHA: sha,
+            REMOTE_SHA: sha,
+            FAIL: "",
+            GITHUB_REPOSITORY: "owner/app",
+            GITHUB_TOKEN: "test-token",
+            ...env,
+          },
+        },
+      );
+    return {
+      publish,
+      runGit,
+      sha,
+      release: () =>
+        JSON.parse(readFileSync(file("release.json"), "utf8")) as unknown,
+      writes: () => readFileSync(file("writes"), "utf8"),
+      uploaded: () => readFileSync(file("uploaded")),
+      bytes: readFileSync(archive),
+    };
+  };
+
+  it("finishes the original draft after an upload failure and leaves subsequent retries read-only", () => {
+    const job = retry();
+    expect(() => job.publish({ FAIL: "upload" })).toThrow("502");
+    expect(job.release()).toEqual(draft);
+    job.publish();
+    expect(job.uploaded()).toEqual(job.bytes);
+    expect(job.release()).toMatchObject({
+      ...draft,
+      draft: false,
+      assets: [{ name: asset, state: "uploaded" }],
+    });
+    const writes = job.writes();
+    job.publish();
+    expect(job.writes()).toBe(writes);
+  });
+
+  it("replaces only an empty interrupted upload and reuses the verified upload if publishing fails", () => {
+    const job = retry({
+      ...draft,
+      assets: [{ name: asset, id: 42, state: "starter", size: 0 }],
+    });
+    expect(() => job.publish({ FAIL: "publish" })).toThrow("503");
+    expect(job.release()).toMatchObject({
+      draft: true,
+      assets: [{ name: asset, state: "uploaded" }],
+    });
+    const writes = job.writes();
+    job.publish();
+    expect(job.release()).toMatchObject({ draft: false });
+    expect(job.writes().slice(writes.length)).toBe("PATCH\n");
+  });
+
+  it("requires semantic-release evidence to recreate a missing draft for a tagged commit", () => {
+    const job = retry(null);
+    expect(() => job.publish()).toThrow(
+      "Missing or invalid semantic-release note",
+    );
+    expect(job.writes()).toBe("");
+    job.runGit(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.test",
+      "notes",
+      "--ref=semantic-release-v1.0.0",
+      "add",
+      "-m",
+      '{"channels":[null]}',
+      job.sha,
+    );
+    job.publish();
+    expect(job.release()).toMatchObject({
+      tag_name: "v1.0.0",
+      target_commitish: job.sha,
+      draft: false,
+    });
+    expect(job.uploaded()).toEqual(job.bytes);
+  });
+
+  it("never writes for an untrusted package, a moved tag, or a commit without a release", () => {
+    const job = retry();
+    expect(() => job.publish({ FAIL: "attestation" })).toThrow();
+    expect(() => job.publish({ REMOTE_SHA: "0".repeat(40) })).toThrow(
+      "Remote tag",
+    );
+    job.runGit("tag", "-d", "v1.0.0");
+    job.publish();
+    expect(job.writes()).toBe("");
+  });
+
+  it("leaves a same-size upload with a different digest unpublished and untouched on retry", () => {
+    const job = retry();
+    expect(() => job.publish({ FAIL: "digest" })).toThrow("verified archive");
+    expect(job.release()).toMatchObject({
+      draft: true,
+      assets: [{ size: job.bytes.length }],
+    });
+    const writes = job.writes();
+    expect(() => job.publish()).toThrow("verified archive");
+    expect(job.writes()).toBe(writes);
+  });
+
+  it.each([
+    ["another author's draft", { author: { login: "someone" } }],
+    ["a published release missing its archive", { draft: false }],
+    [
+      "a nonempty interrupted upload",
+      { assets: [{ name: asset, id: 42, state: "starter", size: 10 }] },
+    ],
+  ])("refuses to modify %s", (_, changes) => {
+    const job = retry({ ...draft, ...changes });
+    expect(() => job.publish()).toThrow(
+      /unexpected draft|verified archive|partial release asset/,
+    );
+    expect(job.writes()).toBe("");
+  });
+});
 
 describe("portable release bundle", () => {
   it.each([true, false])(
