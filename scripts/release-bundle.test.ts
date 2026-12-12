@@ -13,11 +13,19 @@ import { join, resolve } from "node:path";
 import { parseArgs, parseEnv } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { portableWorker } from "../test/deployment-workers";
+import { workerSettings } from "./deploy-worker";
 
 const directories: string[] = [];
 const output = ".cloudflare/output/v1";
 const worker = `${output}/workers/default`;
 const script = resolve("scripts/release-bundle.sh");
+const independent = {
+  worker: "neighborhood-cinema",
+  domain: "screenings.example.org",
+  databaseName: "shared_catalog",
+  databaseId: "2874d705-4fb5-4117-a271-b549f106932c",
+  environment: "production",
+};
 
 afterEach(() => {
   for (const directory of directories.splice(0)) {
@@ -171,28 +179,95 @@ describe("portable release bundle", () => {
     },
   );
 
-  it("preserves additional Worker modules and assets when applying target configuration", () => {
-    const { archive, bundle, destination, directory, manifest, sha } =
-      scaffold();
+  it("refuses to unpack a release built from a different commit", () => {
+    const { archive, bundle, destination } = scaffold();
     bundle("pack", archive);
     expect(() =>
       bundle("unpack", archive, destination, "f".repeat(40)),
     ).toThrow("does not match");
     expect(existsSync(destination)).toBe(false);
-    bundle("unpack", archive, destination, sha);
-    execFileSync(process.execPath, [
-      "scripts/configure-release-worker.ts",
-      destination,
-      "staging",
-    ]);
-    const configured = readFileSync(
-      join(destination, `${worker}/worker.config.json`),
-      "utf8",
+  });
+
+  const independentRelease = () => {
+    const { archive, bundle, destination, directory, manifest, sha } =
+      scaffold();
+    bundle("pack", archive);
+    mkdirSync(destination);
+    execFileSync("tar", ["-xzf", archive, "-C", destination]);
+    const target = join(directory, "target.json");
+    writeFileSync(target, JSON.stringify(independent));
+    writeFileSync(
+      join(directory, "cf"),
+      `#!/bin/sh
+set -e
+printf '%s\\n' "$@" > "$CAPTURE"
+cat ${worker}/worker.config.json
+`,
+      { mode: 0o700 },
     );
-    expect(JSON.parse(configured)).toMatchObject({
-      name: "ludovico-tech-staging",
+    const capture = join(directory, "arguments");
+    const run = (action: string, ...args: string[]) =>
+      execFileSync(
+        process.execPath,
+        [join(destination, "deploy-worker.ts"), action, target, ...args],
+        {
+          cwd: directory,
+          env: { PATH: `${directory}:/usr/bin:/bin`, CAPTURE: capture },
+          encoding: "utf8",
+          stdio: "pipe",
+        },
+      );
+    expect(run("configure").trim()).toBe(independent.databaseId);
+    const config = join(destination, worker, "worker.config.json");
+    return {
+      directory,
+      destination,
+      run,
+      config,
+      capture,
+      target,
       manifest,
-    });
+      sha,
+    };
+  };
+
+  it("deploys an independent Worker from the archive without project files or dependencies", () => {
+    const { directory, destination, run, config, capture, manifest, sha } =
+      independentRelease();
+    const configured = readFileSync(config, "utf8");
+    for (const maintenance of [true, false]) {
+      const deployed = run(
+        "deploy",
+        "--tag",
+        "v1.2.3",
+        "--dry-run",
+        ...(maintenance ? ["--maintenance"] : []),
+      );
+      expect(JSON.parse(deployed)).toMatchObject({
+        name: independent.worker,
+        domains: [independent.domain],
+        manifest,
+        env: {
+          DB: {
+            type: "d1",
+            name: independent.databaseName,
+            id: independent.databaseId,
+          },
+          APP_VERSION: { value: "v1.2.3" },
+          GIT_SHA: { value: sha },
+          APP_ENV: { value: "production" },
+          AUTH_MODE: { value: "google" },
+          MAINTENANCE_MODE: { value: String(maintenance) },
+        },
+      });
+      expect(readFileSync(capture, "utf8").trim().split("\n")).toEqual([
+        "deploy",
+        "--prebuilt",
+        "--no-provision",
+        "--dry-run",
+      ]);
+      expect(readFileSync(config, "utf8")).toBe(configured);
+    }
     for (const path of [
       `${worker}/bundle/index.js`,
       `${worker}/bundle/additional.wasm`,
@@ -205,6 +280,61 @@ describe("portable release bundle", () => {
         readFileSync(join(directory, path)),
       );
     }
+  });
+
+  it("blocks a target change after configuration before invoking cf", () => {
+    const { run, target, capture } = independentRelease();
+    writeFileSync(
+      target,
+      JSON.stringify({
+        ...independent,
+        databaseId: "bbbbbbbb-0000-4000-8000-000000000002",
+      }),
+    );
+    expect(() => run("deploy", "--tag", "v1.2.3", "--dry-run")).toThrow(
+      "does not match the trusted target",
+    );
+    expect(existsSync(capture)).toBe(false);
+  });
+
+  it("only passes the declared secrets by file and never as Worker variables", () => {
+    const { directory, run, capture } = independentRelease();
+    const file = join(directory, "secrets.json");
+    const deploy = () =>
+      run("deploy", "--tag", "v1.2.3", "--secrets-file", file, "--dry-run");
+    const secrets = {
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "private-credential",
+      GOOGLE_REDIRECT_URI: `https://${independent.domain}/api/auth/google/callback`,
+      ALLOWED_EMAILS: "member@example.org",
+      TMDB_READ_ACCESS_TOKEN: "private-token",
+    };
+    writeFileSync(file, JSON.stringify({ ...secrets, DB: "other-db" }));
+    expect(deploy).toThrow("only these nonempty secrets");
+    expect(existsSync(capture)).toBe(false);
+    writeFileSync(file, JSON.stringify(secrets));
+    const deployed = deploy();
+    expect(deployed).not.toContain(secrets.GOOGLE_CLIENT_SECRET);
+    expect(deployed).not.toContain(secrets.TMDB_READ_ACCESS_TOKEN);
+    expect(readFileSync(capture, "utf8").trim().split("\n")).toEqual([
+      "deploy",
+      "--prebuilt",
+      "--no-provision",
+      "--secrets-file",
+      file,
+      "--dry-run",
+    ]);
+  });
+
+  it.each([
+    { environment: "development" },
+    { databaseId: "not-a-uuid" },
+    { domain: "example.org/path" },
+    { worker: "../unsafe" },
+    { databaseName: "" },
+    { env: { AUTH_MODE: "development" } },
+  ])("rejects unsafe target overrides %j", (overrides) => {
+    expect(() => workerSettings({ ...independent, ...overrides })).toThrow();
   });
 
   it.each([".dev.vars", "symlink"])(

@@ -138,7 +138,7 @@ jobs:
 
       - name: Configure the packaged Worker and select D1
         run: |
-          database_id="$(node scripts/configure-release-worker.ts "$RELEASE_DIR" staging)"
+          database_id="$(node scripts/managed-worker.ts configure staging)"
           printf 'DEPLOYMENT_DATABASE_ID=%s\n' "$database_id" >> "$GITHUB_ENV"
 
       - name: Prepare staging deployment secrets
@@ -186,8 +186,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/maintenance-deployment.ndjson
         run: |
-          bash scripts/deploy-release-worker.sh staging \
-            "$RUNNER_TEMP/staging-secrets.json" true
+          node scripts/managed-worker.ts deploy staging \
+            --secrets-file "$RUNNER_TEMP/staging-secrets.json" --maintenance
 
       - name: Verify deployed staging maintenance mode
         env:
@@ -256,8 +256,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/active-deployment.ndjson
         run: |
-          bash scripts/deploy-release-worker.sh staging \
-            "$RUNNER_TEMP/staging-secrets.json" false
+          node scripts/managed-worker.ts deploy staging \
+            --secrets-file "$RUNNER_TEMP/staging-secrets.json"
 
       - name: Verify deployed release health
         env:
@@ -276,8 +276,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/fallback-deployment.ndjson
         run: |
-          bash scripts/deploy-release-worker.sh staging \
-            "$RUNNER_TEMP/staging-secrets.json" true
+          node scripts/managed-worker.ts deploy staging \
+            --secrets-file "$RUNNER_TEMP/staging-secrets.json" --maintenance
 
       - name: Verify maintenance fallback
         if: ${{ failure() && steps.maintenance.outcome == 'success' }}

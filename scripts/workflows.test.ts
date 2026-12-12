@@ -426,7 +426,7 @@ describe.each([
 
   const failedCommandArgs = (
     step: Step,
-    command: "bash" | "node" | "node_modules/.bin/cf" | "pnpm",
+    command: "node" | "node_modules/.bin/cf" | "pnpm",
     env: NodeJS.ProcessEnv = {},
   ) => {
     using workspace = mkdtempDisposableSync(join(tmpdir(), "workflow-"));
@@ -439,50 +439,44 @@ describe.each([
     return result.stdout.split("\0").slice(0, -1);
   };
 
-  const deployCommand = /bash .*deploy-release-worker\.sh/;
+  const deployCommand = /managed-worker\.ts deploy\b/;
   const migrationCommand = /\bd1\s+migrations\s+apply\b/;
   const expectDeployment = (step: Step, maintenance: boolean) => {
-    expect(failedCommandArgs(step, "bash", { RUNNER_TEMP: "/runner" })).toEqual(
+    expect(failedCommandArgs(step, "node", { RUNNER_TEMP: "/runner" })).toEqual(
       [
-        "scripts/deploy-release-worker.sh",
+        "scripts/managed-worker.ts",
+        "deploy",
         target,
+        "--secrets-file",
         `/runner/${target}-secrets.json`,
-        String(maintenance),
+        ...(maintenance ? ["--maintenance"] : []),
       ],
     );
   };
 
-  const writeBuild = (directory: string, databaseId: string) => {
+  const configure = (directory: string) => {
     const output = join(directory, ".cloudflare/output/v1/workers/default");
-    mkdirSync(output, { recursive: true });
-    const database = { type: "d1", name: worker.name, id: databaseId };
-    writeFileSync(
-      join(output, "worker.config.json"),
-      JSON.stringify({ name: worker.name, env: { DB: database } }),
-    );
-  };
-
-  it("uses the configured package's database and migrations throughout cutover", () => {
-    using workspace = mkdtempDisposableSync(join(tmpdir(), "deploy-"));
-    const output = join(
-      workspace.path,
-      ".cloudflare/output/v1/workers/default",
-    );
     mkdirSync(output, { recursive: true });
     const config = join(output, "worker.config.json");
     writeFileSync(config, JSON.stringify(portableWorker()));
-    const selection = requiredStep(/configure-release-worker\.ts/);
-    const envFile = join(workspace.path, "github-env");
+    const selection = requiredStep(/managed-worker\.ts configure/);
+    const envFile = join(directory, "github-env");
     const selected = runShell(selection.run, {
       PATH: process.env.PATH ?? "",
-      RELEASE_DIR: workspace.path,
+      RELEASE_DIR: directory,
       GITHUB_ENV: envFile,
     });
     expect(selected.status).toBe(0);
     const env: NodeJS.ProcessEnv = {
       ...parseEnv(readFileSync(envFile, "utf8")),
-      RELEASE_DIR: workspace.path,
+      RELEASE_DIR: directory,
     };
+    return { config, env };
+  };
+
+  it("uses the configured package's database and migrations throughout cutover", () => {
+    using workspace = mkdtempDisposableSync(join(tmpdir(), "deploy-"));
+    const { config, env } = configure(workspace.path);
     expect(env.DEPLOYMENT_DATABASE_ID).toBe(worker.databaseId);
     expect(JSON.parse(readFileSync(config, "utf8"))).toMatchObject({
       name: worker.name,
@@ -545,14 +539,22 @@ describe.each([
     using workspace = mkdtempDisposableSync(join(tmpdir(), "deploy-"));
     const other = target === "production" ? "staging" : "production";
     const release = join(workspace.path, "package");
-    writeBuild(workspace.path, worker.databaseId);
-    writeBuild(release, deploymentWorkers[other].databaseId);
-    writeFileSync(join(workspace.path, "secrets.json"), "{}");
+    const { config, env } = configure(release);
+    const configured = readFileSync(config, "utf8");
+    writeFileSync(
+      config,
+      configured.replace(
+        worker.databaseId,
+        deploymentWorkers[other].databaseId,
+      ),
+    );
+    writeFileSync(join(release, "commit"), "a".repeat(40));
     const result = runShell(
-      'bash "$SCRIPT" "$TARGET" secrets.json true',
+      'node "$SCRIPT" deploy "$TARGET" --dry-run',
       {
+        ...env,
         PATH: process.env.PATH ?? "",
-        SCRIPT: join(process.cwd(), "scripts/deploy-release-worker.sh"),
+        SCRIPT: join(process.cwd(), "scripts/managed-worker.ts"),
         TARGET: target,
         RELEASE_DIR: release,
         RELEASE_TAG: "v1.0.0",
@@ -570,7 +572,7 @@ describe.each([
     expect(deploy.environment).toBe(target);
     const download = requiredStep(/release-bundle\.sh download/);
     const audit = requiredStep(/production-audit\.ts/);
-    const selection = requiredStep(/configure-release-worker\.ts/);
+    const selection = requiredStep(/managed-worker\.ts configure/);
     const preflight = requiredStep(/\bcheck-migration-compatibility\b/);
     const maintenance = requiredStep(deployCommand);
     const verified = requiredStep(

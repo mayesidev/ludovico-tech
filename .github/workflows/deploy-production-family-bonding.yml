@@ -81,7 +81,7 @@ jobs:
 
       - name: Configure the packaged Worker and select D1
         run: |
-          database_id="$(node scripts/configure-release-worker.ts "$RELEASE_DIR" production-family-bonding)"
+          database_id="$(node scripts/managed-worker.ts configure production-family-bonding)"
           printf 'DEPLOYMENT_DATABASE_ID=%s\n' "$database_id" >> "$GITHUB_ENV"
 
       - name: Prepare Family Bonding deployment secrets
@@ -130,8 +130,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/maintenance-deployment.ndjson
         run: |
-          bash scripts/deploy-release-worker.sh production-family-bonding \
-            "$RUNNER_TEMP/production-family-bonding-secrets.json" true
+          node scripts/managed-worker.ts deploy production-family-bonding \
+            --secrets-file "$RUNNER_TEMP/production-family-bonding-secrets.json" --maintenance
 
       - name: Verify deployed Family Bonding maintenance mode
         env:
@@ -330,8 +330,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/active-deployment.ndjson
         run: |
-          bash scripts/deploy-release-worker.sh production-family-bonding \
-            "$RUNNER_TEMP/production-family-bonding-secrets.json" false
+          node scripts/managed-worker.ts deploy production-family-bonding \
+            --secrets-file "$RUNNER_TEMP/production-family-bonding-secrets.json"
 
       - name: Verify deployed release health
         if: inputs.mode == 'activate' || inputs.mode == 'deploy'
@@ -351,8 +351,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/fallback-deployment.ndjson
         run: |
-          bash scripts/deploy-release-worker.sh production-family-bonding \
-            "$RUNNER_TEMP/production-family-bonding-secrets.json" true
+          node scripts/managed-worker.ts deploy production-family-bonding \
+            --secrets-file "$RUNNER_TEMP/production-family-bonding-secrets.json" --maintenance
 
       - name: Verify maintenance fallback
         if: ${{ failure() && steps.maintenance.outcome == 'success' }}

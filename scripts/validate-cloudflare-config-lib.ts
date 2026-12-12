@@ -1,20 +1,13 @@
-import type { ConfigContext, WorkerConfig } from "cf/config";
+import type { WorkerConfig } from "cf/config";
+import cloudflareConfig from "../cloudflare.config.ts";
+import { validateDefaultWorker, validateWorker } from "./deploy-worker.ts";
+import {
+  isDeploymentTarget,
+  managedTargets,
+  managedWorker,
+  type DeploymentTarget,
+} from "./managed-config.ts";
 import { deploymentTarget } from "./release-gates.ts";
-
-const deploymentEnvironments = {
-  staging: {
-    mode: "staging",
-    domain: "staging.ludovicotech.com",
-  },
-  production: {
-    mode: "prod",
-    domain: "ludovicotech.com",
-  },
-  "production-family-bonding": {
-    mode: "production-family-bonding",
-    domain: "familybonding.ludovicotech.com",
-  },
-} as const;
 
 const DEVELOPMENT_DATABASE_ID = "00000000-0000-4000-8000-000000000001";
 const UUID_PATTERN =
@@ -28,24 +21,14 @@ const DEPLOYED_SECRETS = [
   "GOOGLE_REDIRECT_URI",
 ];
 
-export type DeploymentTarget = keyof typeof deploymentEnvironments;
-
-export function isDeploymentTarget(target: string): target is DeploymentTarget {
-  return Object.hasOwn(deploymentEnvironments, target);
-}
-
-export function cloudflareMode(environment: "development" | DeploymentTarget) {
-  return environment === "development"
-    ? "dev"
-    : deploymentEnvironments[environment].mode;
-}
-
 export function validatedD1Database(
   worker: WorkerConfig,
   target: "development" | DeploymentTarget,
 ) {
   const local = target === "development";
-  const workerName = `ludovico-tech-${target}`;
+  const workerName = local
+    ? "ludovico-tech-development"
+    : deploymentTarget(target).worker;
   const database = worker.env?.DB;
   const d1Bindings = Object.values(worker.env ?? {}).filter(
     (binding) => binding && binding.type === "d1",
@@ -69,58 +52,22 @@ export function validatedD1Database(
   return { id: database.id, name: database.name, local };
 }
 
-function validateWorker(worker: WorkerConfig, expectedName: string): void {
-  if (worker.name !== expectedName) {
-    throw new Error(`Worker name must be ${expectedName}`);
-  }
-  if (worker.workersDev !== false) {
-    throw new Error(`${expectedName} workers.dev exposure must be disabled`);
-  }
-  if (worker.previewUrls !== false) {
-    throw new Error(`${expectedName} preview URLs must be explicitly disabled`);
-  }
-  if (
-    JSON.stringify(worker.assets?.runWorkerFirst) !== JSON.stringify(["/api/*"])
-  ) {
-    throw new Error("Browser navigations under /api must run the Worker first");
-  }
-  if (worker.assets?.notFoundHandling !== "single-page-application") {
-    throw new Error(
-      `${expectedName} must serve assets as a single-page application`,
-    );
-  }
-  if (!worker.env?.ASSETS || worker.env.ASSETS.type !== "assets") {
-    throw new Error(`${expectedName} must define the ASSETS binding`);
-  }
-}
-
-export function validateDefaultWorker(worker: WorkerConfig): void {
-  validateWorker(worker, "ludovico-tech");
-  if (
-    worker.domains?.length ||
-    worker.triggers?.length ||
-    Object.entries(worker.env ?? {}).some(
-      ([name, binding]) => name !== "ASSETS" && binding,
-    )
-  ) {
-    throw new Error(
-      "The default Worker must have only the ASSETS binding and no domains or triggers",
-    );
-  }
-}
-
 function validateEnvironment(
   worker: WorkerConfig,
   target: "development" | DeploymentTarget,
   expectedDomain?: string,
 ): string {
-  const workerName = `ludovico-tech-${target}`;
+  const workerName =
+    target === "development"
+      ? "ludovico-tech-development"
+      : deploymentTarget(target).worker;
   validateWorker(worker, workerName);
 
   const development = target === "development";
   const { APP_ENV, AUTH_MODE, CF_VERSION_METADATA } = worker.env ?? {};
-  const appEnvironment =
-    target === "production-family-bonding" ? "production" : target;
+  const appEnvironment = development
+    ? "development"
+    : deploymentTarget(target).runtimeEnvironment;
   if (
     !APP_ENV ||
     APP_ENV.type !== "text" ||
@@ -186,24 +133,25 @@ function validateEnvironment(
 }
 
 export function validateCloudflareConfig(
-  config: (context: ConfigContext) => { worker: WorkerConfig },
+  config: (
+    target: "development" | DeploymentTarget,
+  ) => WorkerConfig = managedWorker,
 ): void {
-  validateDefaultWorker(config({ mode: undefined, isPreview: false }).worker);
   validateDefaultWorker(
-    config({ mode: "production", isPreview: false }).worker,
+    cloudflareConfig({ mode: undefined, isPreview: false }).worker,
+  );
+  validateDefaultWorker(
+    cloudflareConfig({ mode: "production", isPreview: false }).worker,
   );
 
-  const localWorker = config({ mode: "dev", isPreview: false }).worker;
+  const localWorker = config("development");
   const databaseIds = new Set([
     validateEnvironment(localWorker, "development"),
   ]);
 
-  for (const target of Object.keys(deploymentEnvironments).filter(
-    isDeploymentTarget,
-  )) {
-    const { mode, domain } = deploymentEnvironments[target];
-    const { worker } = config({ mode, isPreview: false });
-    const databaseId = validateEnvironment(worker, target, domain);
+  for (const target of Object.keys(managedTargets).filter(isDeploymentTarget)) {
+    const domain = new URL(deploymentTarget(target).origin).hostname;
+    const databaseId = validateEnvironment(config(target), target, domain);
     if (databaseIds.has(databaseId)) {
       throw new Error(
         "Development and every deployment target must use distinct D1 IDs",
