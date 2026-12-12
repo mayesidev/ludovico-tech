@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cloudflare from "../cloudflare.config";
 import { createCatalogDatabase } from "../test/catalog-database";
+import { deploymentWorkers } from "../test/deployment-workers";
 import { buildCatalogImportPlan, parseCatalogCsv } from "./catalog-import-lib";
 import { d1OperatorScript } from "./d1-operator";
 import {
@@ -12,7 +13,6 @@ import {
   type CommandRunner,
   type ImportOperatorOptions,
 } from "./import-operator-lib";
-import { deploymentTarget } from "./release-gates";
 
 const createPlan = (selected = false) => {
   const parsed =
@@ -113,7 +113,7 @@ describe("catalog import execution", () => {
     if (
       args.includes("--local") ||
       args[args.indexOf("query") + 1] !==
-        deploymentTarget("production").databaseId ||
+        deploymentWorkers.production.databaseId ||
       args.some((argument) => argument.includes("Private"))
     ) {
       throw new Error("Wrong database target");
@@ -133,7 +133,7 @@ describe("catalog import execution", () => {
     if (!("DB" in config.worker.env)) {
       throw new Error("Missing production DB fixture");
     }
-    config.worker.env.DB.id = deploymentTarget("staging").databaseId;
+    config.worker.env.DB.id = deploymentWorkers.staging.databaseId;
     const mock = vi.spyOn(cloudflare, "default").mockReturnValue(config);
     const command = vi.fn();
     try {

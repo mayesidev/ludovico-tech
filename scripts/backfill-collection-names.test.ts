@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { normalizeCollectionName } from "../src/shared/normalize-collection-name";
 import { createCatalogDatabase } from "../test/catalog-database";
+import { deploymentWorkers } from "../test/deployment-workers";
 import {
   COLLECTION_BACKFILL_MAX_BUFFER,
   parseCollectionBackfillArguments,
@@ -14,7 +15,6 @@ import {
 } from "./collection-name-backfill";
 import { d1OperatorScript } from "./d1-operator";
 import { Buffer } from "./node-buffer";
-import { deploymentTarget } from "./release-gates";
 
 const options = () =>
   parseCollectionBackfillArguments([
@@ -64,7 +64,7 @@ describe("collection backfill operator boundary", () => {
     const runner = vi.fn();
     vi.stubEnv(
       "DEPLOYMENT_DATABASE_ID",
-      deploymentTarget("production").databaseId,
+      deploymentWorkers.production.databaseId,
     );
     try {
       await expect(runCollectionNameBackfill(selected, runner)).rejects.toThrow(

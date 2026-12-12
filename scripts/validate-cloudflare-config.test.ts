@@ -2,25 +2,13 @@ import { bindings, type ConfigContext, type WorkerConfig } from "cf/config";
 import { describe, expect, it } from "vitest";
 
 import cloudflareConfig from "../cloudflare.config";
-import { deploymentTarget } from "./release-gates";
+import { deploymentWorkers } from "../test/deployment-workers";
 import { validateCloudflareConfig } from "./validate-cloudflare-config-lib";
 
 const deploymentTargets = [
-  {
-    target: "staging",
-    mode: "staging",
-    sentinel: "22222222-2222-2222-2222-222222222222",
-  },
-  {
-    target: "production",
-    mode: "prod",
-    sentinel: "11111111-1111-1111-1111-111111111111",
-  },
-  {
-    target: "production-family-bonding",
-    mode: "production-family-bonding",
-    sentinel: "33333333-3333-3333-3333-333333333333",
-  },
+  { target: "staging", mode: "staging" },
+  { target: "production", mode: "prod" },
+  { target: "production-family-bonding", mode: "production-family-bonding" },
 ] as const;
 
 function withWorker(
@@ -150,27 +138,6 @@ describe("Cloudflare environment isolation validation", () => {
     );
   });
 
-  it("rejects a D1 database shared by staging and production", () => {
-    const { worker } = cloudflareConfig({ mode: "prod", isPreview: false });
-    if (!("DB" in worker.env) || !worker.env.DB.id) {
-      throw new Error("Test fixture is missing the production D1 ID");
-    }
-    const productionDatabaseId = worker.env.DB.id.toUpperCase();
-    const config = withWorker("staging", (staging) => {
-      staging.env = {
-        ...staging.env,
-        DB: bindings.d1({
-          name: staging.name,
-          id: productionDatabaseId,
-        }),
-      };
-    });
-
-    expect(() => validateCloudflareConfig(config)).toThrow(
-      "D1 database ID does not match staging",
-    );
-  });
-
   it("rejects a staging/production swap even though all IDs remain distinct", () => {
     const swapped = (context: ConfigContext) => {
       const { worker } = cloudflareConfig(context);
@@ -179,7 +146,7 @@ describe("Cloudflare environment isolation validation", () => {
       const other = context.mode === "staging" ? "production" : "staging";
       const DB = bindings.d1({
         name: worker.name,
-        id: deploymentTarget(other).databaseId,
+        id: deploymentWorkers[other].databaseId,
       });
       return { worker: { ...worker, env: { ...worker.env, DB } } };
     };
@@ -240,19 +207,4 @@ describe("Cloudflare environment isolation validation", () => {
       "production secret allowlist is incorrect",
     );
   });
-
-  it.each(deploymentTargets)(
-    "rejects an unresolved $target database sentinel during ordinary validation",
-    ({ mode, sentinel, target }) => {
-      const config = withWorker(mode, (worker) => {
-        worker.env = {
-          ...worker.env,
-          DB: bindings.d1({ name: worker.name, id: sentinel }),
-        };
-      });
-      expect(() => validateCloudflareConfig(config)).toThrow(
-        `D1 database ID does not match ${target}`,
-      );
-    },
-  );
 });

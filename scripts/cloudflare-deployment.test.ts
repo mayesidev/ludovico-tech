@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { deploymentWorkers } from "../test/deployment-workers";
 import {
   assertCloudflareDeployment,
   deploymentVersion,
@@ -8,7 +9,6 @@ import {
   verifyCloudflareDeployment,
   type DeploymentExpectation,
 } from "./cloudflare-deployment";
-import { deploymentTarget } from "./release-gates";
 
 const versionId = "11111111-2222-4333-8444-555555555555";
 const otherVersionId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
@@ -67,7 +67,7 @@ const fixture = (scenario: Scenario = scenarios[0]) => {
         {
           name: "DB",
           type: "d1",
-          database_id: deploymentTarget(scenario.target).databaseId,
+          database_id: deploymentWorkers[scenario.target].databaseId,
         },
         { name: "APP_ENV", type: "plain_text", text: scenario.runtime },
         { name: "APP_VERSION", type: "plain_text", text: "v13.0.0" },
@@ -322,7 +322,7 @@ describe("Cloudflare deployment identity and allocation", () => {
       const check = fixture(scenario);
       const other = scenario.target === "production" ? "staging" : "production";
       check.version.resources.bindings[0].database_id =
-        deploymentTarget(other).databaseId;
+        deploymentWorkers[other].databaseId;
       await expect(check.verify(2)).rejects.toThrow(
         verificationErrors.database,
       );
@@ -339,7 +339,7 @@ describe("Cloudflare deployment identity and allocation", () => {
       [{ ...database, name: "OTHER" }],
       [{ ...database, type: "plain_text" }],
       [{ ...database, database_id: undefined }],
-      [{ ...database, id: deploymentTarget("production").databaseId }],
+      [{ ...database, id: deploymentWorkers.production.databaseId }],
       [database, { ...database, name: "OTHER" }],
       [database, { name: "DB", type: "plain_text" }],
     ]) {
