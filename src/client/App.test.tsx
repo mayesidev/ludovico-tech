@@ -205,7 +205,7 @@ describe("application authorization presentation", () => {
     await user.click(addMovie);
     expect(screen.getByRole("dialog", { name: "Add a Movie" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Close Add Movie" }));
-    expect(addMovie).toHaveFocus();
+    await waitFor(() => expect(addMovie).toHaveFocus());
 
     await user.click(screen.getByRole("link", { name: "Library" }));
     expect(window.location.pathname).toBe("/library");

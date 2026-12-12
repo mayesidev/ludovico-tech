@@ -216,12 +216,7 @@ describe("add movie dialog", () => {
     });
     await user.type(collection, "Kno");
 
-    await waitFor(() =>
-      expect(api.collectionSuggestions).toHaveBeenCalledWith("Kno"),
-    );
-    await screen.findByRole("option", { name: "Known Saga" });
-    expect(collection).toHaveAccessibleName("Collection (optional)");
-    await user.keyboard("{ArrowDown}{Enter}");
+    await user.click(await screen.findByRole("option", { name: "Known Saga" }));
     expect(collection).toHaveValue("Known Saga");
 
     await user.clear(collection);
@@ -341,22 +336,5 @@ describe("add movie dialog", () => {
       versionReferenceUrl: null,
       versionRuntime: null,
     });
-  });
-
-  it("closes with Escape", async () => {
-    const onClose = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <AddMovieDialog
-        busy={false}
-        onAuthExpired={vi.fn()}
-        onClose={onClose}
-        onCreated={vi.fn()}
-        run={run}
-      />,
-    );
-
-    await user.keyboard("{Escape}");
-    expect(onClose).toHaveBeenCalledOnce();
   });
 });

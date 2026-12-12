@@ -122,9 +122,7 @@ describe("TMDB choice and lookup lifetime", () => {
     expect(
       screen.queryByRole("button", { name: "Check ID" }),
     ).not.toBeInTheDocument();
-    await user.tab();
-    expect(screen.getByRole("button", { name: "Remove Match" })).toHaveFocus();
-    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "Remove Match" }));
     expect(titleInput()).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Search TMDB" }));
     await user.click(

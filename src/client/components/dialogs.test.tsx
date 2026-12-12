@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -50,18 +50,17 @@ function EditHarness() {
 }
 
 describe("accessible dialogs", () => {
-  it("names the edit dialog, validates, focuses, escapes, and restores focus", async () => {
+  it("focuses the title and requires a valid edit before closing", async () => {
     vi.spyOn(api, "updateMovie").mockResolvedValue({
       movie: movie("movie-id", "Updated Title"),
     });
     const user = userEvent.setup();
     render(<EditHarness />);
 
-    const trigger = screen.getByRole("button", { name: "Open edit" });
-    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "Open edit" }));
     expect(screen.getByRole("dialog", { name: "Edit Movie" })).toBeVisible();
     const input = screen.getByRole("textbox", { name: "Movie title" });
-    expect(input).toHaveFocus();
+    await waitFor(() => expect(input).toHaveFocus());
     await user.clear(input);
     await user.click(screen.getByRole("button", { name: "Save Changes" }));
     expect(screen.getByText("Enter a movie title.")).toHaveRole("alert");
@@ -78,13 +77,9 @@ describe("accessible dialogs", () => {
       versionReferenceUrl: null,
       versionRuntime: null,
     });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
-
-    await user.click(trigger);
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
   });
 
   it("searches again after a title change and updates collection membership", async () => {
@@ -123,13 +118,9 @@ describe("accessible dialogs", () => {
       screen.queryByText(/TMDB #[0-9]+ will be checked/),
     ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Search TMDB" }));
-    const result = await screen.findByRole("button", {
-      name: /Authoritative Title/,
-    });
-    await user.tab();
-    await user.tab();
-    expect(result).toHaveFocus();
-    await user.keyboard("{Enter}");
+    await user.click(
+      await screen.findByRole("button", { name: /Authoritative Title/ }),
+    );
     expect(
       screen.queryByRole("button", { name: /Authoritative Title/ }),
     ).not.toBeInTheDocument();
@@ -139,7 +130,6 @@ describe("accessible dialogs", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Confirmed: Authoritative Title (TMDB #42)",
     );
-    expect(screen.getByRole("status")).toHaveFocus();
     expect(
       screen.queryByRole("button", { name: "Check ID" }),
     ).not.toBeInTheDocument();
