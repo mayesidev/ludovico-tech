@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseCollectionBackfillArguments } from "./backfill-collection-names";
+import { classifyCiPaths } from "./ci-paths";
 
 interface Step {
   uses?: string;
@@ -24,6 +25,7 @@ interface Step {
 
 interface Job extends Step {
   environment?: string;
+  outputs?: Record<string, string>;
   steps?: Step[];
   needs?: string[];
   strategy?: { matrix?: { target?: string[] } };
@@ -121,45 +123,83 @@ describe("workflow safety", () => {
   });
 
   it.each([
-    ["true", "success", "success", "success", 0],
-    ["false", "success", "success", "skipped", 0],
-    ["true", "failure", "success", "success", 1],
-    ["false", "success", "failure", "skipped", 1],
-    ["true", "success", "success", "failure", 1],
-    ["true", "success", "success", "skipped", 1],
-    ["false", "success", "success", "failure", 1],
-    ["", "success", "success", "success", 1],
+    ["pull_request", [".node-version", "package.json"], true],
+    ["pull_request", [".node-version"], true],
+    ["pull_request", ["package.json", "pnpm-lock.yaml"], false],
+    ["pull_request", ["src/client/App.tsx"], false],
+    ["pull_request", ["README.md"], false],
+    ["push", [".node-version"], false],
   ] as const)(
-    "CI full=%s, paths=%s, app=%s, browser=%s exits %i",
-    (full, paths, application, browser, status) => {
-      const { verify, browser: browserJob } = workflow("ci.yml").jobs;
-      const gate = verify.steps?.find((step) => step.env?.FULL_VERIFICATION);
-      if (!gate?.run) throw new Error("Missing CI verification gate");
-      const results = {
-        paths: { result: paths, outputs: { full } },
-        application: { result: application },
-        browser: { result: browser },
+    "%s changing %j runs the CI runtime scan: %s",
+    (event, files, scan) => {
+      const { paths, runtime } = workflow("ci.yml").jobs;
+      const scope = classifyCiPaths(files);
+      const steps = {
+        changes: { outputs: { node_runtime: String(scope.nodeRuntime) } },
       };
-      const needs = Object.fromEntries(
-        Object.entries(results).filter(([job]) => verify.needs?.includes(job)),
-      );
-      expect(enabled(browserJob, { needs })).toBe(full === "true");
-      expect(
-        enabled(
-          verify,
-          { needs },
-          [paths, application, browser].includes("failure"),
-        ),
-      ).toBe(true);
-      const env = Object.fromEntries(
-        Object.entries(gate.env ?? {}).map(([name, expression]) => [
-          name,
-          evaluate(expression, { needs }),
-        ]),
-      );
-      expect(runShell(gate.run, env).status).toBe(status);
+      const github = { event_name: event };
+      const node_runtime = evaluate(paths.outputs?.node_runtime ?? "''", {
+        github,
+        steps,
+      });
+      expect(node_runtime).toBe(String(scan));
+      const needs = { paths: { outputs: { node_runtime } } };
+      expect(enabled(runtime, { github, needs })).toBe(scan);
     },
   );
+
+  it.each([
+    [{}, 0],
+    [{ full: "false", browser: "skipped" }, 0],
+    [{ paths: "failure" }, 1],
+    [{ application: "failure" }, 1],
+    [{ browser: "failure" }, 1],
+    [{ browser: "skipped" }, 1],
+    [{ full: "false", browser: "failure" }, 1],
+    [{ full: "" }, 1],
+    [{ scan: "true", runtime: "success" }, 0],
+    [{ scan: "true", runtime: "failure" }, 1],
+    [{ scan: "true", runtime: "skipped" }, 1],
+    [{ scan: "true", runtime: "cancelled" }, 1],
+    [{ scan: "" }, 1],
+  ] as const)("CI verification with %j exits %i", (overrides, status) => {
+    const { full, paths, application, browser, scan, runtime } = {
+      full: "true",
+      paths: "success",
+      application: "success",
+      browser: "success",
+      scan: "false",
+      runtime: "skipped",
+      ...overrides,
+    };
+    const { verify, browser: browserJob } = workflow("ci.yml").jobs;
+    const gate = verify.steps?.find((step) => step.env?.FULL_VERIFICATION);
+    if (!gate?.run) throw new Error("Missing CI verification gate");
+    const results = {
+      paths: { result: paths, outputs: { full, node_runtime: scan } },
+      application: { result: application },
+      browser: { result: browser },
+      runtime: { result: runtime },
+    };
+    const needs = Object.fromEntries(
+      Object.entries(results).filter(([job]) => verify.needs?.includes(job)),
+    );
+    expect(enabled(browserJob, { needs })).toBe(full === "true");
+    expect(
+      enabled(
+        verify,
+        { needs },
+        [paths, application, browser, runtime].includes("failure"),
+      ),
+    ).toBe(true);
+    const env = Object.fromEntries(
+      Object.entries(gate.env ?? {}).map(([name, expression]) => [
+        name,
+        evaluate(expression, { needs }),
+      ]),
+    );
+    expect(runShell(gate.run, env).status).toBe(status);
+  });
 
   it.each([
     ["push", "success", true],
@@ -178,6 +218,7 @@ describe("workflow safety", () => {
 
 describe("security audits", () => {
   const { dependencies, runtime } = workflow("security.yml").jobs;
+  const runtimeSteps = workflow("node-runtime.yml").jobs.runtime.steps ?? [];
   const deployed = workflow("deployment-audit.yml").jobs[
     "deployed-dependencies"
   ];
@@ -259,12 +300,37 @@ describe("security audits", () => {
   );
 
   it.each([
+    ["pull_request", "refs/pull/42/merge", true, false],
+    ["schedule", "refs/heads/main", false, true],
+    ["push", "refs/heads/main", false, true],
+  ] as const)(
+    "%s on %s: block Node findings=%s, publish=%s",
+    (event, ref, block, publish) => {
+      const context = { github: { ...github, event_name: event, ref } };
+      const scan = runtimeSteps.find((step) =>
+        step.uses?.startsWith("anchore/scan-action@"),
+      );
+      const upload = runtimeSteps.find((step) =>
+        step.uses?.startsWith("github/codeql-action/upload-sarif@"),
+      );
+      if (!scan || !upload) throw new Error("Missing runtime scan or upload");
+      expect(enabled(scan, context)).toBe(true);
+      expect(scan["continue-on-error"]).toBeFalsy();
+      expect(evaluate(String(scan.with?.["fail-build"]), context)).toBe(
+        String(block),
+      );
+      expect(scan.with?.["severity-cutoff"]).toBe("high");
+      expect(enabled(upload, context)).toBe(publish);
+    },
+  );
+
+  it.each([
     ["matching binary", "26.14.0", "26.14.0", 0],
     ["wrong version", "26.13.0", "26.14.0", 1],
     ["wrong CPE", "26.14.0", "26.13.0", 1],
     ["empty inventory", null, null, 1],
   ] as const)("Node inventory: %s", (_, version, cpeVersion, status) => {
-    const steps = runtime.steps ?? [];
+    const steps = runtimeSteps;
     const inventory = steps.find((step) =>
       step.uses?.startsWith("anchore/sbom-action@"),
     );

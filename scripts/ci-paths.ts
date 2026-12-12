@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 
 export interface CiPathScope {
   full: boolean;
+  nodeRuntime: boolean;
   renovateConfig: boolean;
 }
 
@@ -24,6 +25,7 @@ export const classifyCiPaths = (paths: readonly string[]): CiPathScope => {
 
   return {
     full: !onlyLightweightPaths,
+    nodeRuntime: normalizedPaths.includes(".node-version"),
     renovateConfig,
   };
 };
@@ -39,14 +41,7 @@ const changedPaths = (baseSha: string, headSha: string): string[] => {
         "-z",
         headSha,
       ]
-    : [
-        "diff",
-        "--name-only",
-        "--diff-filter=ACDMRTUXB",
-        "-z",
-        baseSha,
-        headSha,
-      ];
+    : ["diff", "--name-only", "--no-renames", "-z", baseSha, headSha];
   const output = execFileSync("git", args);
 
   return output.toString().split("\0").filter(Boolean);
@@ -70,7 +65,7 @@ const run = () => {
 
   appendFileSync(
     outputPath,
-    `full=${scope.full}\nrenovate_config=${scope.renovateConfig}\n`,
+    `full=${scope.full}\nnode_runtime=${scope.nodeRuntime}\nrenovate_config=${scope.renovateConfig}\n`,
   );
   console.log(
     `CI scope: ${scope.full ? "full" : "lightweight"} (${JSON.stringify(paths)})`,

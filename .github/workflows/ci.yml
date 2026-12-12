@@ -14,6 +14,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       full: ${{ steps.changes.outputs.full }}
+      node_runtime: ${{ github.event_name == 'pull_request' && steps.changes.outputs.node_runtime }}
       renovate_config: ${{ steps.changes.outputs.renovate_config }}
 
     steps:
@@ -31,8 +32,13 @@ jobs:
         id: changes
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          HEAD_SHA: ${{ github.sha }}
         run: node scripts/ci-paths.ts
+
+  runtime:
+    needs: paths
+    if: needs.paths.outputs.node_runtime == 'true'
+    uses: ./.github/workflows/node-runtime.yml
 
   application:
     needs: paths
@@ -191,7 +197,7 @@ jobs:
           retention-days: 7
 
   verify:
-    needs: [paths, application, browser]
+    needs: [paths, application, browser, runtime]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -202,14 +208,19 @@ jobs:
           PATHS_RESULT: ${{ needs.paths.result }}
           APPLICATION_RESULT: ${{ needs.application.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
+          RUNTIME_RESULT: ${{ needs.runtime.result }}
           FULL_VERIFICATION: ${{ needs.paths.outputs.full }}
+          SCAN_RUNTIME: ${{ needs.paths.outputs.node_runtime }}
         run: |
-          printf 'Path classification: %s\nApplication checks: %s\nBrowser checks: %s\n' \
-            "$PATHS_RESULT" "$APPLICATION_RESULT" "$BROWSER_RESULT"
+          printf 'Path classification: %s\nApplication checks: %s\nBrowser checks: %s\nNode.js scan: %s\n' \
+            "$PATHS_RESULT" "$APPLICATION_RESULT" "$BROWSER_RESULT" "$RUNTIME_RESULT"
           test "$PATHS_RESULT" = success
           test "$APPLICATION_RESULT" = success
-          case "$FULL_VERIFICATION" in
-            true) test "$BROWSER_RESULT" = success ;;
-            false) test "$BROWSER_RESULT" = skipped ;;
-            *) exit 1 ;;
-          esac
+          require_check() {
+            case "$1:$2" in
+              true:success|false:skipped) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+          require_check "$FULL_VERIFICATION" "$BROWSER_RESULT"
+          require_check "$SCAN_RUNTIME" "$RUNTIME_RESULT"
