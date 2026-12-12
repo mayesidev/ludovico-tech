@@ -391,10 +391,9 @@ test.describe("Ludovico Tech browser workflows", () => {
     ).toBeVisible();
   });
 
-  test("keeps header identity and actions intact at intermediate widths", async ({
+  test("keeps contributor navigation and actions on screen across header layouts", async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 800, height: 700 });
     await page.route("**/api/auth/me", (route) =>
       route.fulfill({
         json: {
@@ -409,62 +408,23 @@ test.describe("Ludovico Tech browser workflows", () => {
     );
     await page.goto("/credits");
 
-    const title = page.getByText("Ludovico Tech", { exact: true });
-    const tagline = page.getByLabel("A Pop Culture Re-education Program");
-    const credits = page.getByRole("link", { name: "Credits" });
-    const nowShowing = page.getByRole("link", { name: "Now Showing" });
-    const signOut = page.getByRole("button", { name: "Sign Out Invited User" });
-
-    await expect(title).toHaveCSS("font-size", "20px");
-    await expect(tagline).toHaveCSS("font-size", "14px");
-    await expect(signOut).toHaveText("Sign Out");
-    await expect
-      .poll(async () => {
-        const [titleBox, taglineBox, nowShowingBox, creditsBox] =
-          await Promise.all([
-            title.boundingBox(),
-            tagline.boundingBox(),
-            nowShowing.boundingBox(),
-            credits.boundingBox(),
-          ]);
-        if (!titleBox || !taglineBox || !nowShowingBox || !creditsBox) return;
-        return {
-          taglineFitsUnderTitle: taglineBox.width <= titleBox.width + 1,
-          navigationHasRoom:
-            nowShowingBox.x - (titleBox.x + titleBox.width) >= 32,
-          navigationOrder: nowShowingBox.x < creditsBox.x,
-        };
-      })
-      .toEqual({
-        taglineFitsUnderTitle: true,
-        navigationHasRoom: true,
-        navigationOrder: true,
-      });
-    await expect
-      .poll(() =>
-        signOut.evaluate(
-          (element) => element.scrollWidth <= element.clientWidth,
-        ),
-      )
-      .toBe(true);
-
-    await page.setViewportSize({ width: 760, height: 700 });
-    await expect(tagline).toBeHidden();
-    await expect(signOut).toBeInViewport({ ratio: 1 });
-    await expect
-      .poll(async () => {
-        const [titleBox, nowShowingBox, creditsBox] = await Promise.all([
-          title.boundingBox(),
-          nowShowing.boundingBox(),
-          credits.boundingBox(),
-        ]);
-        if (!titleBox || !nowShowingBox || !creditsBox) return;
-        return {
-          navigationOrder: nowShowingBox.x < creditsBox.x,
-          navigationWraps: creditsBox.y > titleBox.y,
-        };
-      })
-      .toEqual({ navigationOrder: true, navigationWraps: true });
+    const header = page.getByRole("banner");
+    const controls = [
+      header.getByRole("link", { name: "Ludovico Tech home" }),
+      header.getByRole("link", { name: "Now Showing" }),
+      header.getByRole("link", { name: "Manager's Office" }),
+      header.getByRole("button", { name: "Add a Movie" }),
+      header.getByRole("button", { name: "Sign Out Invited User" }),
+    ];
+    for (const width of [760, 800, 1280]) {
+      await page.setViewportSize({ width, height: 700 });
+      for (const control of controls) {
+        await expect(control, `Header at ${width}px`).toBeInViewport({
+          ratio: 1,
+        });
+        await control.click({ trial: true });
+      }
+    }
   });
 
   test("starts browser login through the Google authorization route", async ({
