@@ -114,14 +114,11 @@ afterEach(() => {
 describe("TMDB refresh status page", () => {
   it("shows an initial failure and retries the combined overview through the UI", async () => {
     type Overview = Awaited<ReturnType<typeof api.tmdbRefreshOverview>>;
-    let finishRetry!: (value: Overview) => void;
-    const retry = new Promise<Overview>((resolve) => {
-      finishRetry = resolve;
-    });
+    const retry = Promise.withResolvers<Overview>();
     const loadOverview = vi
       .spyOn(api, "tmdbRefreshOverview")
       .mockRejectedValueOnce(new ApiError("Service unavailable", 503))
-      .mockReturnValueOnce(retry);
+      .mockReturnValueOnce(retry.promise);
     render(
       <StrictMode>
         <TmdbStatusPage canMutate onNavigate={vi.fn()} />
@@ -136,8 +133,8 @@ describe("TMDB refresh status page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retrying…" }));
     expect(loadOverview).toHaveBeenCalledTimes(2);
     await act(() => {
-      finishRetry({ queue: queue(), summary });
-      return retry;
+      retry.resolve({ queue: queue(), summary });
+      return retry.promise;
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(

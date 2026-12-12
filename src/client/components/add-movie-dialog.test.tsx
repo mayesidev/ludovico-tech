@@ -38,15 +38,9 @@ describe("add movie dialog", () => {
   });
 
   it("preserves focus in another field when a manual ID check finishes", async () => {
-    let finishCheck!: (
-      value: Awaited<ReturnType<typeof api.tmdbMovie>>,
-    ) => void;
-    const check = new Promise<Awaited<ReturnType<typeof api.tmdbMovie>>>(
-      (resolve) => {
-        finishCheck = resolve;
-      },
-    );
-    vi.spyOn(api, "tmdbMovie").mockReturnValue(check);
+    const check =
+      Promise.withResolvers<Awaited<ReturnType<typeof api.tmdbMovie>>>();
+    vi.spyOn(api, "tmdbMovie").mockReturnValue(check.promise);
     const user = userEvent.setup();
     render(
       <AddMovieDialog
@@ -72,7 +66,7 @@ describe("add movie dialog", () => {
     await user.click(imdb);
     await user.type(imdb, "tt0133093");
     await act(() => {
-      finishCheck({
+      check.resolve({
         movie: {
           id: 42,
           title: "Matched Movie",
@@ -82,7 +76,7 @@ describe("add movie dialog", () => {
           runtimeMinutes: null,
         },
       });
-      return check;
+      return check.promise;
     });
     expect(screen.getByRole("status")).toHaveTextContent(
       "Confirmed: Matched Movie (TMDB #42)",
@@ -229,12 +223,8 @@ describe("add movie dialog", () => {
   });
 
   it("shows that the movie is being added until its confirmed detail returns", async () => {
-    let confirmAdd!: (result: { movie: MovieDetail }) => void;
-    vi.spyOn(api, "addMovie").mockReturnValue(
-      new Promise((resolve) => {
-        confirmAdd = resolve;
-      }),
-    );
+    const add = Promise.withResolvers<{ movie: MovieDetail }>();
+    vi.spyOn(api, "addMovie").mockReturnValue(add.promise);
     const onCreated = vi.fn();
     const user = userEvent.setup();
     render(
@@ -256,7 +246,7 @@ describe("add movie dialog", () => {
     expect(screen.getByRole("button", { name: "Adding…" })).toBeDisabled();
     expect(onCreated).not.toHaveBeenCalled();
 
-    confirmAdd({ movie });
+    add.resolve({ movie });
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(movie));
   });
 

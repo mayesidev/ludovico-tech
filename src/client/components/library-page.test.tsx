@@ -82,13 +82,10 @@ afterEach(() => {
 
 describe("movie library", () => {
   it("does not replace a newer page with an out-of-order response", async () => {
-    let resolveEarlier!: (value: LibraryResponse) => void;
-    const earlier = new Promise<LibraryResponse>((resolve) => {
-      resolveEarlier = resolve;
-    });
+    const earlier = Promise.withResolvers<LibraryResponse>();
     const load = vi
       .spyOn(api, "library")
-      .mockReturnValueOnce(earlier)
+      .mockReturnValueOnce(earlier.promise)
       .mockResolvedValueOnce(response([movies[0]]));
     const user = userEvent.setup();
     renderLibrary();
@@ -100,8 +97,8 @@ describe("movie library", () => {
     ).toBeVisible();
 
     await act(async () => {
-      resolveEarlier(response([movies[1]]));
-      await earlier;
+      earlier.resolve(response([movies[1]]));
+      await earlier.promise;
     });
     expect(screen.getByRole("link", { name: "Zulu Movie" })).toBeVisible();
     expect(

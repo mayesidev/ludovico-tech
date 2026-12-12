@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { withD1Overrides } from "../../test/d1-overrides";
+import { pauseNextBatch } from "../../test/d1-overrides";
 import type { AppEnv } from "./env";
 import { createApp } from "./index";
 
@@ -28,37 +28,6 @@ const addMovie = async (title: string, collectionName = "") => {
   ).movie;
 };
 
-const deferred = () => {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-};
-
-const pauseNextBatch = () => {
-  const entered = deferred();
-  const released = deferred();
-  let paused = false;
-  return {
-    entered: entered.promise,
-    release: released.resolve,
-    bindings: {
-      ...env,
-      DB: withD1Overrides(env.DB, {
-        batch: async <T>(statements: D1PreparedStatement[]) => {
-          if (!paused) {
-            paused = true;
-            entered.resolve();
-            await released.promise;
-          }
-          return env.DB.batch<T>(statements);
-        },
-      }),
-    } as AppEnv["Bindings"],
-  };
-};
-
 describe("atomic collection appends", () => {
   it("repairs Now Showing using the collection created by a concurrent append", async () => {
     const moving = await addMovie("Moving selection", "Source");
@@ -67,7 +36,7 @@ describe("atomic collection appends", () => {
     )
       .bind(moving.id, "2026-09-14T00:00:00.000Z")
       .run();
-    const barrier = pauseNextBatch();
+    const barrier = pauseNextBatch(env);
     const pending = request(
       `/movies/${moving.id}`,
       { collectionName: "Target" },
@@ -118,7 +87,7 @@ describe("atomic collection appends", () => {
           secondOperation === "move"
             ? await addMovie("Second contribution", "Source")
             : null;
-        const barrier = pauseNextBatch();
+        const barrier = pauseNextBatch(env);
         const pending = firstMovie
           ? request(
               `/movies/${firstMovie.id}`,

@@ -93,14 +93,8 @@ const reorder = (ids: string[] = [...movieIds].reverse(), DB = env.DB) =>
 // Pause only the selected request immediately before its real D1 write. Other
 // requests continue against the same database, then the original SQL resumes.
 const deferredSelection = () => {
-  let release!: () => void;
-  const resumed = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let reached!: () => void;
-  const ready = new Promise<void>((resolve) => {
-    reached = resolve;
-  });
+  const resumed = Promise.withResolvers<undefined>();
+  const ready = Promise.withResolvers<undefined>();
   let sampledId: string | undefined;
   const wrap = (
     statement: D1PreparedStatement,
@@ -119,8 +113,8 @@ const deferredSelection = () => {
         if (property === "run") {
           return async () => {
             if (sql.includes("UPDATE now_showing")) {
-              reached();
-              await resumed;
+              ready.resolve(undefined);
+              await resumed.promise;
             }
             return target.run();
           };
@@ -138,7 +132,14 @@ const deferredSelection = () => {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  return { DB, ready, release, sampledId: () => sampledId };
+  return {
+    DB,
+    ready: ready.promise,
+    release: () => {
+      resumed.resolve(undefined);
+    },
+    sampledId: () => sampledId,
+  };
 };
 
 const duringSelection = async (
