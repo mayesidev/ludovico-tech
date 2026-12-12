@@ -479,6 +479,7 @@ describe.each([
     const { config, env } = configure(workspace.path);
     expect(env.DEPLOYMENT_DATABASE_ID).toBe(worker.databaseId);
     expect(JSON.parse(readFileSync(config, "utf8"))).toMatchObject({
+      compatibilityDate: "2026-01-15",
       name: worker.name,
       domains: [worker.domain],
       env: {

@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 
 const output = ".cloudflare/output/v1";
@@ -118,20 +118,21 @@ function readWorker(directory: string) {
   ) as WorkerConfig & {
     manifest?: { mainModule?: string };
   };
-  if (!worker.manifest?.mainModule || !worker.compatibilityDate)
+  const date = worker.compatibilityDate;
+  if (
+    !worker.manifest?.mainModule ||
+    typeof date !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    !Number.isFinite(Date.parse(date)) ||
+    new Date(date).toISOString().slice(0, 10) !== date
+  )
     throw new Error("Incompatible Worker Build Output");
   return worker;
 }
 
-export function configureWorker(
-  directory: string,
-  settings: Settings,
-  compatibilityDate?: string,
-) {
+export function configureWorker(directory: string, settings: Settings) {
   const built = readWorker(directory);
   validateDefaultWorker(built);
-  if (compatibilityDate && built.compatibilityDate !== compatibilityDate)
-    throw new Error("Incompatible Worker Build Output");
   writeFileSync(
     join(directory, configFile),
     JSON.stringify({ ...built, ...settings }),
@@ -167,6 +168,20 @@ function checkedSecrets(file: string, settings: Settings) {
   return path;
 }
 
+export function configuredWorker(directory: string, settings: Settings) {
+  const worker = readWorker(directory);
+  validateWorker(worker, settings.name);
+  if (
+    !isDeepStrictEqual(worker.env, settings.env) ||
+    !isDeepStrictEqual(worker.domains, settings.domains) ||
+    !isDeepStrictEqual(worker.triggers, settings.triggers)
+  )
+    throw new Error(
+      "Configured Worker does not match the trusted target; check D1 and bindings",
+    );
+  return worker;
+}
+
 export function deployWorker(
   directory: string,
   settings: Settings,
@@ -192,16 +207,7 @@ export function deployWorker(
   cpSync(join(directory, output), join(deployment.path, output), {
     recursive: true,
   });
-  const worker = readWorker(deployment.path);
-  validateWorker(worker, settings.name);
-  if (
-    !isDeepStrictEqual(worker.env, settings.env) ||
-    !isDeepStrictEqual(worker.domains, settings.domains) ||
-    !isDeepStrictEqual(worker.triggers, settings.triggers)
-  )
-    throw new Error(
-      "Configured Worker does not match the trusted target; check D1 and bindings",
-    );
+  const worker = configuredWorker(deployment.path, settings);
   const sha = readFileSync(join(directory, "commit"), "utf8").trim();
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("Invalid release commit");
   worker.env = {
@@ -225,20 +231,4 @@ export function deployWorker(
     ],
     { cwd: deployment.path, stdio: "inherit" },
   );
-}
-
-if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
-  const [command, file, ...args] = process.argv.slice(2);
-  if (
-    !file ||
-    !["configure", "deploy"].includes(command) ||
-    (command === "configure" && args.length)
-  )
-    throw new Error(
-      "Usage: deploy-worker.ts configure TARGET.json | deploy TARGET.json --tag TAG [--secrets-file FILE] [--maintenance] [--dry-run]",
-    );
-  const settings = workerSettings(JSON.parse(readFileSync(file, "utf8")));
-  if (command === "configure")
-    console.log(configureWorker(import.meta.dirname, settings));
-  else deployWorker(import.meta.dirname, settings, args);
 }

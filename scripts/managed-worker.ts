@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import cloudflareConfig from "../cloudflare.config.ts";
 import {
   configFile,
   configureWorker,
@@ -27,8 +26,7 @@ const configuredDatabase = () =>
     target,
   );
 if (command === "configure" && !args.length) {
-  const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
-  configureWorker(directory, settings, worker.compatibilityDate);
+  configureWorker(directory, settings);
   console.log(configuredDatabase());
 } else if (command === "deploy" && tag && isReleaseTag(tag)) {
   if (

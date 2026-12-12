@@ -171,8 +171,8 @@ jobs:
           mkdir "$RUNNER_TEMP/independent"
           cd "$RUNNER_TEMP/independent"
           tar -xzf "$RUNNER_TEMP/ludovico-tech-worker.tar.gz"
-          node deploy-worker.ts configure target.example.json
-          node deploy-worker.ts deploy target.example.json --tag v0.0.0 --dry-run
+          node deploy-worker.mjs configure target.example.json
+          node deploy-worker.mjs deploy target.example.json --tag v0.0.0 --dry-run
 
       - name: Audit production dependencies
         if: needs.paths.outputs.full == 'true'

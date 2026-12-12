@@ -47,9 +47,11 @@ fill in the token.
 ## Deployment
 
 CI builds the application once with `pnpm build`. Each GitHub release publishes
-the verified Worker, browser assets, D1 migrations and dependency lockfile in
+the verified Worker, browser assets, D1 migrations, deployment and backfill
+tooling, and dependency lockfile in
 `ludovico-tech-worker.tar.gz`. The deployment workflows configure a copy of that
-archive without recompiling it. For another Cloudflare account or domain, use
+archive without recompiling it and retain its Worker compatibility date.
+For another Cloudflare account or domain, use
 the [release deployment guide](docs/deploy-release.md) and a private copy of
 the [example target](docs/target.example.json). No repository checkout is required.
 
