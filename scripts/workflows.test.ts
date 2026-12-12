@@ -523,7 +523,7 @@ describe.each([
       failedCommandArgs(
         {
           ...checked,
-          run: `function node_modules/.bin/cf { return 0; }\n${checked.run}`,
+          run: `function node_modules/.bin/cf { printf '%s\\0' "$@" >> "$RUNNER_TEMP/ledger-query"; }\n${checked.run}`,
         },
         "node",
         { ...env, RUNNER_TEMP: workspace.path },
@@ -534,6 +534,23 @@ describe.each([
       migrations,
       join(workspace.path, "applied-migrations.json"),
     ]);
+    const query = readFileSync(join(workspace.path, "ledger-query"), "utf8")
+      .split("\0")
+      .slice(0, -1);
+    expect(query).toEqual([
+      "d1",
+      "query",
+      worker.databaseId,
+      "--sql",
+      expect.any(String),
+    ]);
+    using database = createCatalogDatabase();
+    expect(database.prepare(query[4]).all()).toEqual(
+      readdirSync("migrations")
+        .filter((name) => name.endsWith(".sql"))
+        .sort()
+        .map((name) => ({ name })),
+    );
   });
 
   it("rejects a swapped database in the private deployment copy", () => {

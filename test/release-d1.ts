@@ -11,6 +11,10 @@ globalThis.fetch = async (input, init) => {
     throw new Error("Unexpected request");
   const { sql } = await request.json<{ sql: string }>();
   using database = new DatabaseSync("catalog.sqlite");
-  const results = database.prepare(sql).all();
+  // A prepared statement only executes the first update in a backfill batch.
+  const statement = database.prepare(sql);
+  const read = statement.columns().length > 0;
+  if (!read) database.exec(`BEGIN; ${sql}; COMMIT;`);
+  const results = read ? statement.all() : [];
   return Response.json({ success: true, result: [{ success: true, results }] });
 };
