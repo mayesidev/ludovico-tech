@@ -34,7 +34,7 @@ case "$1" in
     node "$(dirname "$0")/bundle-release-tool.ts" "$manifest"
     cp "$(dirname "$0")/../node_modules/zod/LICENSE" "$manifest/ZOD-LICENSE"
     cp "$(dirname "$0")/../docs/target.example.json" "$manifest/"
-    tar -czf "$archive" -C "$manifest" commit DEPLOY.md deploy-worker.mjs ZOD-LICENSE target.example.json -C "$PWD" "${files[@]}"
+    tar -czf "$archive" -C "$manifest" commit DEPLOY.md deploy-worker.mjs ZOD-LICENSE target.example.json -C "$PWD" .node-version "${files[@]}"
     ;;
   unpack)
     archive=$2

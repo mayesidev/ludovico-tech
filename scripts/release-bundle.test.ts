@@ -68,6 +68,7 @@ const scaffold = () => {
     "<title>Example</title>",
   );
   cpSync("migrations", join(directory, "migrations"), { recursive: true });
+  cpSync(".node-version", join(directory, ".node-version"));
   writeFileSync(join(directory, "pnpm-lock.yaml"), "lockfileVersion: '9.0'");
   writeFileSync(join(directory, "docs/deploy-release.md"), "# Deployment");
   const runGit = (...args: string[]) =>
@@ -283,6 +284,7 @@ cat ${worker}/worker.config.json
       `${worker}/bundle/additional.wasm`,
       `${worker}/assets/index.html`,
       `${output}/config.json`,
+      ".node-version",
       "migrations/0001_initial.sql",
       "pnpm-lock.yaml",
     ]) {

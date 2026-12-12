@@ -46,19 +46,16 @@ fill in the token.
 
 ## Deployment
 
-CI builds the application once with `pnpm build`. Each GitHub release publishes
-the verified Worker, browser assets, D1 migrations, deployment and backfill
-tooling, and dependency lockfile in
-`ludovico-tech-worker.tar.gz`. The deployment workflows configure a copy of that
-archive without recompiling it and retain its Worker compatibility date.
-For another Cloudflare account or domain, use
-the [release deployment guide](docs/deploy-release.md) and a private copy of
-the [example target](docs/target.example.json). No repository checkout is required.
+To host your own catalog on Cloudflare Workers and D1, follow the
+[release deployment guide](docs/deploy-release.md). Use the same
+`ludovico-tech-worker.tar.gz` release asset for each environment with a
+separate [target file](docs/target.example.json) and secrets. No checkout or
+application build is required.
 
-This repository's workflows use the same deployment tool from trusted `main`,
-with [managed targets](deployments/) and independent identity checks. When
-replacing a managed D1 database, verify its name and UUID in Cloudflare before
-updating both the target JSON and
+For [managed deployments](deployments/), select a published tag with a
+verified Worker package in GitHub Actions. Source-only releases cannot be
+deployed. When replacing a managed database, verify its name and UUID in
+Cloudflare before updating both the target JSON and
 [`scripts/release-gates.ts`](scripts/release-gates.ts).
 
 To load an existing library into an empty deployment, follow the

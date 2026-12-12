@@ -1,19 +1,13 @@
 # Deploy a published Worker bundle
 
-Use `ludovico-tech-worker.tar.gz`, not GitHub's source archives. It contains
-Cloudflare Build Output, D1 migrations, the dependency lockfile for auditing,
-the source `commit`, a deployment command and an example target. You do not
-need a repository checkout, dependency installation or application build.
-
-The repository's deployment workflows verify the package, audit its lockfile
-and use the deployment tooling and target settings on `main`. They never
-rebuild a missing package. For a separate Cloudflare account, follow the steps
-below using Node.js 26, GitHub CLI, Cloudflare CLI (`cf` on `PATH`) and `tar`.
+Use this guide to install or upgrade a catalog in your Cloudflare account.
+You need a domain in that account, a D1 database, GitHub CLI (`gh`),
+Cloudflare CLI (`cf`), Node.js and `tar`. Keep the same shell open throughout.
 
 ## Download and verify
 
-Set `tag` to the published release you want. These commands use GitHub CLI and
-extract the archive into an empty directory.
+Set `RELEASE_TAG` to the published tag you want to deploy. Start in a private
+directory. Stop if the release has no Worker package or verification fails.
 
 ```sh
 set -eu
@@ -23,27 +17,27 @@ archive=ludovico-tech-worker.tar.gz
 sha=$(gh api "repos/$repository/commits/$tag" --jq .sha)
 mkdir ludovico-release
 cd ludovico-release
-gh release download "$tag" --repo "$repository" --pattern "$archive" &&
+gh release download "$tag" --repo "$repository" --pattern "$archive"
 gh attestation verify "$archive" --repo "$repository" \
   --signer-workflow "$repository/.github/workflows/ci.yml" \
-  --source-ref refs/heads/main --source-digest "$sha" --deny-self-hosted-runners &&
-test "$(tar -xOzf "$archive" commit)" = "$sha" &&
+  --source-ref refs/heads/main --source-digest "$sha" --deny-self-hosted-runners
+test "$(tar -xOzf "$archive" commit)" = "$sha"
 tar -xzf "$archive"
+cat .node-version
 ```
 
 ## Configure your deployment
 
-Sign in with the Cloudflare CLI and provision D1 in the account that will own
-the Worker. Copy `target.example.json` to `../target.json`, outside the release.
+Select the Node.js version shown in the extracted `.node-version`. Copy
+`target.example.json` to `../target.json`, outside the release.
 Set `worker` to your Worker name, `domain` to a hostname in your account (no
 scheme or path), and `databaseName` and `databaseId` to the verified D1 name
 and UUID. The database and Worker names can differ. `environment` is the
 runtime security profile (`production` or `staging`), not a deployment name.
 Both profiles use Google sign-in. Never put secrets in the target file.
 
-Use a fresh extraction for each target. Configure it once, then preview the
-deployment without credentials. The first command prints the selected D1 UUID.
-Check it against the intended database in Cloudflare before running migrations.
+Use a fresh extraction for each target. Before proceeding, compare the printed
+UUID and the dry-run bindings with the intended database in Cloudflare.
 
 ```sh
 database_id=$(node deploy-worker.mjs configure ../target.json)
@@ -59,12 +53,10 @@ email addresses for `ALLOWED_EMAILS`.
 
 ## Prepare D1
 
-Keep secrets outside the release directory. The backfill sends private SQL
-directly to the D1 API. Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
-in the environment using a secret manager. The token needs D1 edit access
-to the target account. Cloudflare CLI sign-in alone cannot authorize this step.
-If using the same token for deployment, grant it the Worker and domain
-permissions needed by `cf deploy` as well.
+Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the environment
+using a secret manager. The backfill requires a token with D1 edit access.
+Cloudflare CLI sign-in alone cannot authorize it. If using the same token for
+deployment, grant it the Worker and domain permissions needed by `cf deploy`.
 
 For a **new, empty database**, proceed to migration and backfill.
 
@@ -92,10 +84,8 @@ cf d1 time-travel get-bookmark "$database_id"
 
 ## Migrate, backfill and activate
 
-Run both steps even for an empty catalog. The backfill checks the configured
-D1 UUID, migration ledger and refresh lease, verifies the collection keys and
-records completion. It is safe to retry. If either step fails, keep maintenance
-enabled and investigate before activating.
+Run both steps even for an empty catalog. If either fails, keep maintenance
+enabled and investigate before activating. You can safely retry the backfill.
 
 ```sh
 cf d1 migrations apply "$database_id" --dir migrations
