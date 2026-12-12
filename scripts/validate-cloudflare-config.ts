@@ -1,9 +1,5 @@
-import cloudflareConfig from "../cloudflare.config";
-
-import {
-  isDeploymentTarget,
-  validateCloudflareConfig,
-} from "./validate-cloudflare-config-lib";
+import { isDeploymentTarget } from "./managed-config";
+import { validateCloudflareConfig } from "./validate-cloudflare-config-lib";
 
 for (const argument of process.argv.slice(2)) {
   const target = argument.startsWith("--") ? argument.slice(2) : "";
@@ -12,6 +8,6 @@ for (const argument of process.argv.slice(2)) {
   }
 }
 
-validateCloudflareConfig(cloudflareConfig);
+validateCloudflareConfig();
 
 console.log("Cloudflare Worker and D1 environment configuration is isolated");

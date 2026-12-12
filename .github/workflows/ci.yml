@@ -149,22 +149,30 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
           RELEASE_TAG: v0.0.0
         run: |
-          printf '{}\n' > "$RUNNER_TEMP/dry-run-secrets.json"
           for target in staging production production-family-bonding; do
             export RELEASE_DIR="$RUNNER_TEMP/verify-$target"
             bash scripts/release-bundle.sh unpack \
               "$RUNNER_TEMP/ludovico-tech-worker.tar.gz" "$RELEASE_DIR" "$RELEASE_SHA"
-            database_id=$(node scripts/configure-release-worker.ts "$RELEASE_DIR" "$target")
+            DEPLOYMENT_DATABASE_ID=$(node scripts/managed-worker.ts configure "$target")
+            export DEPLOYMENT_DATABASE_ID
             if [[ "$target" == staging ]]; then
-              node_modules/.bin/cf d1 migrations apply "$database_id" --local \
+              node_modules/.bin/cf d1 migrations apply "$DEPLOYMENT_DATABASE_ID" --local \
                 --persist-to "$RELEASE_DIR/state" --dir "$RELEASE_DIR/migrations"
               node scripts/smoke-release-worker.ts "$RELEASE_DIR"
             fi
-            for maintenance in true false; do
-              bash scripts/deploy-release-worker.sh "$target" \
-                "$RUNNER_TEMP/dry-run-secrets.json" "$maintenance" --dry-run
-            done
+            node scripts/managed-worker.ts deploy "$target" --maintenance --dry-run
+            node scripts/managed-worker.ts deploy "$target" --dry-run
           done
+
+      - name: Dry-run an independent deployment from the archive alone
+        if: needs.paths.outputs.full == 'true' || github.event_name == 'push'
+        run: |
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          mkdir "$RUNNER_TEMP/independent"
+          cd "$RUNNER_TEMP/independent"
+          tar -xzf "$RUNNER_TEMP/ludovico-tech-worker.tar.gz"
+          node deploy-worker.ts configure target.example.json
+          node deploy-worker.ts deploy target.example.json --tag v0.0.0 --dry-run
 
       - name: Audit production dependencies
         if: needs.paths.outputs.full == 'true'

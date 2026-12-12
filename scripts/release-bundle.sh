@@ -31,7 +31,8 @@ case "$1" in
     trap 'rm -rf -- "$manifest"' EXIT
     git rev-parse HEAD > "$manifest/commit"
     cp docs/deploy-release.md "$manifest/DEPLOY.md"
-    tar -czf "$archive" -C "$manifest" commit DEPLOY.md -C "$PWD" "${files[@]}"
+    cp "$(dirname "$0")/deploy-worker.ts" "$(dirname "$0")/../docs/target.example.json" "$manifest/"
+    tar -czf "$archive" -C "$manifest" commit DEPLOY.md deploy-worker.ts target.example.json -C "$PWD" "${files[@]}"
     ;;
   unpack)
     archive=$2
@@ -39,7 +40,7 @@ case "$1" in
     expected_commit=$4
     check_commit "$archive" "$expected_commit"
     mkdir "$destination"
-    tar -xzf "$archive" -C "$destination" --no-same-owner --no-same-permissions "${files[@]}"
+    tar -xzf "$archive" -C "$destination" --no-same-owner --no-same-permissions commit "${files[@]}"
     ;;
   verify)
     verify "$2" "$3"

@@ -1,0 +1,7 @@
+{
+  "worker": "ludovico-tech-staging",
+  "domain": "staging.ludovicotech.com",
+  "databaseName": "ludovico-tech-staging",
+  "databaseId": "52c09893-fe99-4629-9150-ab642540171a",
+  "environment": "staging"
+}

@@ -1,0 +1,244 @@
+import type { WorkerConfig } from "cf/config";
+import { execFileSync } from "node:child_process";
+import {
+  cpSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { isDeepStrictEqual, parseArgs } from "node:util";
+
+const output = ".cloudflare/output/v1";
+export const configFile = `${output}/workers/default/worker.config.json`;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const hostname = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+export function workerSettings(target: unknown) {
+  const fields = [
+    "worker",
+    "domain",
+    "databaseName",
+    "databaseId",
+    "environment",
+  ];
+  if (
+    !target ||
+    typeof target !== "object" ||
+    Object.keys(target).some((key) => !fields.includes(key))
+  )
+    throw new Error(
+      "Expected worker, domain, databaseName, databaseId and environment",
+    );
+  const { worker, domain, databaseName, databaseId, environment } =
+    target as Record<string, unknown>;
+  if (
+    typeof worker !== "string" ||
+    !/^[a-z0-9][a-z0-9-]{0,62}$/.test(worker) ||
+    typeof domain !== "string" ||
+    domain.length > 253 ||
+    !hostname.test(domain) ||
+    typeof databaseName !== "string" ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(databaseName) ||
+    typeof databaseId !== "string" ||
+    !uuid.test(databaseId) ||
+    (environment !== "staging" && environment !== "production")
+  )
+    throw new Error(
+      "Invalid Worker, domain, D1 identity or hosted environment",
+    );
+
+  return {
+    name: worker,
+    domains: [domain],
+    triggers: [{ type: "scheduled", schedule: "*/15 * * * *" }],
+    env: {
+      ASSETS: { type: "assets" },
+      CF_VERSION_METADATA: { type: "version-metadata" },
+      DB: { type: "d1", name: databaseName, id: databaseId },
+      APP_ENV: { type: "text", value: environment },
+      AUTH_MODE: { type: "text", value: "google" },
+      TMDB_READ_ACCESS_TOKEN: { type: "secret" },
+      GOOGLE_CLIENT_ID: { type: "secret" },
+      GOOGLE_CLIENT_SECRET: { type: "secret" },
+      GOOGLE_REDIRECT_URI: { type: "secret" },
+      ALLOWED_EMAILS: { type: "secret" },
+    },
+  } satisfies Pick<WorkerConfig, "name" | "domains" | "triggers" | "env">;
+}
+
+type Settings = ReturnType<typeof workerSettings>;
+
+export function validateWorker(
+  worker: WorkerConfig,
+  expectedName: string,
+): void {
+  if (worker.name !== expectedName) {
+    throw new Error(`Worker name must be ${expectedName}`);
+  }
+  if (worker.workersDev !== false) {
+    throw new Error(`${expectedName} workers.dev exposure must be disabled`);
+  }
+  if (worker.previewUrls !== false) {
+    throw new Error(`${expectedName} preview URLs must be explicitly disabled`);
+  }
+  if (!isDeepStrictEqual(worker.assets?.runWorkerFirst, ["/api/*"])) {
+    throw new Error("Browser navigations under /api must run the Worker first");
+  }
+  if (worker.assets?.notFoundHandling !== "single-page-application") {
+    throw new Error(
+      `${expectedName} must serve assets as a single-page application`,
+    );
+  }
+  if (!worker.env?.ASSETS || worker.env.ASSETS.type !== "assets") {
+    throw new Error(`${expectedName} must define the ASSETS binding`);
+  }
+}
+
+export function validateDefaultWorker(worker: WorkerConfig): void {
+  validateWorker(worker, "ludovico-tech");
+  if (
+    worker.domains?.length ||
+    worker.triggers?.length ||
+    Object.entries(worker.env ?? {}).some(
+      ([name, binding]) => name !== "ASSETS" && binding,
+    )
+  ) {
+    throw new Error(
+      "The default Worker must have only the ASSETS binding and no domains or triggers",
+    );
+  }
+}
+
+function readWorker(directory: string) {
+  const worker = JSON.parse(
+    readFileSync(join(directory, configFile), "utf8"),
+  ) as WorkerConfig & {
+    manifest?: { mainModule?: string };
+  };
+  if (!worker.manifest?.mainModule || !worker.compatibilityDate)
+    throw new Error("Incompatible Worker Build Output");
+  return worker;
+}
+
+export function configureWorker(
+  directory: string,
+  settings: Settings,
+  compatibilityDate?: string,
+) {
+  const built = readWorker(directory);
+  validateDefaultWorker(built);
+  if (compatibilityDate && built.compatibilityDate !== compatibilityDate)
+    throw new Error("Incompatible Worker Build Output");
+  writeFileSync(
+    join(directory, configFile),
+    JSON.stringify({ ...built, ...settings }),
+  );
+  return settings.env.DB.id;
+}
+
+function checkedSecrets(file: string, settings: Settings) {
+  const path = realpathSync(file);
+  const names = Object.entries(settings.env)
+    .filter(([, binding]) => binding.type === "secret")
+    .map(([name]) => name);
+  let secrets: Record<string, unknown> | null;
+  try {
+    secrets = JSON.parse(readFileSync(path, "utf8")) as Record<
+      string,
+      unknown
+    > | null;
+  } catch {
+    throw new Error("Cannot read secrets as JSON");
+  }
+  if (
+    !path.endsWith(".json") ||
+    !secrets ||
+    Object.keys(secrets).length !== names.length ||
+    names.some(
+      (name) => typeof secrets[name] !== "string" || !secrets[name].trim(),
+    )
+  )
+    throw new Error(
+      `Expected a JSON file containing only these nonempty secrets: ${names.join(", ")}`,
+    );
+  return path;
+}
+
+export function deployWorker(
+  directory: string,
+  settings: Settings,
+  args: string[],
+  cf = "cf",
+) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      tag: { type: "string" },
+      "secrets-file": { type: "string" },
+      maintenance: { type: "boolean" },
+      "dry-run": { type: "boolean" },
+    },
+  });
+  const tag = values.tag;
+  if (!tag || !/^v\d+\.\d+\.\d+$/.test(tag))
+    throw new Error("Expected --tag vMAJOR.MINOR.PATCH");
+  const secrets = values["secrets-file"];
+  if (!values["dry-run"] && !secrets)
+    throw new Error("Expected --secrets-file for live deployment");
+  using deployment = mkdtempDisposableSync(join(tmpdir(), "worker-deploy-"));
+  cpSync(join(directory, output), join(deployment.path, output), {
+    recursive: true,
+  });
+  const worker = readWorker(deployment.path);
+  validateWorker(worker, settings.name);
+  if (
+    !isDeepStrictEqual(worker.env, settings.env) ||
+    !isDeepStrictEqual(worker.domains, settings.domains) ||
+    !isDeepStrictEqual(worker.triggers, settings.triggers)
+  )
+    throw new Error(
+      "Configured Worker does not match the trusted target; check D1 and bindings",
+    );
+  const sha = readFileSync(join(directory, "commit"), "utf8").trim();
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("Invalid release commit");
+  worker.env = {
+    ...worker.env,
+    APP_VERSION: { type: "text", value: tag },
+    GIT_SHA: { type: "text", value: sha },
+    MAINTENANCE_MODE: {
+      type: "text",
+      value: String(values.maintenance ?? false),
+    },
+  };
+  writeFileSync(join(deployment.path, configFile), JSON.stringify(worker));
+  execFileSync(
+    cf,
+    [
+      "deploy",
+      "--prebuilt",
+      "--no-provision",
+      ...(secrets ? ["--secrets-file", checkedSecrets(secrets, settings)] : []),
+      ...(values["dry-run"] ? ["--dry-run"] : []),
+    ],
+    { cwd: deployment.path, stdio: "inherit" },
+  );
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
+  const [command, file, ...args] = process.argv.slice(2);
+  if (
+    !file ||
+    !["configure", "deploy"].includes(command) ||
+    (command === "configure" && args.length)
+  )
+    throw new Error(
+      "Usage: deploy-worker.ts configure TARGET.json | deploy TARGET.json --tag TAG [--secrets-file FILE] [--maintenance] [--dry-run]",
+    );
+  const settings = workerSettings(JSON.parse(readFileSync(file, "utf8")));
+  if (command === "configure")
+    console.log(configureWorker(import.meta.dirname, settings));
+  else deployWorker(import.meta.dirname, settings, args);
+}
