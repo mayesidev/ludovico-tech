@@ -58,13 +58,8 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
-      - name: Verify the CI package before publishing
+      - name: Verify and publish the CI package
         env:
-          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
           VERIFIED_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: bash scripts/release-bundle.sh verify dist/release-assets/ludovico-tech-worker.tar.gz "$VERIFIED_SHA"
-
-      - name: Create semantic release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm exec semantic-release
+        run: bash scripts/release-bundle.sh publish "$VERIFIED_SHA"

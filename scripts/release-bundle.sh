@@ -44,9 +44,16 @@ case "$1" in
     mkdir "$destination"
     tar -xzf "$archive" -C "$destination" --no-same-owner --no-same-permissions commit "${files[@]}"
     ;;
-  verify)
-    verify "$2" "$3"
-    check_commit "$2" "$3"
+  publish)
+    sha=$2
+    archive="dist/release-assets/$asset"
+    test "$(git rev-parse HEAD)" = "$sha"
+    verify "$archive" "$sha"
+    check_commit "$archive" "$sha"
+    digest=$(sha256sum "$archive")
+    pnpm exec semantic-release
+    # A retry can have an existing tag and no new semantic release.
+    node scripts/ensure-release.ts "$sha" "$archive" "sha256:${digest%% *}"
     ;;
   download)
     node scripts/release-gates.ts validate-tag "$RELEASE_TAG"
@@ -65,7 +72,7 @@ case "$1" in
     printf 'RELEASE_SHA=%s\nRELEASE_DIR=%s\n' "$sha" "$directory/package" >> "$GITHUB_ENV"
     ;;
   *)
-    printf '%s\n' 'Usage: release-bundle.sh pack ARCHIVE | unpack ARCHIVE DESTINATION COMMIT | verify ARCHIVE COMMIT | download' >&2
+    printf '%s\n' 'Usage: release-bundle.sh pack ARCHIVE | unpack ARCHIVE DESTINATION COMMIT | publish COMMIT | download' >&2
     exit 1
     ;;
 esac
