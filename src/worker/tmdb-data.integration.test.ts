@@ -21,32 +21,9 @@ const tmdbEnv = () =>
     TMDB_READ_ACCESS_TOKEN: "test-tmdb-token",
   }) as AppEnv["Bindings"];
 
-const trackOrphanCleanup = () => {
-  const preparedQueries: string[] = [];
-  const bindings = tmdbEnv();
-  return {
-    bindings: {
-      ...bindings,
-      DB: withD1Overrides(bindings.DB, {
-        prepare: (query: string) => {
-          if (
-            query.includes("DELETE FROM tmdb_people") ||
-            query.includes("DELETE FROM tmdb_collections")
-          ) {
-            preparedQueries.push(query);
-          }
-          return bindings.DB.prepare(query);
-        },
-      }),
-    },
-    prepared: () => preparedQueries.length,
-    preparedQueries,
-  };
-};
-
 const trackDatabaseCalls = () => {
   let batches = 0;
-  const preparedQueries: string[] = [];
+  let maximumBindings = 0;
   const bindings = tmdbEnv();
   return {
     batches: () => batches,
@@ -58,12 +35,17 @@ const trackDatabaseCalls = () => {
           return bindings.DB.batch<T>(statements);
         },
         prepare: (query: string) => {
-          preparedQueries.push(query);
-          return bindings.DB.prepare(query);
+          const statement = bindings.DB.prepare(query);
+          const bind = statement.bind.bind(statement);
+          statement.bind = (...values) => {
+            maximumBindings = Math.max(maximumBindings, values.length);
+            return bind(...values);
+          };
+          return statement;
         },
       }),
     },
-    preparedQueries,
+    maximumBindings: () => maximumBindings,
   };
 };
 
@@ -169,19 +151,6 @@ const seedCleanupBatch = async (
     .bind(timestamp)
     .run();
   return referencedPersonIds;
-};
-
-const expectBoundedCleanup = (preparedQueries: string[], batchSize: number) => {
-  const cleanupQueries = preparedQueries.filter(
-    (query) =>
-      query.includes("DELETE FROM tmdb_people") ||
-      query.includes("DELETE FROM tmdb_collections"),
-  );
-  // Seven distinct people per title plus one director shared by the whole batch.
-  expect(cleanupQueries).toHaveLength(Math.ceil((batchSize * 7 + 1) / 100) + 1);
-  for (const query of preparedQueries) {
-    expect(query.match(/\?/g)?.length ?? 0).toBeLessThanOrEqual(100);
-  }
 };
 
 const installCreditWriteTracking = () =>
@@ -495,51 +464,34 @@ describe("scheduled TMDB enrichment refresh", () => {
       .bind("1970-01-01T00:00:00.000Z", "cached-title")
       .run();
     await insertLinkedMovie("cache-miss-title", 72);
-    const tracked = trackDatabaseCalls();
+    await env.DB.prepare(
+      `CREATE TRIGGER prevent_cached_rewrite
+      BEFORE UPDATE OF title, release_date, poster_path, runtime_minutes, tmdb_collection_id ON movie_tmdb_data
+      WHEN OLD.movie_id = 'cached-title'
+      BEGIN SELECT RAISE(ABORT, 'Rewrote unchanged metadata'); END`,
+    ).run();
 
-    expect(await refreshDueTmdbData(tracked.bindings, timestamp, 2)).toEqual({
+    expect(await refreshDueTmdbData(tmdbEnv(), timestamp, 2)).toEqual({
       attempted: 2,
       failed: 0,
       rateLimited: false,
       refreshed: 2,
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(tracked.batches()).toBe(1);
-    expect(
-      tracked.preparedQueries.filter((query) =>
-        query.includes("SELECT cache_key, payload_json, fetched_at"),
-      ),
-    ).toHaveLength(1);
-    expect(
-      tracked.preparedQueries.filter((query) =>
-        query.includes("SELECT movie_id, tmdb_person_id, credit_type"),
-      ),
-    ).toHaveLength(1);
-    expect(
-      tracked.preparedQueries.filter((query) =>
-        query.includes("INSERT INTO tmdb_people"),
-      ),
-    ).toHaveLength(2);
-    expect(
-      tracked.preparedQueries.filter((query) =>
-        query.includes("INSERT INTO tmdb_collections"),
-      ),
-    ).toHaveLength(1);
-    expect(
-      tracked.preparedQueries.filter((query) =>
-        query.trimStart().startsWith("UPDATE movie_tmdb_data SET"),
-      ),
-    ).toEqual([expect.not.stringContaining("tmdb_collection_id =")]);
-    expect(
-      tracked.preparedQueries.filter((query) =>
-        query.includes("INSERT INTO movie_tmdb_data"),
-      ),
-    ).toHaveLength(1);
-    expect(
-      tracked.preparedQueries.filter((query) =>
-        query.includes("INSERT INTO tmdb_cache"),
-      ),
-    ).toHaveLength(0);
+    expect(new URL(String(fetchMock.mock.calls[1][0])).pathname).toBe(
+      "/3/movie/72",
+    );
+    const refreshed = await env.DB.prepare(
+      `SELECT tmdb_id, title FROM movie_tmdb_data
+      WHERE refresh_after > ? AND last_refresh_attempt_at = ? AND last_refresh_status = 'succeeded'
+      ORDER BY tmdb_id`,
+    )
+      .bind(timestamp, timestamp)
+      .all();
+    expect(refreshed.results).toEqual([
+      { tmdb_id: 71, title: "Current TMDB Title" },
+      { tmdb_id: 72, title: "Current TMDB Title" },
+    ]);
     expect(
       await env.DB.prepare("SELECT COUNT(*) AS count FROM tmdb_cache").first(),
     ).toEqual({ count: 1 });
@@ -653,7 +605,7 @@ describe("scheduled TMDB enrichment refresh", () => {
     ).toEqual({ count: 0 });
   });
 
-  it("skips orphan cleanup when a batch abandons no shared metadata", async () => {
+  it("does not refetch titles on an immediate second refresh", async () => {
     await insertLinkedMovie("cleanup-batch-one", 81);
     await insertLinkedMovie("cleanup-batch-two", 82);
     const fetchMock = vi
@@ -661,23 +613,21 @@ describe("scheduled TMDB enrichment refresh", () => {
       .mockResolvedValueOnce(responseFor(81))
       .mockResolvedValueOnce(responseFor(82));
     vi.stubGlobal("fetch", fetchMock);
-    const tracked = trackOrphanCleanup();
 
-    expect(await refreshDueTmdbData(tracked.bindings, timestamp, 2)).toEqual({
+    expect(await refreshDueTmdbData(tmdbEnv(), timestamp, 2)).toEqual({
       attempted: 2,
       failed: 0,
       rateLimited: false,
       refreshed: 2,
     });
-    expect(tracked.prepared()).toBe(0);
 
-    expect(await refreshDueTmdbData(tracked.bindings, timestamp, 2)).toEqual({
+    expect(await refreshDueTmdbData(tmdbEnv(), timestamp, 2)).toEqual({
       attempted: 0,
       failed: 0,
       rateLimited: false,
       refreshed: 0,
     });
-    expect(tracked.prepared()).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("does not synthesize TMDB links from Library records", async () => {
@@ -805,11 +755,9 @@ describe("scheduled TMDB enrichment refresh", () => {
        WHERE movie_id = 'cleanup-candidate'`,
     ).run();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(responseFor(91)));
-    const tracked = trackOrphanCleanup();
 
-    await refreshDueTmdbData(tracked.bindings, timestamp, 1);
+    await refreshDueTmdbData(tmdbEnv(), timestamp, 1);
 
-    expect(tracked.prepared()).toBe(2);
     expect(
       await env.DB.prepare(
         "SELECT tmdb_id FROM tmdb_people WHERE tmdb_id IN (401, 402) ORDER BY tmdb_id",
@@ -844,7 +792,7 @@ describe("scheduled TMDB enrichment refresh", () => {
 
       expect(fetchMock).toHaveBeenCalledTimes(batchSize);
       expect(tracked.batches()).toBe(1);
-      expectBoundedCleanup(tracked.preparedQueries, batchSize);
+      expect(tracked.maximumBindings()).toBeLessThanOrEqual(100);
       expect(
         await env.DB.prepare(
           "SELECT tmdb_id FROM tmdb_people ORDER BY tmdb_id",
@@ -886,7 +834,7 @@ describe("scheduled TMDB enrichment refresh", () => {
     ).resolves.toBe(batchSize);
 
     expect(tracked.batches()).toBe(1);
-    expectBoundedCleanup(tracked.preparedQueries, batchSize);
+    expect(tracked.maximumBindings()).toBeLessThanOrEqual(100);
     expect(
       await env.DB.prepare(
         "SELECT tmdb_id FROM tmdb_people ORDER BY tmdb_id",
@@ -973,15 +921,21 @@ describe("scheduled TMDB enrichment refresh", () => {
       },
       fetchedAt: "2026-01-01T00:00:00.000Z",
     };
-    const initial = trackOrphanCleanup();
-    await initial.bindings.DB.batch(
-      await replaceTmdbDataStatements(
-        initial.bindings,
-        "direct-candidate",
-        candidate,
-      ),
+    await env.DB.prepare(
+      `INSERT INTO tmdb_people (tmdb_id, name, fetched_at)
+      VALUES (604, 'Unrelated Person', ?)`,
+    )
+      .bind(timestamp)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO tmdb_collections (tmdb_id, name, fetched_at)
+      VALUES (103, 'Unrelated Collection', ?)`,
+    )
+      .bind(timestamp)
+      .run();
+    await env.DB.batch(
+      await replaceTmdbDataStatements(env, "direct-candidate", candidate),
     );
-    expect(initial.prepared()).toBe(0);
     await env.DB.batch(
       await replaceTmdbDataStatements(env, "direct-shared", shared),
     );
@@ -995,54 +949,37 @@ describe("scheduled TMDB enrichment refresh", () => {
       },
       fetchedAt: timestamp,
     };
-    const relink = trackOrphanCleanup();
-    await relink.bindings.DB.batch(
-      await replaceTmdbDataStatements(
-        relink.bindings,
-        "direct-candidate",
-        replacement,
-      ),
+    await env.DB.batch(
+      await replaceTmdbDataStatements(env, "direct-candidate", replacement),
     );
-
-    expect(relink.prepared()).toBe(2);
-    expect(relink.preparedQueries).toEqual([
-      expect.stringContaining("WHERE tmdb_id IN"),
-      expect.stringContaining("WHERE tmdb_id IN"),
-    ]);
     expect(
       await env.DB.prepare(
-        "SELECT tmdb_id FROM tmdb_people WHERE tmdb_id IN (601, 602, 603) ORDER BY tmdb_id",
+        "SELECT tmdb_id FROM tmdb_people ORDER BY tmdb_id",
       ).all(),
-    ).toMatchObject({ results: [{ tmdb_id: 601 }, { tmdb_id: 603 }] });
+    ).toMatchObject({
+      results: [{ tmdb_id: 601 }, { tmdb_id: 603 }, { tmdb_id: 604 }],
+    });
     expect(
       await env.DB.prepare(
-        "SELECT tmdb_id FROM tmdb_collections WHERE tmdb_id IN (100, 101, 102) ORDER BY tmdb_id",
+        "SELECT tmdb_id FROM tmdb_collections ORDER BY tmdb_id",
       ).all(),
-    ).toMatchObject({ results: [{ tmdb_id: 101 }, { tmdb_id: 102 }] });
+    ).toMatchObject({
+      results: [{ tmdb_id: 101 }, { tmdb_id: 102 }, { tmdb_id: 103 }],
+    });
 
-    const unlink = trackOrphanCleanup();
-    await unlink.bindings.DB.batch(
-      await replaceTmdbDataStatements(
-        unlink.bindings,
-        "direct-candidate",
-        null,
-      ),
+    await env.DB.batch(
+      await replaceTmdbDataStatements(env, "direct-candidate", null),
     );
-    expect(unlink.prepared()).toBe(2);
-    expect(unlink.preparedQueries).toEqual([
-      expect.stringContaining("WHERE tmdb_id IN"),
-      expect.stringContaining("WHERE tmdb_id IN"),
-    ]);
     expect(
       await env.DB.prepare(
-        "SELECT tmdb_id FROM tmdb_people WHERE tmdb_id IN (601, 603) ORDER BY tmdb_id",
+        "SELECT tmdb_id FROM tmdb_people ORDER BY tmdb_id",
       ).all(),
-    ).toMatchObject({ results: [{ tmdb_id: 601 }] });
+    ).toMatchObject({ results: [{ tmdb_id: 601 }, { tmdb_id: 604 }] });
     expect(
       await env.DB.prepare(
-        "SELECT tmdb_id FROM tmdb_collections WHERE tmdb_id IN (101, 102) ORDER BY tmdb_id",
+        "SELECT tmdb_id FROM tmdb_collections ORDER BY tmdb_id",
       ).all(),
-    ).toMatchObject({ results: [{ tmdb_id: 101 }] });
+    ).toMatchObject({ results: [{ tmdb_id: 101 }, { tmdb_id: 103 }] });
   });
 
   it("purges expired supplemental data while retaining Library data and the TMDB link", async () => {

@@ -2,7 +2,6 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import {
   buildCatalogImportPlan,
-  CATALOG_IMPORT_ATTRIBUTION,
   parseCatalogCsv,
   renderSqlChunks,
 } from "../../scripts/catalog-import-lib";
@@ -30,6 +29,64 @@ const importCatalog = async (csv: string) => {
 const importSyntheticCatalog = () => importCatalog(source);
 
 describe("catalog import", () => {
+  it("resolves the adder and rater independently without inventing missing dates", async () => {
+    await env.DB.prepare(
+      `INSERT INTO users (id, email, created_at) VALUES
+      ('adder', 'adder@example.test', ?), ('rater', 'rater@example.test', ?)`,
+    )
+      .bind(importedAt, importedAt)
+      .run();
+    await importCatalog(`title,added_by_email,rating_score,rating_phrase,rating_recorded_at,rating_by_email
+First Movie,Adder@Example.test,4.5,It's a delight,2026-08-02T11:00:00.000Z,Rater@Example.test
+Second Movie,,4,Good,,Rater@Example.test
+`);
+    const rows = await env.DB.prepare(
+      `SELECT movies.added_by, ratings.recorded_by,
+      ratings.score, ratings.phrase, ratings.recorded_at, ratings.watched_at
+      FROM movies JOIN ratings ON ratings.movie_id = movies.id ORDER BY movies.title`,
+    ).all();
+    expect(rows.results).toEqual([
+      {
+        added_by: "adder",
+        recorded_by: "rater",
+        score: 4.5,
+        phrase: "It's a delight",
+        recorded_at: "2026-08-02T11:00:00.000Z",
+        watched_at: null,
+      },
+      {
+        added_by: null,
+        recorded_by: "rater",
+        score: 4,
+        phrase: "Good",
+        recorded_at: null,
+        watched_at: null,
+      },
+    ]);
+  });
+
+  it("uses normalized titles for default positions and honors explicit collection order", async () => {
+    await importCatalog(`title,collection,collection_position
+Zulu,東宝,
+Álpha,東宝,
+First,松竹,2
+Second,松竹,1
+`);
+    const rows = await env.DB.prepare(
+      `SELECT collections.name, movies.title, membership.position
+      FROM collection_memberships AS membership
+      JOIN collections ON collections.id = membership.collection_id
+      JOIN movies ON movies.id = membership.movie_id
+      ORDER BY movies.title`,
+    ).all();
+    expect(rows.results).toEqual([
+      { name: "松竹", title: "First", position: 2 },
+      { name: "松竹", title: "Second", position: 1 },
+      { name: "東宝", title: "Zulu", position: 2 },
+      { name: "東宝", title: "Álpha", position: 1 },
+    ]);
+  });
+
   it("writes only durable catalog state", async () => {
     const plan = await importSyntheticCatalog();
     const counts = await env.DB.prepare(
@@ -104,21 +161,21 @@ describe("catalog import", () => {
     expect(rows.results).toEqual([
       {
         added_by: null,
-        collection_updated_by: CATALOG_IMPORT_ATTRIBUTION,
+        collection_updated_by: "automation:catalog-import",
         created_by: null,
         recorded_by: null,
         title: "Synthetic Movie One",
         tmdb_updated_by: null,
-        updated_by: CATALOG_IMPORT_ATTRIBUTION,
+        updated_by: "automation:catalog-import",
       },
       {
         added_by: null,
-        collection_updated_by: CATALOG_IMPORT_ATTRIBUTION,
+        collection_updated_by: "automation:catalog-import",
         created_by: null,
         recorded_by: null,
         title: "Synthetic Movie Two",
-        tmdb_updated_by: CATALOG_IMPORT_ATTRIBUTION,
-        updated_by: CATALOG_IMPORT_ATTRIBUTION,
+        tmdb_updated_by: "automation:catalog-import",
+        updated_by: "automation:catalog-import",
       },
     ]);
   });
@@ -169,12 +226,13 @@ describe("catalog import", () => {
   });
 
   it("sets an imported unwatched title as Now Showing without creating history", async () => {
-    await importCatalog(`title,collection,collection_position,now_showing
+    const plan =
+      await importCatalog(`title,collection,collection_position,now_showing
 First Movie,Synthetic Saga,1,false
 Starting Movie,Synthetic Saga,2,true
 `);
     const state = await env.DB.prepare(
-      `SELECT movies.title, collections.name AS collection_name,
+      `SELECT movies.title, collections.name AS collection_name, movies.id AS movieId, collections.id AS collectionId,
               now_showing.rolled_at, now_showing.rolled_by
        FROM now_showing
        JOIN movies ON movies.id = now_showing.movie_id
@@ -184,6 +242,7 @@ Starting Movie,Synthetic Saga,2,true
     ).first();
 
     expect(state).toEqual({
+      ...plan.nowShowing,
       collection_name: "Synthetic Saga",
       rolled_at: null,
       rolled_by: null,

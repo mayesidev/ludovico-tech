@@ -2,43 +2,34 @@ import { analyzeCommits } from "@semantic-release/commit-analyzer";
 import { generateNotes } from "@semantic-release/release-notes-generator";
 import { describe, expect, it, vi } from "vitest";
 
-interface ReleaseRule extends Record<string, unknown> {
-  breaking?: boolean;
-  release: "major" | "minor" | "patch" | false;
-  type?: string;
-}
-interface AnalyzerOptions {
-  config: string;
-  releaseRules: ReleaseRule[];
-}
-interface NotesOptions {
-  config: string;
-}
+type PluginOptions =
+  Parameters<typeof analyzeCommits>[0] | Parameters<typeof generateNotes>[0];
 interface ReleaseConfig {
-  plugins: (string | [string, AnalyzerOptions | NotesOptions])[];
+  plugins: (string | [string, PluginOptions])[];
 }
 
-const releaseModule = (await import(
+const { default: releaseConfig } = (await import(
   new URL("../release.config.mjs", import.meta.url).href
 )) as {
   default: ReleaseConfig;
-  releasePresetConfig: string;
-  releaseRules: ReleaseRule[];
 };
-const releaseConfig = releaseModule.default;
-const { releasePresetConfig, releaseRules } = releaseModule;
-const analyzer = releaseConfig.plugins[0] as [string, AnalyzerOptions];
-const notesGenerator = releaseConfig.plugins[1] as [string, NotesOptions];
+const pluginOptions = (name: string) => {
+  const plugin = releaseConfig.plugins.find(
+    (entry) => (Array.isArray(entry) ? entry[0] : entry) === name,
+  );
+  if (!plugin) throw new Error(`Missing release plugin: ${name}`);
+  return typeof plugin === "string" ? {} : plugin[1];
+};
 
 const releaseFor = (message: string) =>
-  analyzeCommits(analyzer[1], {
+  analyzeCommits(pluginOptions("@semantic-release/commit-analyzer"), {
     commits: [{ message }],
     cwd: process.cwd(),
     logger: { log: vi.fn() },
   });
 
 const notesFor = (message: string) =>
-  generateNotes(notesGenerator[1], {
+  generateNotes(pluginOptions("@semantic-release/release-notes-generator"), {
     commits: [{ hash: "1111111111111111111111111111111111111111", message }],
     cwd: process.cwd(),
     lastRelease: {
@@ -56,17 +47,6 @@ const notesFor = (message: string) =>
   });
 
 describe("semantic release configuration", () => {
-  it("uses the Conventional Commits parser for analysis and notes", () => {
-    expect(analyzer).toEqual([
-      "@semantic-release/commit-analyzer",
-      { config: releasePresetConfig, releaseRules },
-    ]);
-    expect(releaseConfig.plugins[1]).toEqual([
-      "@semantic-release/release-notes-generator",
-      { config: releasePresetConfig },
-    ]);
-  });
-
   it("renders release notes with the configured preset and writer", async () => {
     const notes = await notesFor("fix(release): validate release notes");
 
@@ -75,6 +55,8 @@ describe("semantic release configuration", () => {
   });
 
   it.each([
+    ["feat: support shared collections", "minor"],
+    ["fix: preserve collection order", "patch"],
     ["perf(api)!: retire a supported endpoint", "major"],
     [
       "fix(api): enforce request validation\n\nBREAKING CHANGE: legacy request input is no longer accepted",

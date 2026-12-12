@@ -57,10 +57,7 @@ describe("credits page", () => {
     expect(
       within(movieData).getByRole("link", { name: "The Movie Database" }),
     ).toHaveAttribute("href", "https://www.themoviedb.org/");
-    expect(within(movieData).getByAltText("TMDB")).toHaveAttribute(
-      "src",
-      expect.stringMatching(/^data:image\/svg\+xml/),
-    );
+    expect(within(movieData).getByRole("img", { name: "TMDB" })).toBeVisible();
     const tmdbNotice = within(movieData).getByText(
       "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.",
     );

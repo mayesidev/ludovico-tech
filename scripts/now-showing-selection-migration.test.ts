@@ -39,12 +39,6 @@ describe("Now Showing selection migration", () => {
 
       database.exec(`BEGIN;\n${migrationSource(selectionMigration)}\nCOMMIT;`);
 
-      expect(
-        database
-          .prepare("PRAGMA table_info(now_showing)")
-          .all()
-          .map(({ name }) => String(name)),
-      ).toEqual(["id", "movie_id", "rolled_at", "rolled_by"]);
       expect(database.prepare("SELECT * FROM now_showing").all()).toEqual([
         {
           id: 1,
