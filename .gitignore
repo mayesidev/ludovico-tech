@@ -3,9 +3,10 @@
 /node_modules/
 /.agents/
 /.wrangler/
+/.cloudflare/
 /.e2e-state/
 .dev.vars*
-!.dev.vars.development.example
+!.dev.vars.dev.example
 
 # Logs and local tooling state
 *.log

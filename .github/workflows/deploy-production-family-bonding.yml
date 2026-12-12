@@ -47,6 +47,7 @@ jobs:
           cp scripts/verify-cloudflare-deployment.ts "$RUNNER_TEMP/verify-cloudflare-deployment.ts"
           cp scripts/cloudflare-deployment-probe.ts "$RUNNER_TEMP/cloudflare-deployment-probe.ts"
           cp scripts/production-audit.ts "$RUNNER_TEMP/production-audit.ts"
+          cp scripts/deploy-release-worker.sh "$RUNNER_TEMP/deploy-release-worker.sh"
 
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -71,6 +72,10 @@ jobs:
           git checkout --detach "$release_sha"
           test "$(git rev-parse HEAD)" = "$release_sha"
           printf 'RELEASE_SHA=%s\n' "$release_sha" >> "$GITHUB_ENV"
+          if [ ! -f cloudflare.config.ts ]; then
+            printf 'Release %s predates the Cloudflare CLI deployment configuration.\n' "$RELEASE_TAG" >&2
+            exit 1
+          fi
 
       - name: Set up release Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -101,6 +106,12 @@ jobs:
 
       - name: Build Family Bonding assets
         run: pnpm build:production-family-bonding
+
+      - name: Select D1 database from the release build
+        run: |
+          database_id="$(node "$RUNNER_TEMP/release-gates.ts" deployment-database \
+            .cloudflare/output/v1/workers/default/worker.config.json production-family-bonding)"
+          printf 'DEPLOYMENT_DATABASE_ID=%s\n' "$database_id" >> "$GITHUB_ENV"
 
       - name: Prepare Family Bonding deployment secrets
         env:
@@ -134,11 +145,12 @@ jobs:
 
       - name: Check migration compatibility before maintenance
         env:
+          DEPLOYMENT_MODE: ${{ inputs.mode }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: >-
           node "$RUNNER_TEMP/release-gates.ts" check-migration-compatibility
-          migrations production-family-bonding
+          migrations production-family-bonding "$DEPLOYMENT_DATABASE_ID" "$DEPLOYMENT_MODE"
 
       - name: Deploy exact release in maintenance mode
         id: maintenance
@@ -147,11 +159,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/maintenance-deployment.ndjson
         run: |
-          pnpm exec wrangler deploy \
-            --secrets-file "$RUNNER_TEMP/production-family-bonding-secrets.json" \
-            --var "APP_VERSION:${RELEASE_TAG}" \
-            --var "GIT_SHA:${RELEASE_SHA}" \
-            --var "MAINTENANCE_MODE:true"
+          bash "$RUNNER_TEMP/deploy-release-worker.sh" production-family-bonding \
+            "$RUNNER_TEMP/production-family-bonding-secrets.json" true
 
       - name: Verify deployed Family Bonding maintenance mode
         env:
@@ -170,8 +179,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           for attempt in $(seq 1 21); do
-            pnpm exec wrangler d1 execute DB --config wrangler.jsonc --remote --env production-family-bonding \
-              --command "SELECT enabled, lease_expires_at FROM tmdb_refresh_schedule WHERE id = 1" --json \
+            node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID" \
+              --sql "SELECT enabled, lease_expires_at FROM tmdb_refresh_schedule WHERE id = 1" \
               > "$RUNNER_TEMP/refresh-schedule.json"
             if node "$RUNNER_TEMP/release-gates.ts" check-refresh-idle \
               "$RUNNER_TEMP/refresh-schedule.json" 2>/dev/null
@@ -186,13 +195,11 @@ jobs:
           done
 
       - name: Capture pre-migration recovery checkpoint
-        if: inputs.mode == 'deploy'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          pnpm exec wrangler d1 time-travel info DB \
-            --config wrangler.jsonc --env production-family-bonding --json \
+          node_modules/.bin/cf d1 time-travel get-bookmark "$DEPLOYMENT_DATABASE_ID" \
             > "$RUNNER_TEMP/d1-recovery.json"
           recovery_bookmark="$(jq -er '.bookmark | select(type == "string" and length > 0)' \
             "$RUNNER_TEMP/d1-recovery.json")"
@@ -201,20 +208,20 @@ jobs:
             "$recovery_bookmark" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Apply exact release migrations
+        if: inputs.mode != 'activate'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: >-
-          pnpm exec wrangler d1 migrations apply DB
-          --config wrangler.jsonc --remote --env production-family-bonding
+          node_modules/.bin/cf d1 migrations apply "$DEPLOYMENT_DATABASE_ID" --dir migrations
 
       - name: Verify exact release migration set
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          pnpm exec wrangler d1 execute DB --config wrangler.jsonc --remote --env production-family-bonding \
-            --command "SELECT name FROM d1_migrations ORDER BY id" --json \
+          node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID" \
+            --sql "SELECT name FROM d1_migrations ORDER BY id" \
             > "$RUNNER_TEMP/applied-migrations.json"
           node "$RUNNER_TEMP/release-gates.ts" check-migrations \
             migrations "$RUNNER_TEMP/applied-migrations.json"
@@ -237,13 +244,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: >-
-          pnpm exec wrangler d1 execute DB --config wrangler.jsonc --remote --env production-family-bonding
-          --command "UPDATE tmdb_refresh_schedule
+          node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID"
+          --sql "UPDATE tmdb_refresh_schedule
           SET enabled = 0,
-          lease_expires_at = NULL,
           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
           updated_by = 'automation:deployment'
-          WHERE id = 1"
+          WHERE id = 1 AND lease_expires_at IS NULL"
 
       - name: Verify initial refresh remains disabled
         if: inputs.mode == 'prepare' || inputs.mode == 'activate'
@@ -251,8 +257,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          pnpm exec wrangler d1 execute DB --config wrangler.jsonc --remote --env production-family-bonding \
-            --command "SELECT enabled, lease_expires_at FROM tmdb_refresh_schedule WHERE id = 1" --json \
+          node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID" \
+            --sql "SELECT enabled, lease_expires_at FROM tmdb_refresh_schedule WHERE id = 1" \
             > "$RUNNER_TEMP/refresh-schedule.json"
           node "$RUNNER_TEMP/release-gates.ts" check-refresh-disabled \
             "$RUNNER_TEMP/refresh-schedule.json"
@@ -263,13 +269,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          pnpm exec wrangler d1 execute DB --config wrangler.jsonc --remote --env production-family-bonding \
-            --command "SELECT
+          node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID" \
+            --sql "SELECT
               EXISTS(SELECT 1 FROM movies) AS has_movies,
               EXISTS(SELECT 1 FROM collections) AS has_collections,
               EXISTS(SELECT 1 FROM ratings) AS has_ratings,
               EXISTS(SELECT 1 FROM movie_tmdb_data) AS has_tmdb_links,
-              (SELECT movie_id FROM now_showing WHERE id = 1) AS now_showing_movie_id" --json \
+              (SELECT movie_id FROM now_showing WHERE id = 1) AS now_showing_movie_id" \
             > "$RUNNER_TEMP/production-family-bonding-state.json"
           node "$RUNNER_TEMP/release-gates.ts" check-production-family-bonding-empty \
             "$RUNNER_TEMP/production-family-bonding-state.json"
@@ -280,8 +286,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          pnpm exec wrangler d1 time-travel info DB \
-            --config wrangler.jsonc --env production-family-bonding --json \
+          node_modules/.bin/cf d1 time-travel get-bookmark "$DEPLOYMENT_DATABASE_ID" \
             > "$RUNNER_TEMP/d1-recovery.json"
           recovery_bookmark="$(jq -er '.bookmark | select(type == "string" and length > 0)' \
             "$RUNNER_TEMP/d1-recovery.json")"
@@ -294,13 +299,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          pnpm exec wrangler d1 execute DB --config wrangler.jsonc --remote --env production-family-bonding \
-            --command "SELECT
+          node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID" \
+            --sql "SELECT
               EXISTS(SELECT 1 FROM movies) AS has_movies,
               EXISTS(SELECT 1 FROM collections) AS has_collections,
               EXISTS(SELECT 1 FROM ratings) AS has_ratings,
               EXISTS(SELECT 1 FROM movie_tmdb_data) AS has_tmdb_links,
-              (SELECT movie_id FROM now_showing WHERE id = 1) AS now_showing_movie_id" --json \
+              (SELECT movie_id FROM now_showing WHERE id = 1) AS now_showing_movie_id" \
             > "$RUNNER_TEMP/production-family-bonding-state.json"
           node "$RUNNER_TEMP/release-gates.ts" check-production-family-bonding-initial \
             "$RUNNER_TEMP/production-family-bonding-state.json"
@@ -311,13 +316,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          pnpm exec wrangler d1 execute DB --config wrangler.jsonc --remote --env production-family-bonding \
-            --command "SELECT
+          node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID" \
+            --sql "SELECT
               EXISTS(SELECT 1 FROM movies) AS has_movies,
               EXISTS(SELECT 1 FROM collections) AS has_collections,
               EXISTS(SELECT 1 FROM ratings) AS has_ratings,
               EXISTS(SELECT 1 FROM movie_tmdb_data) AS has_tmdb_links,
-              (SELECT movie_id FROM now_showing WHERE id = 1) AS now_showing_movie_id" --json \
+              (SELECT movie_id FROM now_showing WHERE id = 1) AS now_showing_movie_id" \
             > "$RUNNER_TEMP/production-family-bonding-state.json"
           node "$RUNNER_TEMP/release-gates.ts" check-production-family-bonding-populated \
             "$RUNNER_TEMP/production-family-bonding-state.json"
@@ -328,8 +333,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          pnpm exec wrangler d1 time-travel info DB \
-            --config wrangler.jsonc --env production-family-bonding --json \
+          node_modules/.bin/cf d1 time-travel get-bookmark "$DEPLOYMENT_DATABASE_ID" \
             > "$RUNNER_TEMP/d1-recovery.json"
           recovery_bookmark="$(jq -er '.bookmark | select(type == "string" and length > 0)' \
             "$RUNNER_TEMP/d1-recovery.json")"
@@ -342,8 +346,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          pnpm exec wrangler d1 execute DB --config wrangler.jsonc --remote --env production-family-bonding \
-            --command "SELECT enabled, lease_expires_at FROM tmdb_refresh_schedule WHERE id = 1" --json \
+          node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID" \
+            --sql "SELECT enabled, lease_expires_at FROM tmdb_refresh_schedule WHERE id = 1" \
             > "$RUNNER_TEMP/refresh-schedule-after-migrations.json"
           node "$RUNNER_TEMP/release-gates.ts" check-refresh-idle \
             "$RUNNER_TEMP/refresh-schedule-after-migrations.json"
@@ -355,11 +359,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/active-deployment.ndjson
         run: |
-          pnpm exec wrangler deploy \
-            --secrets-file "$RUNNER_TEMP/production-family-bonding-secrets.json" \
-            --var "APP_VERSION:${RELEASE_TAG}" \
-            --var "GIT_SHA:${RELEASE_SHA}" \
-            --var "MAINTENANCE_MODE:false"
+          bash "$RUNNER_TEMP/deploy-release-worker.sh" production-family-bonding \
+            "$RUNNER_TEMP/production-family-bonding-secrets.json" false
 
       - name: Verify deployed release health
         if: inputs.mode == 'activate' || inputs.mode == 'deploy'
@@ -379,11 +380,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/fallback-deployment.ndjson
         run: |
-          pnpm exec wrangler deploy \
-            --secrets-file "$RUNNER_TEMP/production-family-bonding-secrets.json" \
-            --var "APP_VERSION:${RELEASE_TAG}" \
-            --var "GIT_SHA:${RELEASE_SHA}" \
-            --var "MAINTENANCE_MODE:true"
+          bash "$RUNNER_TEMP/deploy-release-worker.sh" production-family-bonding \
+            "$RUNNER_TEMP/production-family-bonding-secrets.json" true
 
       - name: Verify maintenance fallback
         if: ${{ failure() && steps.maintenance.outcome == 'success' }}

@@ -2,14 +2,19 @@ import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import { load } from "js-yaml";
 import { spawnSync } from "node:child_process";
 import {
+  mkdirSync,
   mkdtempDisposableSync,
   readdirSync,
   readFileSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseEnv } from "node:util";
 import { describe, expect, it } from "vitest";
+import { createCatalogDatabase } from "../test/catalog-database";
+import { deploymentWorkers } from "../test/deployment-workers";
 import { parseCollectionBackfillArguments } from "./backfill-collection-names";
 import { classifyCiPaths } from "./ci-paths";
 
@@ -70,11 +75,7 @@ const enabled = (
   failed = false,
 ) => evaluate(step.if ?? "success()", context, failed) === "true";
 
-const runShell = (
-  script: string,
-  env: Record<string, string>,
-  cwd?: string,
-) => {
+const runShell = (script: string, env: NodeJS.ProcessEnv, cwd?: string) => {
   const result = spawnSync("/bin/bash", ["-e", "-c", script], {
     cwd,
     encoding: "utf8",
@@ -375,35 +376,159 @@ describe.each([
   ["deploy-staging.yml", "staging"],
   ["deploy.yml", "production"],
   ["deploy-production-family-bonding.yml", "production-family-bonding"],
-])("%s cutover safety", (file, target) => {
+] as const)("%s cutover safety", (file, target) => {
   const { deploy } = workflow(file).jobs;
   const steps = deploy.steps ?? [];
-  const requiredStep = (command: RegExp) => {
-    const step = steps.find(({ run }) => run && command.test(run));
-    if (!step?.run)
-      throw new Error(`Missing deployment gate: ${command.source}`);
+  const worker = deploymentWorkers[target];
+  const modes =
+    target === "production-family-bonding"
+      ? ["prepare", "activate", "deploy"]
+      : [undefined];
+  const requiredStep = (command: RegExp, occurrence = 0) => {
+    const step = steps.filter(
+      (step): step is Step & { run: string } =>
+        typeof step.run === "string" && command.test(step.run),
+    )[occurrence];
+    if (!step) throw new Error(`Missing deployment gate: ${command.source}`);
     expect(step["continue-on-error"]).toBeFalsy();
     return step;
   };
 
+  const failedCommandArgs = (
+    step: Step,
+    command: "bash" | "node" | "node_modules/.bin/cf" | "pnpm",
+    env: NodeJS.ProcessEnv = {},
+  ) => {
+    using workspace = mkdtempDisposableSync(join(tmpdir(), "workflow-"));
+    symlinkSync(
+      join(process.cwd(), "migrations"),
+      join(workspace.path, "migrations"),
+      "dir",
+    );
+    const result = runShell(
+      `function ${command} { printf '%s\\0' "$@"; return 42; }\n${step.run}`,
+      env,
+      workspace.path,
+    );
+    expect(result.status).toBe(42);
+    return result.stdout.split("\0").slice(0, -1);
+  };
+
+  const deployCommand = /bash .*deploy-release-worker\.sh/;
+  const migrationCommand = /\bd1\s+migrations\s+apply\b/;
+  const expectDeployment = (step: Step, maintenance: boolean) => {
+    expect(failedCommandArgs(step, "bash", { RUNNER_TEMP: "/runner" })).toEqual(
+      [
+        "/runner/deploy-release-worker.sh",
+        target,
+        `/runner/${target}-secrets.json`,
+        String(maintenance),
+      ],
+    );
+  };
+
+  const writeBuild = (directory: string, databaseId: string) => {
+    const output = join(directory, ".cloudflare/output/v1/workers/default");
+    mkdirSync(output, { recursive: true });
+    const database = { type: "d1", name: worker.name, id: databaseId };
+    writeFileSync(
+      join(output, "worker.config.json"),
+      JSON.stringify({ name: worker.name, env: { DB: database } }),
+    );
+  };
+
+  it("passes the build's database to preflight and migration and propagates failures", () => {
+    using workspace = mkdtempDisposableSync(join(tmpdir(), "deploy-"));
+    writeBuild(workspace.path, worker.databaseId);
+    const selection = requiredStep(/\bdeployment-database\b/);
+    const envFile = join(workspace.path, "github-env");
+    const runner = join(process.cwd(), "scripts");
+    const selected = runShell(
+      selection.run,
+      {
+        PATH: process.env.PATH ?? "",
+        RUNNER_TEMP: runner,
+        GITHUB_ENV: envFile,
+      },
+      workspace.path,
+    );
+    expect(selected.status).toBe(0);
+    const env = parseEnv(readFileSync(envFile, "utf8"));
+    expect(env.DEPLOYMENT_DATABASE_ID).toBe(worker.databaseId);
+
+    const preflight = requiredStep(/\bcheck-migration-compatibility\b/);
+    for (const mode of modes) {
+      const args = failedCommandArgs(preflight, "node", {
+        ...env,
+        RUNNER_TEMP: runner,
+        DEPLOYMENT_MODE: evaluate(preflight.env?.DEPLOYMENT_MODE ?? "''", {
+          inputs: { mode },
+        }),
+      });
+      expect(args).toEqual([
+        join(runner, "release-gates.ts"),
+        "check-migration-compatibility",
+        "migrations",
+        target,
+        worker.databaseId,
+        ...(mode ? [mode] : []),
+      ]);
+    }
+
+    const migrate = requiredStep(migrationCommand);
+    expect(failedCommandArgs(migrate, "node_modules/.bin/cf", env)).toEqual([
+      "d1",
+      "migrations",
+      "apply",
+      worker.databaseId,
+      "--dir",
+      "migrations",
+    ]);
+  });
+
+  it("rejects a swapped database in the private deployment copy", () => {
+    using workspace = mkdtempDisposableSync(join(tmpdir(), "deploy-"));
+    const other = target === "production" ? "staging" : "production";
+    writeBuild(workspace.path, deploymentWorkers[other].databaseId);
+    writeFileSync(join(workspace.path, "secrets.json"), "{}");
+    const result = runShell(
+      'bash "$SCRIPT" "$TARGET" secrets.json true',
+      {
+        PATH: process.env.PATH ?? "",
+        SCRIPT: join(process.cwd(), "scripts/deploy-release-worker.sh"),
+        TARGET: target,
+        RELEASE_TAG: "v1.0.0",
+        RELEASE_SHA: "a".repeat(40),
+      },
+      workspace.path,
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "Worker build does not identify the target D1 database",
+    );
+  });
+
   it("requires verified maintenance before migration and backfill before activation", () => {
     expect(deploy.environment).toBe(target);
+    const selection = requiredStep(/\bdeployment-database\b/);
     const preflight = requiredStep(/\bcheck-migration-compatibility\b/);
-    const maintenance = requiredStep(/\bwrangler deploy\b/);
+    const maintenance = requiredStep(deployCommand);
     const verified = requiredStep(
       /verify-cloudflare-deployment\.ts"?\s+maintenance\b/,
     );
-    const migrate = requiredStep(/\bd1 migrations apply\b/);
+    const migrate = requiredStep(migrationCommand);
     const checked = requiredStep(/\bcheck-migrations\b/);
     const backfill = requiredStep(/\bbackfill:collection-names\b/);
-    const activate = requiredStep(/MAINTENANCE_MODE:false/);
+    const activate = requiredStep(deployCommand, 1);
     const healthy = requiredStep(
       /verify-cloudflare-deployment\.ts"?\s+active\b/,
     );
     const mandatory = [
+      selection,
       preflight,
       maintenance,
       verified,
+      ...(target === "staging" ? [] : [requiredStep(/\bget-bookmark\b/)]),
       migrate,
       checked,
       backfill,
@@ -412,15 +537,15 @@ describe.each([
     for (const [index, gate] of gates.slice(1).entries()) {
       expect(steps.indexOf(gate)).toBeGreaterThan(steps.indexOf(gates[index]));
     }
-    expect(maintenance.run).toContain("MAINTENANCE_MODE:true");
-    expect(migrate.run).toMatch(new RegExp(`--env\\s+${target}(?:\\s|$)`));
-    const modes =
-      target === "production-family-bonding"
-        ? ["prepare", "activate", "deploy"]
-        : [undefined];
+    expectDeployment(maintenance, true);
+    expectDeployment(activate, false);
     for (const mode of modes) {
       const context = { inputs: { mode } };
-      for (const gate of mandatory) expect(enabled(gate, context)).toBe(true);
+      for (const gate of mandatory) {
+        expect(enabled(gate, context)).toBe(
+          gate !== migrate || mode !== "activate",
+        );
+      }
       expect(enabled(activate, context)).toBe(mode !== "prepare");
       expect(enabled(healthy, context)).toBe(mode !== "prepare");
     }
@@ -428,46 +553,84 @@ describe.each([
 
   it("checks for an idle refresh before migrating an existing catalog", () => {
     const idle = requiredStep(/\bcheck-refresh-idle\b/);
-    const migrate = requiredStep(/\bd1 migrations apply\b/);
-    expect(enabled(idle, { inputs: { mode: "deploy" } })).toBe(true);
+    const migrate = requiredStep(migrationCommand);
+    for (const mode of modes) {
+      expect(enabled(idle, { inputs: { mode } })).toBe(
+        mode === undefined || mode === "deploy",
+      );
+    }
     expect(steps.indexOf(idle)).toBeLessThan(steps.indexOf(migrate));
   });
 
   if (target === "production-family-bonding") {
+    it("disables refresh only on an idle schedule during preparation", () => {
+      const disable = requiredStep(/UPDATE tmdb_refresh_schedule/);
+      for (const mode of modes) {
+        expect(enabled(disable, { inputs: { mode } })).toBe(mode === "prepare");
+      }
+      const args = failedCommandArgs(disable, "node_modules/.bin/cf", {
+        DEPLOYMENT_DATABASE_ID: worker.databaseId,
+      });
+      expect(args).toEqual([
+        "d1",
+        "query",
+        worker.databaseId,
+        "--sql",
+        expect.any(String),
+      ]);
+      using database = createCatalogDatabase();
+      const lease = database.prepare(
+        "UPDATE tmdb_refresh_schedule SET enabled = 1, lease_expires_at = ? WHERE id = 1",
+      );
+      const schedule = database.prepare(
+        "SELECT enabled, lease_expires_at FROM tmdb_refresh_schedule WHERE id = 1",
+      );
+      for (const expiry of ["2099-01-01T00:00:00Z", null]) {
+        lease.run(expiry);
+        database.exec(args[4]);
+        expect(schedule.get()).toEqual({
+          enabled: expiry ? 1 : 0,
+          lease_expires_at: expiry,
+        });
+      }
+    });
+
     it.each([
       ["prepare", /\bcheck-production-family-bonding-empty\b/],
       ["activate", /\bcheck-production-family-bonding-initial\b/],
       ["deploy", /\bcheck-production-family-bonding-populated\b/],
     ] as const)(
-      "requires the appropriate catalog state for %s",
-      (mode, check) => {
+      "runs the %s catalog gate only in that mode",
+      (expectedMode, check) => {
         const gate = requiredStep(check);
-        const context = { inputs: { mode } };
-        expect(enabled(gate, context)).toBe(true);
+        for (const mode of modes) {
+          expect(enabled(gate, { inputs: { mode } })).toBe(
+            mode === expectedMode,
+          );
+        }
         expect(steps.indexOf(gate)).toBeLessThan(
-          steps.indexOf(requiredStep(/MAINTENANCE_MODE:false/)),
+          steps.indexOf(requiredStep(deployCommand, 1)),
         );
-        expect(
-          enabled(requiredStep(/\bcheck-refresh-disabled\b/), context),
-        ).toBe(mode !== "deploy");
       },
     );
+
+    it("requires refresh to remain disabled only during initial setup", () => {
+      const disabled = requiredStep(/\bcheck-refresh-disabled\b/);
+      for (const mode of modes) {
+        expect(enabled(disabled, { inputs: { mode } })).toBe(mode !== "deploy");
+      }
+    });
   }
 
   it("propagates a failed backfill against the intended database", () => {
     const backfill = requiredStep(/\bbackfill:collection-names\b/);
-    const result = runShell(
-      `pnpm() { printf '%s\\n' "$@"; return 42; }\n${backfill.run}`,
-      {},
-    );
-    const [command, ...args] = result.stdout.trim().split("\n");
+    const [command, ...args] = failedCommandArgs(backfill, "pnpm");
     expect(command).toBe("backfill:collection-names");
     expect(parseCollectionBackfillArguments(args).environment).toBe(target);
-    expect(result.status).toBe(42);
   });
 
   it("restores and verifies maintenance on failure after entering maintenance", () => {
-    const maintenance = requiredStep(/\bwrangler deploy\b/);
+    const maintenance = requiredStep(deployCommand);
     const health = requiredStep(
       /verify-cloudflare-deployment\.ts"?\s+active\b/,
     );
@@ -476,13 +639,14 @@ describe.each([
       .filter(
         (step) =>
           step.run &&
-          /MAINTENANCE_MODE:true|verify-cloudflare-deployment\.ts"?\s+maintenance\b/.test(
-            step.run,
-          ),
+          (deployCommand.test(step.run) ||
+            /verify-cloudflare-deployment\.ts"?\s+maintenance\b/.test(
+              step.run,
+            )),
       );
     if (!maintenance.id) throw new Error("Missing maintenance outcome");
     expect(recovery).toHaveLength(2);
-    expect(recovery[0].run).toContain("MAINTENANCE_MODE:true");
+    expectDeployment(recovery[0], true);
     expect(recovery[1].run).toMatch(
       /verify-cloudflare-deployment\.ts"?\s+maintenance\b/,
     );
@@ -493,6 +657,7 @@ describe.each([
       steps: { [maintenance.id]: { outcome: "skipped" } },
     };
     for (const step of recovery) {
+      expect(step["continue-on-error"]).toBeFalsy();
       expect(enabled(step, afterMaintenance, true)).toBe(true);
       expect(enabled(step, beforeMaintenance, true)).toBe(false);
       expect(enabled(step, afterMaintenance)).toBe(false);

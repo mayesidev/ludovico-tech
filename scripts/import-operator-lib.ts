@@ -1,16 +1,17 @@
-import {
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import { z } from "zod";
 import { renderSqlChunks, type CatalogImportPlan } from "./catalog-import-lib";
+import {
+  assertD1OperatorWrite,
+  cfOperatorBin,
+  configuredD1Database,
+  d1OperatorArguments,
+  d1OperatorScript,
+  parseD1OperatorQuery,
+} from "./d1-operator";
 import { assertReleaseMigrationsApplied } from "./release-gates";
-import { parseWranglerConfig } from "./validate-cloudflare-config-lib";
 
 export class ImportOperatorError extends Error {
   constructor(message: string) {
@@ -26,27 +27,6 @@ export interface ImportOperatorOptions {
   execute: boolean;
   persistTo: string | null;
 }
-
-const configuredDatabase = (environment: string) => {
-  try {
-    const config = parseWranglerConfig(
-      readFileSync(resolve("wrangler.jsonc"), "utf8"),
-    );
-    const databases = config.env?.[environment]?.d1_databases ?? [];
-    if (
-      databases.length !== 1 ||
-      databases[0]?.binding !== "DB" ||
-      !databases[0].database_name
-    ) {
-      throw new Error();
-    }
-    return databases[0].database_name;
-  } catch {
-    throw new ImportOperatorError(
-      `Environment ${environment} is not configured for catalog imports`,
-    );
-  }
-};
 
 export const parseImportOperatorArguments = (
   arguments_: string[],
@@ -86,7 +66,12 @@ export const parseImportOperatorArguments = (
   if (!environment || !/^[a-z][a-z0-9-]{0,62}$/.test(environment)) {
     throw new ImportOperatorError("--environment is missing or invalid");
   }
-  const expectedDatabase = configuredDatabase(environment);
+  const expectedDatabase = configuredD1Database(environment)?.name;
+  if (!expectedDatabase) {
+    throw new ImportOperatorError(
+      "Environment " + environment + " is not configured for catalog imports",
+    );
+  }
   if (!database || database !== expectedDatabase) {
     throw new ImportOperatorError(
       `Database confirmation must be ${expectedDatabase}`,
@@ -174,20 +159,11 @@ const summaryRowSchema = z
   })
   .passthrough();
 
-const parseD1Response = (source: string, label: string) => {
-  try {
-    const parsed = d1ResponseSchema.safeParse(JSON.parse(source));
-    if (!parsed.success) throw new Error();
-    return parsed.data;
-  } catch {
-    throw new ImportOperatorError(`${label} returned invalid data`);
-  }
-};
-
-const parseDatabaseSummary = (source: string): DatabaseSummary => {
-  const response = parseD1Response(source, "Database verification");
-  const row = summaryRowSchema.safeParse(response[0].results[0]);
-  if (!row.success || response[0].results.length !== 1) {
+const parseDatabaseSummary = (value: unknown): DatabaseSummary => {
+  const response = d1ResponseSchema.safeParse(value);
+  const results = response.data?.[0].results;
+  const row = summaryRowSchema.safeParse(results?.[0]);
+  if (!row.success || results?.length !== 1) {
     throw new ImportOperatorError(
       "Database verification returned invalid data",
     );
@@ -242,53 +218,8 @@ const assertImportedDatabase = (
   }
 };
 
-const targetArguments = (options: ImportOperatorOptions) => [
-  options.environment === "development" ? "--local" : "--remote",
-  "--env",
-  options.environment,
-  ...(options.persistTo ? ["--persist-to", resolve(options.persistTo)] : []),
-  "--experimental-auto-create=false",
-  "--experimental-provision=false",
-  "--yes",
-  "--json",
-];
-
-const runSafely = async (
-  runner: CommandRunner,
-  executable: string,
-  arguments_: string[],
-  failureMessage: string,
-) => {
-  try {
-    return await runner(executable, arguments_);
-  } catch {
-    throw new ImportOperatorError(failureMessage);
-  }
-};
-
-const runWrangler = (
-  runner: CommandRunner,
-  options: ImportOperatorOptions,
-  commandArguments: string[],
-  failureMessage: string,
-) =>
-  runSafely(
-    runner,
-    "pnpm",
-    [
-      "exec",
-      "wrangler",
-      "d1",
-      "execute",
-      "DB",
-      ...targetArguments(options),
-      ...commandArguments,
-    ],
-    failureMessage,
-  );
-
 const migrationNames = () =>
-  readdirSync(resolve("migrations"))
+  readdirSync("migrations")
     .filter((name) => /^\d+.*\.sql$/.test(name))
     .sort();
 
@@ -310,45 +241,54 @@ export const executeCatalogImport = async (
   log: (message: string) => void,
 ) => {
   if (!options.execute) return;
-  if (configuredDatabase(options.environment) !== options.database) {
+  const database = configuredD1Database(options.environment);
+  if (database?.name !== options.database) {
     throw new ImportOperatorError("Target configuration validation failed");
   }
-  await runSafely(
-    runner,
-    "pnpm",
-    options.environment === "development"
-      ? ["config:check"]
-      : [
-          "exec",
-          "tsx",
-          "scripts/validate-cloudflare-config.ts",
-          `--${options.environment}`,
-        ],
-    "Target configuration validation failed",
-  );
+  const command = d1OperatorArguments(database, options.persistTo);
+  try {
+    await runner(
+      "pnpm",
+      database.local
+        ? ["config:check"]
+        : [
+            "exec",
+            "tsx",
+            "scripts/validate-cloudflare-config.ts",
+            "--" + options.environment,
+          ],
+    );
+  } catch {
+    throw new ImportOperatorError("Target configuration validation failed");
+  }
 
-  const migrationsSource = await runWrangler(
-    runner,
-    options,
-    ["--command", migrationsQuery],
-    "Migration verification failed",
-  );
+  const query = async (sql: string, failure: string) => {
+    try {
+      const source = await runner(process.execPath, [
+        cfOperatorBin,
+        ...command,
+        "--sql",
+        sql,
+      ]);
+      return parseD1OperatorQuery(source, database.local);
+    } catch {
+      throw new ImportOperatorError(failure);
+    }
+  };
   try {
     assertReleaseMigrationsApplied(
       migrationNames(),
-      JSON.parse(migrationsSource) as unknown,
+      await query(migrationsQuery, "Migration verification failed"),
     );
   } catch {
     throw new ImportOperatorError("Migration verification failed");
   }
 
-  const beforeSource = await runWrangler(
-    runner,
-    options,
-    ["--command", databaseSummaryQuery],
+  const before = await query(
+    databaseSummaryQuery,
     "Empty-target verification failed",
   );
-  assertEmptyDatabase(parseDatabaseSummary(beforeSource));
+  assertEmptyDatabase(parseDatabaseSummary(before));
 
   const chunks = renderSqlChunks(plan.statements);
   const temporaryDirectory = mkdtempSync(join(tmpdir(), "ludovico-import-"));
@@ -362,12 +302,12 @@ export const executeCatalogImport = async (
     for (const [index, path] of paths.entries()) {
       log(`Applying ${basename(path)} (${index + 1}/${chunks.length})`);
       try {
-        await runWrangler(
-          runner,
-          options,
-          ["--file", path],
-          "Import chunk failed",
-        );
+        const source = await runner(process.execPath, [
+          d1OperatorScript,
+          path,
+          ...command,
+        ]);
+        assertD1OperatorWrite(source);
       } catch {
         throw new ImportOperatorError(
           `${basename(path)} failed; do not rerun against this target without a reviewed pre-release reset`,
@@ -378,18 +318,13 @@ export const executeCatalogImport = async (
     rmSync(temporaryDirectory, { force: true, recursive: true });
   }
 
-  const afterSource = await runWrangler(
-    runner,
-    options,
-    ["--command", databaseSummaryQuery],
-    "Post-import database verification failed; do not rerun against this target without review",
-  );
+  const verificationFailure =
+    "Post-import database verification failed; do not rerun against this target without review";
   try {
-    assertImportedDatabase(parseDatabaseSummary(afterSource), plan);
+    const after = await query(databaseSummaryQuery, verificationFailure);
+    assertImportedDatabase(parseDatabaseSummary(after), plan);
   } catch {
-    throw new ImportOperatorError(
-      "Post-import database verification failed; do not rerun against this target without review",
-    );
+    throw new ImportOperatorError(verificationFailure);
   }
   const counts = plan.counts;
   log(

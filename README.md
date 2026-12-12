@@ -32,19 +32,24 @@ Select Node.js using [`.node-version`](.node-version) and pnpm using the
 
 ```sh
 pnpm install
-pnpm exec wrangler d1 migrations apply DB --local --env development --persist-to .wrangler/state
-pnpm backfill:collection-names -- --environment development --database ludovico-tech-development --persist-to .wrangler/state --execute
+pnpm exec cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local
+pnpm backfill:collection-names -- --environment development --database ludovico-tech-development --persist-to .cloudflare/state --execute
 pnpm dev
 ```
 
-Open the local URL reported by `pnpm dev`. When updating an existing local
-database, rerun the migrations and backfill against its state directory.
+Open the local URL reported by `pnpm dev`. To update an existing local
+database, rerun the migration and backfill commands.
 
 For local TMDB searches, copy
-[`.dev.vars.development.example`](.dev.vars.development.example) to
-`.dev.vars.development` and fill in the token.
+[`.dev.vars.dev.example`](.dev.vars.dev.example) to `.dev.vars.dev` and
+fill in the token.
 
 ## Deployment
+
+When replacing an environment's D1 database, verify its name and UUID in
+Cloudflare before updating both
+[`cloudflare.config.ts`](cloudflare.config.ts) and
+[`scripts/release-gates.ts`](scripts/release-gates.ts).
 
 To load an existing library into an empty deployment, follow the
 [catalog import runbook](docs/private-import.md).

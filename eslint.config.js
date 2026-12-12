@@ -18,6 +18,7 @@ export default defineConfig(
   {
     ignores: [
       ".agents/**",
+      ".cloudflare/**",
       ".e2e-state/**",
       ".react-router/**",
       ".wrangler/**",

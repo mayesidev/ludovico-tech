@@ -1,15 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createCatalogDatabase } from "../test/catalog-database";
+import { deploymentWorkers } from "../test/deployment-workers";
 import {
-  assertFamilyBondingEmpty,
   assertFamilyBondingInitialCatalog,
   assertFamilyBondingPopulated,
   assertReleaseMigrationsApplied,
   assertTmdbRefreshDisabled,
   assertTmdbRefreshIdle,
+  deploymentDatabaseId,
   isReleaseTag,
   runReleaseGate,
   validateDeploymentTarget,
@@ -88,7 +91,8 @@ describe("release input validation", () => {
       ]),
     ).resolves.toBeUndefined();
 
-    const directory = mkdtempSync(join(tmpdir(), "release-gates-"));
+    using workspace = mkdtempDisposableSync(join(tmpdir(), "release-gates-"));
+    const directory = workspace.path;
     const report = join(directory, "applied.json");
     writeFileSync(join(directory, "0001_initial.sql"), "SELECT 1;\n");
     writeFileSync(
@@ -141,79 +145,229 @@ describe("release migration gate", () => {
   });
 });
 
+describe("deployment database selection", () => {
+  const { name: worker, databaseId: id } = deploymentWorkers.staging;
+  const buildConfig = (
+    name: string,
+    databaseName: string,
+    databaseId: string = id,
+  ) =>
+    JSON.stringify({
+      name,
+      env: { DB: { type: "d1", name: databaseName, id: databaseId } },
+    });
+
+  it.each(Object.entries(deploymentWorkers))(
+    "accepts only the configured database for %s",
+    (target, { name, databaseId }) => {
+      const valid = buildConfig(name, name, databaseId);
+      expect(deploymentDatabaseId(valid, target)).toBe(databaseId);
+      const other = target === "production" ? "staging" : "production";
+      const swapped = buildConfig(
+        name,
+        name,
+        deploymentWorkers[other].databaseId,
+      );
+      expect(() => deploymentDatabaseId(swapped, target)).toThrow(
+        "target D1 database",
+      );
+    },
+  );
+
+  it.each([
+    ["Worker", deploymentWorkers.production.name, worker],
+    ["database", worker, deploymentWorkers.production.name],
+  ])(
+    "rejects a mismatched %s name even with the correct D1 ID",
+    (_, name, databaseName) => {
+      const config = buildConfig(name, databaseName);
+      expect(() => deploymentDatabaseId(config, "staging")).toThrow(
+        "target D1 database",
+      );
+    },
+  );
+
+  it("rejects unknown IDs and missing or ambiguous D1 bindings", () => {
+    for (const config of [
+      buildConfig(worker, worker, "bad-id"),
+      buildConfig(worker, worker, "6e577a86-176d-4121-b2cc-d05dd42813ad"),
+      JSON.stringify({ name: worker, env: {} }),
+      JSON.stringify({
+        name: worker,
+        env: {
+          DB: { type: "d1", name: worker, id },
+          EXTRA: { type: "d1", id: deploymentWorkers.production.databaseId },
+        },
+      }),
+    ]) {
+      expect(() => deploymentDatabaseId(config, "staging")).toThrow(
+        "target D1 database",
+      );
+    }
+  });
+});
+
 describe("migration preflight CLI", () => {
-  const wrangler = vi.mocked(execFileSync);
-  const ledger = "d1_migrations";
-  const initial = "0001_initial.sql";
-  const next = "0002_next.sql";
-  const queryResult = (...names: string[]) =>
-    JSON.stringify([
-      { success: true, results: names.map((name) => ({ name })) },
+  const cf = vi.mocked(execFileSync);
+  const family = "production-family-bonding";
+  const movie =
+    "INSERT INTO movies (id, title, added_at) VALUES ('old', 'Existing', '2026-08-01');";
+  const collection = `INSERT INTO collections (id, name, name_key, created_at, updated_at)
+    VALUES ('collection', 'Existing', 'existing', '2026-08-01', '2026-08-01');`;
+  const selectMovie = "UPDATE now_showing SET movie_id = 'old' WHERE id = 1;";
+  const disable = "UPDATE tmdb_refresh_schedule SET enabled = 0 WHERE id = 1;";
+  const lease =
+    "UPDATE tmdb_refresh_schedule SET lease_expires_at = '2099-01-01T00:00:00Z' WHERE id = 1;";
+  const pending =
+    "DELETE FROM d1_migrations WHERE id = (SELECT max(id) FROM d1_migrations);";
+
+  beforeEach(() => {
+    cf.mockReset();
+  });
+
+  const checkCompatibility = (
+    target: keyof typeof deploymentWorkers = "staging",
+    ...modes: string[]
+  ) =>
+    runReleaseGate([
+      "check-migration-compatibility",
+      "migrations",
+      target,
+      deploymentWorkers[target].databaseId,
+      ...modes,
     ]);
 
-  beforeEach(() => wrangler.mockReset());
-
-  const preflight = async (names: string[]) => {
-    const directory = mkdtempSync(join(tmpdir(), "migration-preflight-"));
-    try {
-      for (const name of names) {
-        writeFileSync(join(directory, name), "SELECT 1;\n");
+  const preflight = (
+    database: DatabaseSync,
+    target: keyof typeof deploymentWorkers = "staging",
+    ...modes: string[]
+  ) => {
+    const { databaseId } = deploymentWorkers[target];
+    database.exec("PRAGMA query_only = ON");
+    cf.mockImplementation((file, args = []) => {
+      const [cli, resource, action, id, flag, sql] = args;
+      if (
+        file !== process.execPath ||
+        cli !== resolve("node_modules/cf/bin/cf") ||
+        resource !== "d1" ||
+        action !== "query" ||
+        id !== databaseId ||
+        flag !== "--sql" ||
+        args.length !== 6
+      ) {
+        throw new Error("Expected a query against the selected database");
       }
-      await runReleaseGate([
-        "check-migration-compatibility",
-        directory,
-        "production-family-bonding",
+      return JSON.stringify([
+        { success: true, results: database.prepare(sql).all() },
       ]);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
+    });
+    return checkCompatibility(target, ...modes);
   };
 
-  it("blocks an older release when the database has a newer applied migration", async () => {
-    wrangler.mockReturnValueOnce(queryResult(ledger, "titles"));
-    wrangler.mockReturnValueOnce(queryResult(initial, next));
-    await expect(preflight([initial])).rejects.toThrow(
-      "1 migration not present in release",
-    );
-    expect(wrangler).toHaveBeenCalledTimes(2);
-    expect(wrangler).toHaveBeenLastCalledWith(
-      "pnpm",
-      [
-        "exec",
-        "wrangler",
-        "d1",
-        "execute",
-        "DB",
-        "--config",
-        "wrangler.jsonc",
-        "--remote",
-        "--env",
-        "production-family-bonding",
-        "--command",
-        "SELECT name FROM d1_migrations ORDER BY id",
-        "--json",
-      ],
-      expect.objectContaining({ encoding: "utf8" }),
-    );
+  it("rejects another target's ID before querying D1", async () => {
+    await expect(
+      runReleaseGate([
+        "check-migration-compatibility",
+        "migrations",
+        "staging",
+        deploymentWorkers.production.databaseId,
+      ]),
+    ).rejects.toThrow("D1 database ID does not match staging");
+    expect(cf).not.toHaveBeenCalled();
   });
 
-  it("allows pending release migrations", async () => {
-    wrangler.mockReturnValueOnce(queryResult(ledger, "titles"));
-    wrangler.mockReturnValueOnce(queryResult(initial));
-    await expect(preflight([initial, next])).resolves.toBeUndefined();
+  it("requires an explicit Family Bonding mode before any query", async () => {
+    await expect(checkCompatibility(family)).rejects.toThrow("Usage:");
+    await expect(checkCompatibility(family, "unknown")).rejects.toThrow(
+      "Usage:",
+    );
+    expect(cf).not.toHaveBeenCalled();
   });
 
-  it("allows a fresh database with no migration ledger", async () => {
-    wrangler.mockReturnValueOnce(queryResult());
-    await expect(preflight([initial])).resolves.toBeUndefined();
-    expect(wrangler).toHaveBeenCalledTimes(1);
+  it("permits first deployment and preparation but not activation on a fresh database", async () => {
+    using database = new DatabaseSync(":memory:");
+    database.exec(
+      "CREATE TABLE _cf_metadata (id INTEGER PRIMARY KEY AUTOINCREMENT)",
+    );
+    await expect(preflight(database)).resolves.toBeUndefined();
+    await expect(
+      preflight(database, family, "prepare"),
+    ).resolves.toBeUndefined();
+    await expect(preflight(database, family, "activate")).rejects.toThrow(
+      "already migrated",
+    );
   });
 
   it("rejects an application database with no migration ledger", async () => {
-    wrangler.mockReturnValueOnce(queryResult("titles"));
-    await expect(preflight([initial])).rejects.toThrow(
+    using database = createCatalogDatabase();
+    database.exec("DROP TABLE d1_migrations");
+    await expect(preflight(database)).rejects.toThrow(
       "application tables without a migration ledger",
     );
+  });
+
+  it("blocks a release missing an applied migration", async () => {
+    using database = createCatalogDatabase();
+    database.exec(
+      "INSERT INTO d1_migrations (name) VALUES ('9999_future.sql')",
+    );
+    await expect(preflight(database)).rejects.toThrow(
+      "1 migration not present in release",
+    );
+  });
+
+  it("allows pending migrations on deploy but requires a complete ledger for activation", async () => {
+    using database = createCatalogDatabase();
+    database.exec(pending + movie + disable);
+    await expect(preflight(database)).resolves.toBeUndefined();
+    await expect(
+      preflight(database, family, "deploy"),
+    ).resolves.toBeUndefined();
+    await expect(preflight(database, family, "activate")).rejects.toThrow(
+      "already migrated",
+    );
+  });
+
+  it("allows preparation to retry on an empty, idle catalog", async () => {
+    using database = createCatalogDatabase();
+    await expect(
+      preflight(database, family, "prepare"),
+    ).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ["prepare", "an existing movie", movie, "not empty"],
+    ["prepare", "a collection without movies", collection, "not empty"],
+    ["prepare", "an active lease", lease, "active lease"],
+    ["activate", "an empty catalog", disable, "not ready"],
+    [
+      "activate",
+      "an existing selection",
+      movie + disable + selectMovie,
+      "not ready",
+    ],
+    ["activate", "refresh enabled", movie, "disabled"],
+    ["activate", "an active lease", movie + disable + lease, "active lease"],
+  ])("blocks %s with %s", async (mode, _, seed, error) => {
+    using database = createCatalogDatabase();
+    database.exec(seed);
+    await expect(preflight(database, family, mode)).rejects.toThrow(error);
+  });
+
+  it("allows activation of a migrated, populated, idle catalog with refresh disabled", async () => {
+    using database = createCatalogDatabase();
+    database.exec(movie + disable);
+    await expect(
+      preflight(database, family, "activate"),
+    ).resolves.toBeUndefined();
+  });
+
+  it("allows normal releases with an existing selection and refresh enabled", async () => {
+    using database = createCatalogDatabase();
+    database.exec(movie + selectMovie);
+    await expect(
+      preflight(database, family, "deploy"),
+    ).resolves.toBeUndefined();
   });
 
   it.each([
@@ -225,16 +379,15 @@ describe("migration preflight CLI", () => {
     ],
     ["a failed query", '[{"success":false,"results":[]}]', "query failed"],
   ])("rejects a migration query returning %s", async (_, output, error) => {
-    wrangler.mockReturnValueOnce(queryResult(ledger));
-    wrangler.mockReturnValueOnce(output);
-    await expect(preflight([initial])).rejects.toThrow(error);
+    cf.mockReturnValueOnce(output);
+    await expect(checkCompatibility()).rejects.toThrow(error);
   });
 
-  it("fails closed when Wrangler exits nonzero", async () => {
-    wrangler.mockImplementationOnce(() => {
-      throw new Error("Wrangler failed");
+  it("fails closed when cf exits nonzero", async () => {
+    cf.mockImplementationOnce(() => {
+      throw new Error("cf failed");
     });
-    await expect(preflight([initial])).rejects.toThrow(
+    await expect(checkCompatibility()).rejects.toThrow(
       "preflight query failed",
     );
   });
@@ -282,16 +435,7 @@ describe("Family Bonding bootstrap gate", () => {
     },
   ];
 
-  it("requires a populated catalog with no initial selection", () => {
-    expect(() => assertFamilyBondingInitialCatalog(response())).not.toThrow();
-    expect(() =>
-      assertFamilyBondingInitialCatalog(response({ has_movies: 0 })),
-    ).toThrow("not ready");
-    expect(() =>
-      assertFamilyBondingInitialCatalog(
-        response({ now_showing_movie_id: "movie-1" }),
-      ),
-    ).toThrow("not ready");
+  it("rejects a missing bootstrap response", () => {
     expect(() => assertFamilyBondingInitialCatalog([])).toThrow("invalid");
   });
 
@@ -305,18 +449,6 @@ describe("Family Bonding bootstrap gate", () => {
     expect(() =>
       assertFamilyBondingPopulated(response({ has_movies: 0 })),
     ).toThrow("not populated");
-  });
-
-  it("requires an empty initial import target", () => {
-    expect(() =>
-      assertFamilyBondingEmpty(
-        response({
-          has_movies: 0,
-          has_ratings: 0,
-        }),
-      ),
-    ).not.toThrow();
-    expect(() => assertFamilyBondingEmpty(response())).toThrow("not empty");
   });
 });
 
