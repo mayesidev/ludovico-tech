@@ -1,9 +1,17 @@
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import { load } from "js-yaml";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  mkdtempDisposableSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseCollectionBackfillArguments } from "./backfill-collection-names";
+import { classifyCiPaths } from "./ci-paths";
 
 interface Step {
   uses?: string;
@@ -11,13 +19,16 @@ interface Step {
   id?: string;
   if?: string;
   env?: Record<string, string>;
+  with?: Record<string, string | boolean>;
   "continue-on-error"?: boolean | string;
 }
 
 interface Job extends Step {
   environment?: string;
+  outputs?: Record<string, string>;
   steps?: Step[];
   needs?: string[];
+  strategy?: { matrix?: { target?: string[] } };
 }
 
 const directory = ".github/workflows";
@@ -59,8 +70,13 @@ const enabled = (
   failed = false,
 ) => evaluate(step.if ?? "success()", context, failed) === "true";
 
-const runShell = (script: string, env: Record<string, string>) => {
+const runShell = (
+  script: string,
+  env: Record<string, string>,
+  cwd?: string,
+) => {
   const result = spawnSync("/bin/bash", ["-e", "-c", script], {
+    cwd,
     encoding: "utf8",
     env: { PATH: "", ...env },
     timeout: 5000,
@@ -85,46 +101,105 @@ describe("workflow safety", () => {
     }
   });
 
+  it("blocks risky dependency changes before installing PR dependencies", () => {
+    const { application } = workflow("ci.yml").jobs;
+    const steps = application.steps ?? [];
+    const review = steps.find((step) =>
+      step.uses?.startsWith("actions/dependency-review-action@"),
+    );
+    if (!review) throw new Error("Missing dependency review");
+    const github = { event_name: "pull_request" };
+    expect(enabled(application, { github })).toBe(true);
+    expect(enabled(review, { github })).toBe(true);
+    expect(steps.indexOf(review)).toBeLessThan(
+      steps.findIndex((step) => /\bpnpm install\b/.test(step.run ?? "")),
+    );
+    expect(review["continue-on-error"]).toBeFalsy();
+    expect(review.with?.["warn-only"]).toBeFalsy();
+    expect(review.with?.["fail-on-severity"]).toBe("high");
+    expect(
+      String(review.with?.["fail-on-scopes"]).split(/,\s*/).sort(),
+    ).toEqual(["development", "runtime", "unknown"]);
+  });
+
   it.each([
-    ["true", "success", "success", "success", 0],
-    ["false", "success", "success", "skipped", 0],
-    ["true", "failure", "success", "success", 1],
-    ["false", "success", "failure", "skipped", 1],
-    ["true", "success", "success", "failure", 1],
-    ["true", "success", "success", "skipped", 1],
-    ["false", "success", "success", "failure", 1],
-    ["", "success", "success", "success", 1],
+    ["pull_request", [".node-version", "package.json"], true],
+    ["pull_request", [".node-version"], true],
+    ["pull_request", ["package.json", "pnpm-lock.yaml"], false],
+    ["pull_request", ["src/client/App.tsx"], false],
+    ["pull_request", ["README.md"], false],
+    ["push", [".node-version"], false],
   ] as const)(
-    "CI full=%s, paths=%s, app=%s, browser=%s exits %i",
-    (full, paths, application, browser, status) => {
-      const { verify, browser: browserJob } = workflow("ci.yml").jobs;
-      const gate = verify.steps?.find((step) => step.env?.FULL_VERIFICATION);
-      if (!gate?.run) throw new Error("Missing CI verification gate");
-      const results = {
-        paths: { result: paths, outputs: { full } },
-        application: { result: application },
-        browser: { result: browser },
+    "%s changing %j runs the CI runtime scan: %s",
+    (event, files, scan) => {
+      const { paths, runtime } = workflow("ci.yml").jobs;
+      const scope = classifyCiPaths(files);
+      const steps = {
+        changes: { outputs: { node_runtime: String(scope.nodeRuntime) } },
       };
-      const needs = Object.fromEntries(
-        Object.entries(results).filter(([job]) => verify.needs?.includes(job)),
-      );
-      expect(enabled(browserJob, { needs })).toBe(full === "true");
-      expect(
-        enabled(
-          verify,
-          { needs },
-          [paths, application, browser].includes("failure"),
-        ),
-      ).toBe(true);
-      const env = Object.fromEntries(
-        Object.entries(gate.env ?? {}).map(([name, expression]) => [
-          name,
-          evaluate(expression, { needs }),
-        ]),
-      );
-      expect(runShell(gate.run, env).status).toBe(status);
+      const github = { event_name: event };
+      const node_runtime = evaluate(paths.outputs?.node_runtime ?? "''", {
+        github,
+        steps,
+      });
+      expect(node_runtime).toBe(String(scan));
+      const needs = { paths: { outputs: { node_runtime } } };
+      expect(enabled(runtime, { github, needs })).toBe(scan);
     },
   );
+
+  it.each([
+    [{}, 0],
+    [{ full: "false", browser: "skipped" }, 0],
+    [{ paths: "failure" }, 1],
+    [{ application: "failure" }, 1],
+    [{ browser: "failure" }, 1],
+    [{ browser: "skipped" }, 1],
+    [{ full: "false", browser: "failure" }, 1],
+    [{ full: "" }, 1],
+    [{ scan: "true", runtime: "success" }, 0],
+    [{ scan: "true", runtime: "failure" }, 1],
+    [{ scan: "true", runtime: "skipped" }, 1],
+    [{ scan: "true", runtime: "cancelled" }, 1],
+    [{ scan: "" }, 1],
+  ] as const)("CI verification with %j exits %i", (overrides, status) => {
+    const { full, paths, application, browser, scan, runtime } = {
+      full: "true",
+      paths: "success",
+      application: "success",
+      browser: "success",
+      scan: "false",
+      runtime: "skipped",
+      ...overrides,
+    };
+    const { verify, browser: browserJob } = workflow("ci.yml").jobs;
+    const gate = verify.steps?.find((step) => step.env?.FULL_VERIFICATION);
+    if (!gate?.run) throw new Error("Missing CI verification gate");
+    const results = {
+      paths: { result: paths, outputs: { full, node_runtime: scan } },
+      application: { result: application },
+      browser: { result: browser },
+      runtime: { result: runtime },
+    };
+    const needs = Object.fromEntries(
+      Object.entries(results).filter(([job]) => verify.needs?.includes(job)),
+    );
+    expect(enabled(browserJob, { needs })).toBe(full === "true");
+    expect(
+      enabled(
+        verify,
+        { needs },
+        [paths, application, browser, runtime].includes("failure"),
+      ),
+    ).toBe(true);
+    const env = Object.fromEntries(
+      Object.entries(gate.env ?? {}).map(([name, expression]) => [
+        name,
+        evaluate(expression, { needs }),
+      ]),
+    );
+    expect(runShell(gate.run, env).status).toBe(status);
+  });
 
   it.each([
     ["push", "success", true],
@@ -139,6 +214,161 @@ describe("workflow safety", () => {
       expect(enabled(release, { github })).toBe(publish);
     },
   );
+});
+
+describe("security audits", () => {
+  const { dependencies, runtime } = workflow("security.yml").jobs;
+  const runtimeSteps = workflow("node-runtime.yml").jobs.runtime.steps ?? [];
+  const deployed = workflow("deployment-audit.yml").jobs[
+    "deployed-dependencies"
+  ];
+  const github = {
+    repository: "mayesidev/ludovico-tech",
+    ref: "refs/heads/main",
+    event_name: "schedule",
+  };
+
+  it("keeps repository scans available in forks without probing upstream sites", () => {
+    const fork = { github: { ...github, repository: "another/ludovico-tech" } };
+    expect(enabled(dependencies, fork)).toBe(true);
+    expect(enabled(runtime, fork)).toBe(true);
+    expect(enabled(deployed, fork)).toBe(false);
+    expect(enabled(deployed, { github })).toBe(true);
+    expect(
+      enabled(deployed, { github: { ...github, ref: "refs/heads/topic" } }),
+    ).toBe(false);
+    expect([...(deployed.strategy?.matrix?.target ?? [])].sort()).toEqual([
+      "production",
+      "production-family-bonding",
+    ]);
+  });
+
+  it.each([
+    ["main", 0],
+    ["main", 42],
+    ["production", 0],
+    ["production", 42],
+    ["production-family-bonding", 42],
+  ] as const)(
+    "audits the %s lockfile and propagates exit code %i",
+    (target, status) => {
+      const job = target === "main" ? dependencies : deployed;
+      const audit = job.steps?.find((step) =>
+        /\bpnpm\s+audit\b/.test(step.run ?? ""),
+      );
+      if (!audit?.run) throw new Error("Missing dependency audit");
+      const context = { github, matrix: { target } };
+      expect(enabled(audit, context)).toBe(true);
+      expect(audit["continue-on-error"]).toBeFalsy();
+      expect(job["continue-on-error"]).toBeFalsy();
+      using workspace = mkdtempDisposableSync(join(tmpdir(), "audit-"));
+      const auditedLockfile = join(workspace.path, "audited-lockfile");
+      writeFileSync(join(workspace.path, "pnpm-lock.yaml"), "main");
+      const result = runShell(
+        `
+          node() {
+            [[ "$1" == scripts/deployed-revision.ts && "$2" == "$EXPECTED_TARGET" ]] || return 2
+            echo "$RELEASE_SHA"
+          }
+          git() {
+            [[ "$1" == show && "$2" == "$RELEASE_SHA:pnpm-lock.yaml" ]] || return 3
+            echo released
+          }
+          pnpm() {
+            cp pnpm-lock.yaml "$AUDITED_LOCKFILE"
+            return "$AUDIT_STATUS"
+          }
+          ${audit.run}`,
+        {
+          PATH: "/usr/bin:/bin",
+          AUDITED_LOCKFILE: auditedLockfile,
+          AUDIT_STATUS: String(status),
+          EXPECTED_TARGET: target,
+          RELEASE_SHA: "a".repeat(40),
+          RUNNER_TEMP: workspace.path,
+          GITHUB_WORKSPACE: workspace.path,
+          GITHUB_STEP_SUMMARY: join(workspace.path, "summary"),
+          TARGET: audit.env?.TARGET ? evaluate(audit.env.TARGET, context) : "",
+        },
+        workspace.path,
+      );
+      expect(result.status).toBe(status);
+      expect(readFileSync(auditedLockfile, "utf8").trim()).toBe(
+        target === "main" ? "main" : "released",
+      );
+    },
+  );
+
+  it.each([
+    ["pull_request", "refs/pull/42/merge", true, false],
+    ["schedule", "refs/heads/main", false, true],
+    ["push", "refs/heads/main", false, true],
+  ] as const)(
+    "%s on %s: block Node findings=%s, publish=%s",
+    (event, ref, block, publish) => {
+      const context = { github: { ...github, event_name: event, ref } };
+      const scan = runtimeSteps.find((step) =>
+        step.uses?.startsWith("anchore/scan-action@"),
+      );
+      const upload = runtimeSteps.find((step) =>
+        step.uses?.startsWith("github/codeql-action/upload-sarif@"),
+      );
+      if (!scan || !upload) throw new Error("Missing runtime scan or upload");
+      expect(enabled(scan, context)).toBe(true);
+      expect(scan["continue-on-error"]).toBeFalsy();
+      expect(evaluate(String(scan.with?.["fail-build"]), context)).toBe(
+        String(block),
+      );
+      expect(scan.with?.["severity-cutoff"]).toBe("high");
+      expect(enabled(upload, context)).toBe(publish);
+    },
+  );
+
+  it.each([
+    ["matching binary", "26.14.0", "26.14.0", 0],
+    ["wrong version", "26.13.0", "26.14.0", 1],
+    ["wrong CPE", "26.14.0", "26.13.0", 1],
+    ["empty inventory", null, null, 1],
+  ] as const)("Node inventory: %s", (_, version, cpeVersion, status) => {
+    const steps = runtimeSteps;
+    const inventory = steps.find((step) =>
+      step.uses?.startsWith("anchore/sbom-action@"),
+    );
+    const scan = steps.find((step) =>
+      step.uses?.startsWith("anchore/scan-action@"),
+    );
+    const output = inventory?.with?.["output-file"];
+    if (!inventory || !scan || typeof output !== "string")
+      throw new Error("Missing inventory or scan");
+    expect(scan.with?.sbom).toBe(output);
+    const gate = steps
+      .slice(steps.indexOf(inventory) + 1, steps.indexOf(scan))
+      .find((step) => step.run);
+    if (!gate?.run) throw new Error("Missing inventory gate before scan");
+    expect(enabled(gate, { github })).toBe(true);
+    expect(gate["continue-on-error"]).toBeFalsy();
+    expect(enabled(scan, { github })).toBe(true);
+    expect(enabled(scan, { github }, true)).toBe(false);
+    using workspace = mkdtempDisposableSync(join(tmpdir(), "inventory-"));
+    writeFileSync(join(workspace.path, ".node-version"), "26.14.0\n");
+    const binary = {
+      name: "node",
+      type: "binary",
+      version,
+      cpes: [{ cpe: `cpe:2.3:a:nodejs:node.js:${cpeVersion}:*:*:*:*:*:*:*` }],
+    };
+    writeFileSync(
+      join(workspace.path, output),
+      JSON.stringify({ artifacts: version ? [binary] : [] }),
+    );
+    const result = runShell(
+      gate.run,
+      { PATH: process.env.PATH ?? "" },
+      workspace.path,
+    );
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(status);
+  });
 });
 
 describe.each([

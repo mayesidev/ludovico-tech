@@ -9,22 +9,26 @@ describe("CI path classification", () => {
         "docs/private-import.md",
         ".github/pull_request_template.md",
       ]),
-    ).toEqual({ full: false, renovateConfig: false });
+    ).toMatchObject({ full: false, renovateConfig: false });
   });
 
   it("validates Renovate config without running application checks", () => {
-    expect(classifyCiPaths(["renovate.json"])).toEqual({
+    expect(classifyCiPaths(["renovate.json"])).toMatchObject({
       full: false,
       renovateConfig: true,
     });
-    expect(classifyCiPaths(["renovate.json", "CONTRIBUTING.md"])).toEqual({
-      full: false,
-      renovateConfig: true,
-    });
+    expect(classifyCiPaths(["renovate.json", "CONTRIBUTING.md"])).toMatchObject(
+      {
+        full: false,
+        renovateConfig: true,
+      },
+    );
   });
 
   it("still validates Renovate config when another path requires full CI", () => {
-    expect(classifyCiPaths(["renovate.json", "src/worker/index.ts"])).toEqual({
+    expect(
+      classifyCiPaths(["renovate.json", "src/worker/index.ts"]),
+    ).toMatchObject({
       full: true,
       renovateConfig: true,
     });
@@ -38,7 +42,7 @@ describe("CI path classification", () => {
     ["mixed application and docs", ["README.md", "src/worker/index.ts"]],
     ["an empty or indeterminate diff", []],
   ])("uses full verification for %s", (_description, paths) => {
-    expect(classifyCiPaths(paths)).toEqual({
+    expect(classifyCiPaths(paths)).toMatchObject({
       full: true,
       renovateConfig: false,
     });
