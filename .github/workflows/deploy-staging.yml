@@ -19,6 +19,7 @@ permissions:
 concurrency:
   group: deploy-staging
   cancel-in-progress: false
+  queue: max
 
 jobs:
   resolve:
