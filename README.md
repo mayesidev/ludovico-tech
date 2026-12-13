@@ -59,9 +59,10 @@ Cloudflare before updating both the target JSON and
 [`scripts/release-gates.ts`](scripts/release-gates.ts).
 
 If publication fails after tagging, rerun the failed **Release** job while
-the original CI artifact is available. Keep the tag and draft in place so
-the retry can finish publishing the same verified package. If the tag was
-pushed before its Git note and no draft exists, follow the
+the original CI artifact is available. Leave the tag and draft in place.
+Do not rerun **CI** during recovery. It can replace the verified archive
+that the failed job used. If neither a Git note nor a draft exists for the
+tag, follow the
 [missing note recovery procedure](docs/release-recovery.md) first.
 
 Automatic staging only deploys the highest published stable version.

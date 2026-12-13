@@ -68,7 +68,7 @@ const run = () => {
     `full=${scope.full}\nnode_runtime=${scope.nodeRuntime}\nrenovate_config=${scope.renovateConfig}\n`,
   );
   console.log(
-    `CI scope: ${scope.full ? "full" : "lightweight"} (${JSON.stringify(paths)})`,
+    `Path classification: ${scope.full ? "full" : "lightweight"} (${JSON.stringify(paths)})`,
   );
 };
 

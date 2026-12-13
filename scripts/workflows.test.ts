@@ -124,6 +124,40 @@ describe("workflow safety", () => {
   });
 
   it.each([
+    ["push", ["README.md"], true],
+    ["push", ["renovate.json"], true],
+    ["pull_request", ["README.md"], false],
+    ["pull_request", ["renovate.json"], false],
+    ["pull_request", ["src/client/App.tsx"], true],
+  ] as const)(
+    "verification for %s changing %j includes application and browser checks: %s",
+    (event_name, files, required) => {
+      const { paths, application, browser } = workflow("ci.yml").jobs;
+      const github = { event_name };
+      const steps = {
+        changes: { outputs: { full: String(classifyCiPaths(files).full) } },
+      };
+      const full = evaluate(paths.outputs!.full, { github, steps });
+      const needs = { paths: { outputs: { full } } };
+      const context = { github, needs };
+      expect(enabled(browser, context)).toBe(required);
+      for (const command of [
+        "pnpm lint",
+        "pnpm typecheck",
+        "pnpm test:coverage",
+        "pnpm audit:production",
+        "pnpm build",
+      ]) {
+        const step = application.steps?.find(({ run }) =>
+          run?.split("\n").includes(command),
+        );
+        if (!step) throw new Error(`Missing CI step for ${command}`);
+        expect(enabled(step, context)).toBe(required);
+      }
+    },
+  );
+
+  it.each([
     ["pull_request", [".node-version", "package.json"], true],
     ["pull_request", [".node-version"], true],
     ["pull_request", ["package.json", "pnpm-lock.yaml"], false],

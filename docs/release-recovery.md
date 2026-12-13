@@ -30,7 +30,8 @@ git notes --ref="$note" add -m '{"channels":[null]}' "$sha"
 git push origin "$note:$note"
 ```
 
-Rerun the original failed **Release** job. It verifies the original archive
-again and uses GitHub-generated release notes when recreating the draft.
+Rerun only the original failed **Release** job. Rerunning **CI** can replace
+the archive needed for recovery. Release verifies that archive again and
+uses GitHub-generated release notes when recreating the draft.
 Confirm the published release contains `ludovico-tech-worker.tar.gz` before
 deploying.

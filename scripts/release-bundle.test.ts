@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -271,6 +272,43 @@ describe("retrying release publication", () => {
 });
 
 describe("portable release bundle", () => {
+  it("ships the project license and complete notices for the client, Worker and deployment tool", () => {
+    const { archive, bundle } = scaffold();
+    bundle("pack", archive);
+    const extract = (path: string) =>
+      execFileSync("tar", ["-xOzf", archive, path], { encoding: "utf8" });
+    expect(extract("LICENSE")).toEqual(readFileSync("LICENSE", "utf8"));
+    const notices = extract("THIRD-PARTY-NOTICES.txt");
+    for (const name of [
+      "react",
+      "hono",
+      "lucide-react",
+      "class-variance-authority",
+      "zod",
+      "tailwindcss",
+    ]) {
+      // Several React packages share identical license text.
+      expect(notices).toMatch(new RegExp(`^${name}@`, "m"));
+      expect(notices).toContain(
+        readFileSync(join("node_modules", name, "LICENSE"), "utf8").trim(),
+      );
+    }
+    expect(notices).toContain("@hono/zod-validator");
+    expect(notices).toContain(
+      readFileSync("scripts/licenses/hono-middleware.LICENSE", "utf8").trim(),
+    );
+  });
+
+  it("reproduces the archive after a fresh checkout changes timestamps", () => {
+    const { directory, archive, bundle } = scaffold();
+    bundle("pack", archive);
+    const original = readFileSync(archive);
+    utimesSync(join(directory, worker, "bundle/index.js"), 1, 1);
+    utimesSync(join(directory, "migrations"), 2, 2);
+    bundle("pack", archive);
+    expect(readFileSync(archive).equals(original)).toBe(true);
+  });
+
   it.each([true, false])(
     "makes the package available only after successful verification (%s)",
     (trusted) => {

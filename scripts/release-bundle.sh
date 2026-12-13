@@ -31,10 +31,16 @@ case "$1" in
     trap 'rm -rf -- "$manifest"' EXIT
     git rev-parse HEAD > "$manifest/commit"
     cp docs/deploy-release.md "$manifest/DEPLOY.md"
-    node "$(dirname "$0")/bundle-release-tool.ts" "$manifest"
-    cp "$(dirname "$0")/../node_modules/zod/LICENSE" "$manifest/ZOD-LICENSE"
-    cp "$(dirname "$0")/../docs/target.example.json" "$manifest/"
-    tar -czf "$archive" -C "$manifest" commit DEPLOY.md deploy-worker.mjs ZOD-LICENSE target.example.json -C "$PWD" .node-version "${files[@]}"
+    root=$(cd "$(dirname "$0")/.." && pwd)
+    node "$root/scripts/bundle-release-tool.ts" "$manifest"
+    node "$root/scripts/production-licenses.ts" "$manifest/THIRD-PARTY-NOTICES.txt"
+    cp "$root/LICENSE" "$root/docs/target.example.json" "$manifest/"
+    # Keep the digest stable when CI repacks the same files on a fresh runner.
+    timestamp=$(git log -1 --format=%ct)
+    tar --sort=name --mtime="@$timestamp" --owner=0 --group=0 --numeric-owner \
+      --mode='u=rwX,go=rX' -cf - -C "$manifest" \
+      commit DEPLOY.md deploy-worker.mjs LICENSE THIRD-PARTY-NOTICES.txt target.example.json \
+      -C "$PWD" .node-version "${files[@]}" | gzip -n > "$archive"
     ;;
   unpack)
     archive=$2

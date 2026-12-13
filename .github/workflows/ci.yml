@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      full: ${{ steps.changes.outputs.full }}
+      full: ${{ github.event_name == 'push' || steps.changes.outputs.full }}
       node_runtime: ${{ github.event_name == 'pull_request' && steps.changes.outputs.node_runtime }}
       renovate_config: ${{ steps.changes.outputs.renovate_config }}
 
@@ -111,7 +111,7 @@ jobs:
           fi
 
       - name: Validate Cloudflare configuration isolation
-        if: needs.paths.outputs.full == 'true' || github.event_name == 'push'
+        if: needs.paths.outputs.full == 'true'
         run: pnpm config:check
 
       - name: Check formatting
@@ -133,9 +133,9 @@ jobs:
         if: needs.paths.outputs.full == 'true'
         run: pnpm test:coverage
 
-      - name: Build and package the Worker
+      - name: Build the Worker and package it with verified license notices
         id: package
-        if: needs.paths.outputs.full == 'true' || github.event_name == 'push'
+        if: needs.paths.outputs.full == 'true'
         run: |
           pnpm build
           archive="$RUNNER_TEMP/ludovico-tech-worker.tar.gz"
@@ -144,7 +144,7 @@ jobs:
           printf 'digest=sha256:%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
 
       - name: Validate the packaged Worker against all deployment targets
-        if: needs.paths.outputs.full == 'true' || github.event_name == 'push'
+        if: needs.paths.outputs.full == 'true'
         env:
           RELEASE_SHA: ${{ github.sha }}
           RELEASE_TAG: v0.0.0
@@ -165,7 +165,7 @@ jobs:
           done
 
       - name: Dry-run an independent deployment from the archive alone
-        if: needs.paths.outputs.full == 'true' || github.event_name == 'push'
+        if: needs.paths.outputs.full == 'true'
         run: |
           export PATH="$PWD/node_modules/.bin:$PATH"
           mkdir "$RUNNER_TEMP/independent"
@@ -177,10 +177,6 @@ jobs:
       - name: Audit production dependencies
         if: needs.paths.outputs.full == 'true'
         run: pnpm audit:production
-
-      - name: Check production dependency licenses
-        if: needs.paths.outputs.full == 'true'
-        run: pnpm licenses:check
 
       - name: Upload the release bundle
         if: github.event_name == 'push'
