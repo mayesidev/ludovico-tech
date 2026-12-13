@@ -60,7 +60,13 @@ Cloudflare before updating both the target JSON and
 
 If publication fails after tagging, rerun the failed **Release** job while
 the original CI artifact is available. Keep the tag and draft in place so
-the retry can finish publishing the same verified package.
+the retry can finish publishing the same verified package. If the tag was
+pushed before its Git note and no draft exists, follow the
+[missing note recovery procedure](docs/release-recovery.md) first.
+
+Automatic staging only deploys the highest published stable version.
+To deploy an older compatible package deliberately, run **Deploy Staging**
+manually and specify its tag.
 
 To load an existing library into an empty deployment, follow the
 [catalog import runbook](docs/private-import.md).
