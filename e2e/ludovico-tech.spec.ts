@@ -6,14 +6,30 @@ const anonymousAuth = { user: null, authenticated: false, local: false };
 async function seedMovie(
   request: APIRequestContext,
   title: string,
-  fields: { collectionName?: string; imdbId?: string } = {},
+  {
+    score,
+    ...fields
+  }: { collectionName?: string; imdbId?: string; score?: number } = {},
 ) {
-  await expect(
-    await request.post("/api/movies", { data: { title, ...fields } }),
-  ).toBeOK();
+  const created = await request.post("/api/movies", {
+    data: { title, ...fields },
+  });
+  await expect(created).toBeOK();
+  if (score !== undefined) {
+    const { movie } = (await created.json()) as { movie: { id: string } };
+    await expect(
+      await request.post(`/api/movies/${movie.id}/rate`, {
+        data: { score, phrase: "tickets" },
+      }),
+    ).toBeOK();
+  }
 }
 
-async function rollMovie(page: Page, { reducedMotion = false } = {}) {
+async function rollMovie(
+  page: Page,
+  expectedTitle: string,
+  { reducedMotion = false } = {},
+) {
   if (reducedMotion) await page.emulateMedia({ reducedMotion: "reduce" });
   const release = Promise.withResolvers();
   await page.route(
@@ -35,10 +51,8 @@ async function rollMovie(page: Page, { reducedMotion = false } = {}) {
   } finally {
     release.resolve(undefined);
   }
-  if (!reducedMotion) {
-    await expect(reveal).toContainText("Now showing:", { timeout: 8000 });
-  }
-  await expect(reveal).toBeHidden({ timeout: 10_000 });
+  await expect(reveal).toContainText(`Now showing: ${expectedTitle}`);
+  await expect(reveal).toBeHidden();
 }
 
 test.describe("Ludovico Tech browser workflows", () => {
@@ -107,7 +121,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(page).toHaveURL(/\/movies\/[^/]+$/);
     await page.getByRole("link", { name: "Now Showing" }).click();
 
-    await rollMovie(page);
+    await rollMovie(page, "Browser Test Feature");
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(
@@ -155,7 +169,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     await seedMovie(request, "Browser Chapter Three", { collectionName });
     await page.getByRole("link", { name: "Now Showing" }).click();
 
-    await rollMovie(page);
+    await rollMovie(page, "Browser Chapter One");
     await expect(
       page.getByRole("heading", { level: 1, name: "Browser Chapter One" }),
     ).toBeVisible();
@@ -188,7 +202,7 @@ test.describe("Ludovico Tech browser workflows", () => {
       .fill("Back to chapter one");
     await page.getByRole("button", { name: "Rate It" }).click();
 
-    await rollMovie(page, { reducedMotion: true });
+    await rollMovie(page, "Browser Chapter Three", { reducedMotion: true });
     await expect(
       page.getByRole("heading", { level: 1, name: "Browser Chapter Three" }),
     ).toBeVisible();
@@ -470,7 +484,10 @@ test.describe("phone workflows", () => {
     request,
   }) => {
     const title = "The Last Screening";
+    await seedMovie(request, "Early Screening", { score: 3 });
+    await seedMovie(request, "Midday Screening", { score: 1 });
     await seedMovie(request, title, {
+      score: 5,
       collectionName: "Screen Series",
       imdbId: "tt0117509",
     });
@@ -490,7 +507,19 @@ test.describe("phone workflows", () => {
         ratio: 1,
       });
     }
-    await table.getByRole("button", { name: "Rating" }).tap();
+    const titles = table.getByRole("link", { name: / Screening$/ });
+    await expect(titles).toHaveText([
+      "Early Screening",
+      "Midday Screening",
+      title,
+    ]);
+    const byRating = table.getByRole("button", { name: "Rating" });
+    await byRating.tap();
+    await expect(titles).toHaveText([
+      title,
+      "Early Screening",
+      "Midday Screening",
+    ]);
     await expect(
       table.getByRole("columnheader", { name: "Rating" }),
     ).toHaveAttribute("aria-sort", "descending");

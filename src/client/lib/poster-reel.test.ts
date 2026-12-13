@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Movie } from "../api";
 import {
+  CURTAIN_CLOSE_MS,
+  POSTER_REEL_INTERVAL_MS,
+  POSTER_REEL_LIMIT,
   posterReelDurationMs,
   preloadPosterPath,
   preloadPosterReel,
@@ -31,10 +34,15 @@ afterEach(() => {
 });
 
 describe("random poster reel", () => {
-  it("shuffles every 250ms and allows a full curtain close on short reels", () => {
-    expect(posterReelDurationMs(12)).toBe(3000);
-    expect(posterReelDurationMs(6)).toBe(1500);
-    expect(posterReelDurationMs(3)).toBe(1200);
+  it("allows every poster its turn and leaves time to close the curtains", () => {
+    for (let count = 1; count <= POSTER_REEL_LIMIT; count++) {
+      const duration = posterReelDurationMs(count);
+      expect(duration).toBeGreaterThanOrEqual(count * POSTER_REEL_INTERVAL_MS);
+      expect(duration).toBeGreaterThanOrEqual(CURTAIN_CLOSE_MS);
+    }
+  });
+
+  it("skips the shuffle when there are no posters", () => {
     expect(posterReelDurationMs(0)).toBe(0);
   });
 
