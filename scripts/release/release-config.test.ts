@@ -9,7 +9,7 @@ interface ReleaseConfig {
 }
 
 const { default: releaseConfig } = (await import(
-  new URL("../release.config.mjs", import.meta.url).href
+  new URL("../../release.config.mjs", import.meta.url).href
 )) as {
   default: ReleaseConfig;
 };

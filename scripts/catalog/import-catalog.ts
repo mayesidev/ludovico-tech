@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { COLLECTION_LIMIT_MESSAGE } from "../src/shared/collection-limits";
+import { COLLECTION_LIMIT_MESSAGE } from "../../src/shared/collection-limits";
 import { buildCatalogImportPlan, parseCatalogCsv } from "./catalog-import-lib";
 import {
   executeCatalogImport,

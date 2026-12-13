@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createCatalogDatabase } from "../test/catalog-database";
-import { deploymentWorkers } from "../test/deployment-workers";
+import { createCatalogDatabase } from "../../test/catalog-database";
+import { deploymentWorkers } from "../../test/deployment-workers";
+import { d1OperatorScript } from "../d1/d1-operator";
+import { workerSettings } from "../deploy/deploy-worker";
+import * as managed from "../deploy/managed-config";
 import { buildCatalogImportPlan, parseCatalogCsv } from "./catalog-import-lib";
-import { d1OperatorScript } from "./d1-operator";
-import { workerSettings } from "./deploy-worker";
 import {
   ImportOperatorError,
   executeCatalogImport,
@@ -13,7 +14,6 @@ import {
   type CommandRunner,
   type ImportOperatorOptions,
 } from "./import-operator-lib";
-import * as managed from "./managed-config";
 
 const createPlan = (selected = false) => {
   const parsed =
@@ -109,7 +109,7 @@ describe("catalog import execution", () => {
   afterEach(() => database.close());
 
   const runner: CommandRunner = (_executable, args) => {
-    if (args.includes("scripts/validate-cloudflare-config.ts"))
+    if (args.includes("scripts/deploy/validate-cloudflare-config.ts"))
       return Promise.resolve("");
     if (
       args.includes("--local") ||

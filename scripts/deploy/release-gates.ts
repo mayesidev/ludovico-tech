@@ -9,7 +9,7 @@ import {
   d1MigrationQueryNames,
   migrationNames,
   validateReleaseMigrationNames,
-} from "./d1-gates.ts";
+} from "../d1/d1-gates.ts";
 
 const releaseTagPattern = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const gitShaPattern = /^[0-9a-f]{40}$/;

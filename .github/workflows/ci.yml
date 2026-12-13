@@ -33,7 +33,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.sha }}
-        run: node scripts/ci-paths.ts
+        run: node scripts/ci/ci-paths.ts
 
   runtime:
     needs: paths
@@ -139,7 +139,7 @@ jobs:
         run: |
           pnpm build
           archive="$RUNNER_TEMP/ludovico-tech-worker.tar.gz"
-          bash scripts/release-bundle.sh pack "$archive"
+          bash scripts/release/release-bundle.sh pack "$archive"
           digest=$(sha256sum "$archive")
           printf 'digest=sha256:%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
 
@@ -151,17 +151,17 @@ jobs:
         run: |
           for target in staging production production-family-bonding; do
             export RELEASE_DIR="$RUNNER_TEMP/verify-$target"
-            bash scripts/release-bundle.sh unpack \
+            bash scripts/release/release-bundle.sh unpack \
               "$RUNNER_TEMP/ludovico-tech-worker.tar.gz" "$RELEASE_DIR" "$RELEASE_SHA"
-            DEPLOYMENT_DATABASE_ID=$(node scripts/managed-worker.ts configure "$target")
+            DEPLOYMENT_DATABASE_ID=$(node scripts/deploy/managed-worker.ts configure "$target")
             export DEPLOYMENT_DATABASE_ID
             if [[ "$target" == staging ]]; then
               node_modules/.bin/cf d1 migrations apply "$DEPLOYMENT_DATABASE_ID" --local \
                 --persist-to "$RELEASE_DIR/state" --dir "$RELEASE_DIR/migrations"
-              node scripts/smoke-release-worker.ts "$RELEASE_DIR"
+              node scripts/ci/smoke-release-worker.ts "$RELEASE_DIR"
             fi
-            node scripts/managed-worker.ts deploy "$target" --maintenance --dry-run
-            node scripts/managed-worker.ts deploy "$target" --dry-run
+            node scripts/deploy/managed-worker.ts deploy "$target" --maintenance --dry-run
+            node scripts/deploy/managed-worker.ts deploy "$target" --dry-run
           done
 
       - name: Dry-run an independent deployment from the archive alone

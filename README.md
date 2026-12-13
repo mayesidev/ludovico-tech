@@ -56,7 +56,7 @@ For [managed deployments](deployments/), select a published tag with a
 verified Worker package in GitHub Actions. Source-only releases cannot be
 deployed. When replacing a managed database, verify its name and UUID in
 Cloudflare before updating both the target JSON and
-[`scripts/release-gates.ts`](scripts/release-gates.ts).
+[`scripts/deploy/release-gates.ts`](scripts/deploy/release-gates.ts).
 
 If publication fails after tagging, rerun the failed **Release** job while
 the original CI artifact is available. Leave the tag and draft in place.

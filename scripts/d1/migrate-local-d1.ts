@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { localDatabaseId } from "../cloudflare.config";
+import { localDatabaseId } from "../../cloudflare.config";
 
 const legacyDatabaseId = "ludovico-tech-development-local";
 const d1Directory = "v3/d1/miniflare-D1DatabaseObject";

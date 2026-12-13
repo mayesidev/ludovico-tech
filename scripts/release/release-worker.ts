@@ -1,18 +1,18 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { backfillCollectionNames } from "./collection-name-backfill";
+import { backfillCollectionNames } from "../catalog/collection-name-backfill";
 import {
   assertReleaseMigrationsApplied,
   assertTmdbRefreshIdle,
   migrationNames,
-} from "./d1-gates";
+} from "../d1/d1-gates";
 import {
   configuredWorker,
   configureWorker,
   deployWorker,
   workerSettings,
-} from "./deploy-worker";
+} from "../deploy/deploy-worker";
 
 const d1Response = z.object({
   success: z.literal(true),

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { z } from "zod";
-import { isReleaseTag } from "./release-gates.ts";
+import { isReleaseTag } from "../deploy/release-gates.ts";
 
 const releaseSchema = z.object({
   id: z.int().positive(),

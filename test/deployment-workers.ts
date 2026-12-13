@@ -1,7 +1,7 @@
 import {
   managedTargets,
   type DeploymentTarget,
-} from "../scripts/managed-config";
+} from "../scripts/deploy/managed-config";
 
 export const portableWorker = () => ({
   name: "ludovico-tech",

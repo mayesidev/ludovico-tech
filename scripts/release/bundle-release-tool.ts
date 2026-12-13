@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "vite";
 
-const root = join(import.meta.dirname, "..");
+const root = join(import.meta.dirname, "../..");
 const nodeVersion = readFileSync(join(root, ".node-version"), "utf8").trim();
 
 // Bundle the operator command and its validation library for a standalone Node install.

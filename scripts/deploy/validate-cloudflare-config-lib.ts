@@ -1,5 +1,5 @@
 import type { WorkerConfig } from "cf/config";
-import cloudflareConfig from "../cloudflare.config.ts";
+import cloudflareConfig from "../../cloudflare.config.ts";
 import { validateDefaultWorker, validateWorker } from "./deploy-worker.ts";
 import {
   isDeploymentTarget,

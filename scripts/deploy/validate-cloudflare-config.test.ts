@@ -1,8 +1,8 @@
 import { bindings, triggers, type WorkerConfig } from "cf/config";
 import { describe, expect, it } from "vitest";
 
-import cloudflareConfig from "../cloudflare.config";
-import { deploymentWorkers } from "../test/deployment-workers";
+import cloudflareConfig from "../../cloudflare.config";
+import { deploymentWorkers } from "../../test/deployment-workers";
 import { validateDefaultWorker } from "./deploy-worker";
 import { managedWorker, type DeploymentTarget } from "./managed-config";
 import { validateCloudflareConfig } from "./validate-cloudflare-config-lib";

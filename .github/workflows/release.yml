@@ -63,4 +63,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           VERIFIED_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: bash scripts/release-bundle.sh publish "$VERIFIED_SHA"
+        run: bash scripts/release/release-bundle.sh publish "$VERIFIED_SHA"

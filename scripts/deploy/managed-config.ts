@@ -1,7 +1,7 @@
-import cloudflareConfig from "../cloudflare.config.ts";
-import familyBonding from "../deployments/production-family-bonding.json" with { type: "json" };
-import production from "../deployments/production.json" with { type: "json" };
-import staging from "../deployments/staging.json" with { type: "json" };
+import cloudflareConfig from "../../cloudflare.config.ts";
+import familyBonding from "../../deployments/production-family-bonding.json" with { type: "json" };
+import production from "../../deployments/production.json" with { type: "json" };
+import staging from "../../deployments/staging.json" with { type: "json" };
 import { workerSettings } from "./deploy-worker.ts";
 
 export const managedTargets = {

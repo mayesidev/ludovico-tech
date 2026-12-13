@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { normalizeTitle } from "../src/shared/normalize-title";
+import { normalizeTitle } from "../../src/shared/normalize-title";
 import {
   backfillCollectionNames,
   COLLECTION_NAME_READ_SIZE,

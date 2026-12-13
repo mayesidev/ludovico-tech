@@ -2,9 +2,9 @@ import { parse } from "csv-parse/sync";
 import {
   COLLECTION_LIMIT_MESSAGE,
   MAX_COLLECTION_TITLES,
-} from "../src/shared/collection-limits";
-import { normalizeCollectionName } from "../src/shared/normalize-collection-name";
-import { normalizeTitle } from "../src/shared/normalize-title";
+} from "../../src/shared/collection-limits";
+import { normalizeCollectionName } from "../../src/shared/normalize-collection-name";
+import { normalizeTitle } from "../../src/shared/normalize-title";
 
 export const CATALOG_IMPORT_ATTRIBUTION = "automation:catalog-import";
 

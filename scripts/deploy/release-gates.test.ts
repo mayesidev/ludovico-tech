@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createCatalogDatabase } from "../test/catalog-database";
-import { deploymentWorkers } from "../test/deployment-workers";
+import { createCatalogDatabase } from "../../test/catalog-database";
+import { deploymentWorkers } from "../../test/deployment-workers";
 import {
   assertReleaseMigrationsApplied,
   assertTmdbRefreshIdle,
-} from "./d1-gates";
+} from "../d1/d1-gates";
 import {
   assertFamilyBondingInitialCatalog,
   assertFamilyBondingPopulated,

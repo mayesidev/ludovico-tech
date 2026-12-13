@@ -14,14 +14,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs, parseEnv } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createCatalogDatabase } from "../test/catalog-database";
-import { portableWorker } from "../test/deployment-workers";
-import { workerSettings } from "./deploy-worker";
+import { createCatalogDatabase } from "../../test/catalog-database";
+import { portableWorker } from "../../test/deployment-workers";
+import { workerSettings } from "../deploy/deploy-worker";
 
 const directories: string[] = [];
 const output = ".cloudflare/output/v1";
 const worker = `${output}/workers/default`;
-const script = resolve("scripts/release-bundle.sh");
+const script = resolve("scripts/release/release-bundle.sh");
 const independent = {
   worker: "neighborhood-cinema",
   domain: "screenings.example.org",
@@ -143,7 +143,7 @@ describe("retrying release publication", () => {
         # On a tagged commit semantic-release exits successfully without publishing.
         pnpm() { [[ "$1 $2" == "exec semantic-release" ]]; }
         export -f gh pnpm
-        bash scripts/release-bundle.sh publish "$SHA"
+        bash scripts/release/release-bundle.sh publish "$SHA"
       `,
         ],
         {
@@ -295,7 +295,10 @@ describe("portable release bundle", () => {
     }
     expect(notices).toContain("@hono/zod-validator");
     expect(notices).toContain(
-      readFileSync("scripts/licenses/hono-middleware.LICENSE", "utf8").trim(),
+      readFileSync(
+        "scripts/release/licenses/hono-middleware.LICENSE",
+        "utf8",
+      ).trim(),
     );
   });
 
@@ -332,7 +335,7 @@ describe("portable release bundle", () => {
         esac
       }
       export -f gh
-      bash scripts/release-bundle.sh download
+      bash scripts/release/release-bundle.sh download
     `,
         ],
         {

@@ -1,4 +1,4 @@
-export const releasePresetConfig = "./scripts/release-preset.mjs";
+export const releasePresetConfig = "./scripts/release/release-preset.mjs";
 export const releaseRules = [
   { breaking: true, release: "major" },
   { type: "refactor", release: "patch" },

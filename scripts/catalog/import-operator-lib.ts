@@ -2,8 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { z } from "zod";
-import { renderSqlChunks, type CatalogImportPlan } from "./catalog-import-lib";
-import { assertReleaseMigrationsApplied, migrationNames } from "./d1-gates";
+import { assertReleaseMigrationsApplied, migrationNames } from "../d1/d1-gates";
 import {
   assertD1OperatorWrite,
   cfOperatorBin,
@@ -11,7 +10,8 @@ import {
   d1OperatorArguments,
   d1OperatorScript,
   parseD1OperatorQuery,
-} from "./d1-operator";
+} from "../d1/d1-operator";
+import { renderSqlChunks, type CatalogImportPlan } from "./catalog-import-lib";
 
 export class ImportOperatorError extends Error {
   constructor(message: string) {
@@ -249,7 +249,7 @@ export const executeCatalogImport = async (
         : [
             "exec",
             "tsx",
-            "scripts/validate-cloudflare-config.ts",
+            "scripts/deploy/validate-cloudflare-config.ts",
             "--" + options.environment,
           ],
     );

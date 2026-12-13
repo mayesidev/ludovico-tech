@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { isDeploymentTarget, managedWorker } from "./managed-config.ts";
-import { validatedD1Database } from "./validate-cloudflare-config-lib.ts";
+import { isDeploymentTarget, managedWorker } from "../deploy/managed-config.ts";
+import { validatedD1Database } from "../deploy/validate-cloudflare-config-lib.ts";
 
 export const configuredD1Database = (environment: string) => {
   if (environment !== "development" && !isDeploymentTarget(environment))

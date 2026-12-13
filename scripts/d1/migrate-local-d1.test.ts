@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { localDatabaseId } from "../cloudflare.config";
+import { localDatabaseId } from "../../cloudflare.config";
 import { migrateLocalD1 } from "./migrate-local-d1";
 
 const cf = fileURLToPath(

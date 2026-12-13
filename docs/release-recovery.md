@@ -20,7 +20,7 @@ confirm that semantic-release selected the version and will stop.
 set -eu
 tag=${RELEASE_TAG:?Set RELEASE_TAG}
 sha=${RELEASE_SHA:?Set RELEASE_SHA}
-node scripts/release-gates.ts validate-tag "$tag"
+node scripts/deploy/release-gates.ts validate-tag "$tag"
 git fetch --no-tags origin "refs/tags/$tag"
 test "$(git rev-parse FETCH_HEAD)" = "$sha"
 note="refs/notes/semantic-release-$tag"

@@ -100,7 +100,7 @@ if (
     "pnpm",
     ["licenses", "list", "--prod", "--json"],
     {
-      cwd: join(import.meta.dirname, ".."),
+      cwd: join(import.meta.dirname, "../.."),
       encoding: "utf8",
     },
   );

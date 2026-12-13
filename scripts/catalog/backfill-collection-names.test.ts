@@ -11,10 +11,11 @@ import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { describe, expect, it, vi } from "vitest";
-import { localDatabaseId } from "../cloudflare.config";
-import { normalizeCollectionName } from "../src/shared/normalize-collection-name";
-import { createCatalogDatabase } from "../test/catalog-database";
-import { deploymentWorkers } from "../test/deployment-workers";
+import { localDatabaseId } from "../../cloudflare.config";
+import { normalizeCollectionName } from "../../src/shared/normalize-collection-name";
+import { createCatalogDatabase } from "../../test/catalog-database";
+import { deploymentWorkers } from "../../test/deployment-workers";
+import { d1OperatorScript } from "../d1/d1-operator";
 import {
   COLLECTION_BACKFILL_MAX_BUFFER,
   parseCollectionBackfillArguments,
@@ -24,7 +25,6 @@ import {
   COLLECTION_NAME_BACKFILL_LIMIT,
   COLLECTION_NAME_READ_SIZE,
 } from "./collection-name-backfill";
-import { d1OperatorScript } from "./d1-operator";
 import { Buffer } from "./node-buffer";
 
 const options = () =>

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { deploymentWorkers } from "../test/deployment-workers";
+import { deploymentWorkers } from "../../test/deployment-workers";
 import {
   assertCloudflareDeployment,
   deploymentVersion,

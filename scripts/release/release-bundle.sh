@@ -31,9 +31,9 @@ case "$1" in
     trap 'rm -rf -- "$manifest"' EXIT
     git rev-parse HEAD > "$manifest/commit"
     cp docs/deploy-release.md "$manifest/DEPLOY.md"
-    root=$(cd "$(dirname "$0")/.." && pwd)
-    node "$root/scripts/bundle-release-tool.ts" "$manifest"
-    node "$root/scripts/production-licenses.ts" "$manifest/THIRD-PARTY-NOTICES.txt"
+    root=$(cd "$(dirname "$0")/../.." && pwd)
+    node "$root/scripts/release/bundle-release-tool.ts" "$manifest"
+    node "$root/scripts/release/production-licenses.ts" "$manifest/THIRD-PARTY-NOTICES.txt"
     cp "$root/LICENSE" "$root/docs/target.example.json" "$manifest/"
     # Keep the digest stable when CI repacks the same files on a fresh runner.
     timestamp=$(git log -1 --format=%ct)
@@ -59,10 +59,10 @@ case "$1" in
     digest=$(sha256sum "$archive")
     pnpm exec semantic-release
     # A retry can have an existing tag and no new semantic release.
-    node scripts/ensure-release.ts "$sha" "$archive" "sha256:${digest%% *}"
+    node scripts/release/ensure-release.ts "$sha" "$archive" "sha256:${digest%% *}"
     ;;
   download)
-    node scripts/release-gates.ts validate-tag "$RELEASE_TAG"
+    node scripts/deploy/release-gates.ts validate-tag "$RELEASE_TAG"
     release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")
     jq -e --arg tag "$RELEASE_TAG" \
       '.tag_name == $tag and .draft == false and .prerelease == false' <<<"$release" >/dev/null

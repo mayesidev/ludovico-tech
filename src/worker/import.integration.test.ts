@@ -4,7 +4,7 @@ import {
   buildCatalogImportPlan,
   parseCatalogCsv,
   renderSqlChunks,
-} from "../../scripts/catalog-import-lib";
+} from "../../scripts/catalog/catalog-import-lib";
 
 const importedAt = "2026-08-25T12:00:00.000Z";
 const source = `title,added_at,rating_score,rating_phrase,collection,collection_position,tmdb_id

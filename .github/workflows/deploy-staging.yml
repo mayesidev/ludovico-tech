@@ -66,7 +66,7 @@ jobs:
             release_tag="${candidate_tags[0]}"
           fi
 
-          node scripts/release-gates.ts validate-tag "$release_tag"
+          node scripts/deploy/release-gates.ts validate-tag "$release_tag"
           release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release_tag")"
           test "$(jq -r '.tag_name' <<<"$release_json")" = "$release_tag"
           test "$(jq -r '.draft' <<<"$release_json")" = "false"
@@ -81,7 +81,7 @@ jobs:
             set -o pipefail
             newest="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
               jq -r '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
-              node scripts/release-gates.ts newest-tag)"
+              node scripts/deploy/release-gates.ts newest-tag)"
             if [ "$release_tag" != "$newest" ]; then
               printf 'Skipping automatic staging of %s. Newest published release is %s.\n' "$release_tag" "$newest"
               printf 'found=false\n' >> "$GITHUB_OUTPUT"
@@ -135,24 +135,24 @@ jobs:
       - name: Download and verify the published package
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/release-bundle.sh download
+        run: bash scripts/release/release-bundle.sh download
 
       - name: Validate the deployment target
         run: >-
-          node scripts/release-gates.ts validate-target
+          node scripts/deploy/release-gates.ts validate-target
           "$STAGING_BASE_URL" "$RELEASE_TAG" "$RELEASE_SHA" staging
 
       - name: Audit the packaged production dependencies
         run: |
           cd "$RELEASE_DIR"
-          node "$GITHUB_WORKSPACE/scripts/production-audit.ts"
+          node "$GITHUB_WORKSPACE/scripts/ci/production-audit.ts"
 
       - name: Install deployment tooling
         run: pnpm install --frozen-lockfile
 
       - name: Configure the packaged Worker and select D1
         run: |
-          database_id="$(node scripts/managed-worker.ts configure staging)"
+          database_id="$(node scripts/deploy/managed-worker.ts configure staging)"
           printf 'DEPLOYMENT_DATABASE_ID=%s\n' "$database_id" >> "$GITHUB_ENV"
 
       - name: Prepare staging deployment secrets
@@ -190,7 +190,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: >-
-          node scripts/release-gates.ts check-migration-compatibility
+          node scripts/deploy/release-gates.ts check-migration-compatibility
           "$RELEASE_DIR/migrations" staging "$DEPLOYMENT_DATABASE_ID"
 
       - name: Deploy exact release in maintenance mode
@@ -200,7 +200,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/maintenance-deployment.ndjson
         run: |
-          node scripts/managed-worker.ts deploy staging \
+          node scripts/deploy/managed-worker.ts deploy staging \
             --secrets-file "$RUNNER_TEMP/staging-secrets.json" --maintenance
 
       - name: Verify deployed staging maintenance mode
@@ -209,7 +209,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          node scripts/verify-cloudflare-deployment.ts maintenance \
+          node scripts/deploy/verify-cloudflare-deployment.ts maintenance \
             "$STAGING_BASE_URL" "$RELEASE_TAG" "$RELEASE_SHA" staging \
             "$RUNNER_TEMP/maintenance-deployment.ndjson"
 
@@ -222,13 +222,13 @@ jobs:
             node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID" \
               --sql "SELECT enabled, lease_expires_at FROM tmdb_refresh_schedule WHERE id = 1" \
               > "$RUNNER_TEMP/refresh-schedule.json"
-            if node scripts/release-gates.ts check-refresh-idle \
+            if node scripts/deploy/release-gates.ts check-refresh-idle \
               "$RUNNER_TEMP/refresh-schedule.json" 2>/dev/null
             then
               exit 0
             fi
             if [ "$attempt" -eq 21 ]; then
-              node scripts/release-gates.ts check-refresh-idle \
+              node scripts/deploy/release-gates.ts check-refresh-idle \
                 "$RUNNER_TEMP/refresh-schedule.json"
             fi
             sleep 15
@@ -249,7 +249,7 @@ jobs:
           node_modules/.bin/cf d1 query "$DEPLOYMENT_DATABASE_ID" \
             --sql "SELECT name FROM d1_migrations ORDER BY id" \
             > "$RUNNER_TEMP/applied-migrations.json"
-          node scripts/release-gates.ts check-migrations \
+          node scripts/deploy/release-gates.ts check-migrations \
             "$RELEASE_DIR/migrations" "$RUNNER_TEMP/applied-migrations.json"
 
       - name: Verify collection name backfill before activation
@@ -270,7 +270,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/active-deployment.ndjson
         run: |
-          node scripts/managed-worker.ts deploy staging \
+          node scripts/deploy/managed-worker.ts deploy staging \
             --secrets-file "$RUNNER_TEMP/staging-secrets.json"
 
       - name: Verify deployed release health
@@ -279,7 +279,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          node scripts/verify-cloudflare-deployment.ts active \
+          node scripts/deploy/verify-cloudflare-deployment.ts active \
             "$STAGING_BASE_URL" "$RELEASE_TAG" "$RELEASE_SHA" staging \
             "$RUNNER_TEMP/active-deployment.ndjson"
 
@@ -290,7 +290,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/fallback-deployment.ndjson
         run: |
-          node scripts/managed-worker.ts deploy staging \
+          node scripts/deploy/managed-worker.ts deploy staging \
             --secrets-file "$RUNNER_TEMP/staging-secrets.json" --maintenance
 
       - name: Verify maintenance fallback
@@ -300,6 +300,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          node scripts/verify-cloudflare-deployment.ts maintenance \
+          node scripts/deploy/verify-cloudflare-deployment.ts maintenance \
             "$STAGING_BASE_URL" "$RELEASE_TAG" "$RELEASE_SHA" staging \
             "$RUNNER_TEMP/fallback-deployment.ndjson"

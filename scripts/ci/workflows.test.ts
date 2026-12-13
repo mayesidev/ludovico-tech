@@ -12,9 +12,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { describe, expect, it } from "vitest";
-import { createCatalogDatabase } from "../test/catalog-database";
-import { deploymentWorkers, portableWorker } from "../test/deployment-workers";
-import { parseCollectionBackfillArguments } from "./backfill-collection-names";
+import { createCatalogDatabase } from "../../test/catalog-database";
+import {
+  deploymentWorkers,
+  portableWorker,
+} from "../../test/deployment-workers";
+import { parseCollectionBackfillArguments } from "../catalog/backfill-collection-names";
 import { classifyCiPaths } from "./ci-paths";
 
 interface Step {
@@ -332,7 +335,7 @@ describe("security audits", () => {
       const result = runShell(
         `
           node() {
-            [[ "$1" == scripts/deployed-revision.ts && "$2" == "$EXPECTED_TARGET" ]] || return 2
+            [[ "$1" == scripts/deploy/deployed-revision.ts && "$2" == "$EXPECTED_TARGET" ]] || return 2
             echo "$RELEASE_SHA"
           }
           git() {
@@ -594,7 +597,7 @@ describe.each([
   const expectDeployment = (step: Step, maintenance: boolean) => {
     expect(failedCommandArgs(step, "node", { RUNNER_TEMP: "/runner" })).toEqual(
       [
-        "scripts/managed-worker.ts",
+        "scripts/deploy/managed-worker.ts",
         "deploy",
         target,
         "--secrets-file",
@@ -650,7 +653,7 @@ describe.each([
         }),
       });
       expect(args).toEqual([
-        "scripts/release-gates.ts",
+        "scripts/deploy/release-gates.ts",
         "check-migration-compatibility",
         migrations,
         target,
@@ -679,7 +682,7 @@ describe.each([
         { ...env, RUNNER_TEMP: workspace.path },
       ),
     ).toEqual([
-      "scripts/release-gates.ts",
+      "scripts/deploy/release-gates.ts",
       "check-migrations",
       migrations,
       join(workspace.path, "applied-migrations.json"),
@@ -722,7 +725,7 @@ describe.each([
       {
         ...env,
         PATH: process.env.PATH ?? "",
-        SCRIPT: join(process.cwd(), "scripts/managed-worker.ts"),
+        SCRIPT: join(process.cwd(), "scripts/deploy/managed-worker.ts"),
         TARGET: target,
         RELEASE_DIR: release,
         RELEASE_TAG: "v1.0.0",

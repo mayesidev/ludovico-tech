@@ -5,11 +5,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import {
-  backfillCollectionNames,
-  CollectionNameBackfillError,
-} from "./collection-name-backfill";
-import { assertReleaseMigrationsApplied, migrationNames } from "./d1-gates";
+import { assertReleaseMigrationsApplied, migrationNames } from "../d1/d1-gates";
 import {
   assertD1OperatorWrite,
   cfOperatorBin,
@@ -17,7 +13,11 @@ import {
   d1OperatorArguments,
   d1OperatorScript,
   parseD1OperatorQuery,
-} from "./d1-operator";
+} from "../d1/d1-operator";
+import {
+  backfillCollectionNames,
+  CollectionNameBackfillError,
+} from "./collection-name-backfill";
 
 const usage =
   "Usage: pnpm backfill:collection-names -- --environment <configured-environment> --database <exact-name> [--persist-to <local-directory>] --execute";
