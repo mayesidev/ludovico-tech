@@ -1,0 +1,7 @@
+{
+  "worker": "ludovico-tech-production",
+  "domain": "ludovicotech.com",
+  "databaseName": "ludovico-tech-production",
+  "databaseId": "a93c4d94-63a6-48fd-8ce0-3e9cc8dd8987",
+  "environment": "production"
+}

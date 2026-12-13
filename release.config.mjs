@@ -1,4 +1,4 @@
-export const releasePresetConfig = "./scripts/release-preset.mjs";
+export const releasePresetConfig = "./scripts/release/release-preset.mjs";
 export const releaseRules = [
   { breaking: true, release: "major" },
   { type: "refactor", release: "patch" },
@@ -16,6 +16,9 @@ export default {
       "@semantic-release/release-notes-generator",
       { config: releasePresetConfig },
     ],
-    "@semantic-release/github",
+    [
+      "@semantic-release/github",
+      { assets: ["dist/release-assets/ludovico-tech-worker.tar.gz"] },
+    ],
   ],
 };

@@ -43,7 +43,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          revision="$(node scripts/deployed-revision.ts "$TARGET")"
+          revision="$(node scripts/deploy/deployed-revision.ts "$TARGET")"
           printf 'Auditing %s at %s\n' "$TARGET" "$revision" | tee -a "$GITHUB_STEP_SUMMARY"
           audit_dir="$(mktemp -d "$RUNNER_TEMP/production-audit.XXXXXXXX")"
           git show "$revision:pnpm-lock.yaml" > "$audit_dir/pnpm-lock.yaml"

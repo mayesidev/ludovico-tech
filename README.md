@@ -46,10 +46,28 @@ fill in the token.
 
 ## Deployment
 
-When replacing an environment's D1 database, verify its name and UUID in
-Cloudflare before updating both
-[`cloudflare.config.ts`](cloudflare.config.ts) and
-[`scripts/release-gates.ts`](scripts/release-gates.ts).
+To host your own catalog on Cloudflare Workers and D1, follow the
+[release deployment guide](docs/deploy-release.md). Use the same
+`ludovico-tech-worker.tar.gz` release asset for each environment with a
+separate [target file](docs/target.example.json) and secrets. No checkout or
+application build is required.
+
+For [managed deployments](deployments/), select a published tag with a
+verified Worker package in GitHub Actions. Source-only releases cannot be
+deployed. When replacing a managed database, verify its name and UUID in
+Cloudflare before updating both the target JSON and
+[`scripts/deploy/release-gates.ts`](scripts/deploy/release-gates.ts).
+
+If publication fails after tagging, rerun the failed **Release** job while
+the original CI artifact is available. Leave the tag and draft in place.
+Do not rerun **CI** during recovery. It can replace the verified archive
+that the failed job used. If neither a Git note nor a draft exists for the
+tag, follow the
+[missing note recovery procedure](docs/release-recovery.md) first.
+
+Automatic staging only deploys the highest published stable version.
+To deploy an older compatible package deliberately, run **Deploy Staging**
+manually and specify its tag.
 
 To load an existing library into an empty deployment, follow the
 [catalog import runbook](docs/private-import.md).

@@ -10,6 +10,17 @@ live external services.
 Schema migrations must remain compatible with the currently deployed
 application through rollout.
 
+## Repository tooling
+
+Keep scripts with the task they support. Use [CI](scripts/ci/) for checks,
+[release](scripts/release/) for packaging and publication, and
+[deploy](scripts/deploy/) for target configuration and rollout. Put catalog
+imports and backfills in [catalog](scripts/catalog/) and reusable database
+operations in [D1](scripts/d1/).
+
+Keep script tests beside the code they exercise. Put tests of SQL migration
+history in [test/migrations](test/migrations/).
+
 ## Test scope
 
 Use the smallest test that can catch the regression. Add coverage at another
