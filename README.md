@@ -58,6 +58,12 @@ deployed. When replacing a managed database, verify its name and UUID in
 Cloudflare before updating both the target JSON and
 [`scripts/deploy/release-gates.ts`](scripts/deploy/release-gates.ts).
 
+To change **Credits → Background** for one deployment, set
+`creditsDescription` in its target file and redeploy that target. See
+[Family Bonding](deployments/production-family-bonding.json) for an example.
+[Production](deployments/production.json) uses the original story when the
+field is omitted.
+
 If publication fails after tagging, rerun the failed **Release** job while
 the original CI artifact is available. Leave the tag and draft in place.
 Do not rerun **CI** during recovery. It can replace the verified archive

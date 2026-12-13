@@ -11,7 +11,7 @@ describe("client API", () => {
   it("uses the stable routes and request bodies", async () => {
     const fetchMock = vi.mocked(fetch).mockResolvedValue(jsonResponse());
 
-    await api.health();
+    await api.credits();
     await api.authMe();
     await api.logout();
     await api.home();
@@ -66,7 +66,7 @@ describe("client API", () => {
     await api.runTmdbRefresh();
 
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
-      "/api/health",
+      "/api/credits",
       "/api/auth/me",
       "/api/auth/logout",
       "/api/home",

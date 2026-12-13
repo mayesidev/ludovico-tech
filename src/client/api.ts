@@ -134,9 +134,8 @@ export interface AuthState {
   user: { email: string; displayName: string } | null;
   local: boolean;
 }
-export interface HealthState {
-  ok: boolean;
-  environment: string;
+export interface CreditsResponse {
+  description?: string[];
   version: string;
 }
 
@@ -277,7 +276,7 @@ const tmdbRefreshQueueParameters = (query: TmdbRefreshQueueQuery) =>
   });
 
 export const api = {
-  health: () => request<HealthState>("/api/health"),
+  credits: () => request<CreditsResponse>("/api/credits"),
   authMe: () => request<AuthState>("/api/auth/me"),
   logout: () =>
     request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),

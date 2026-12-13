@@ -182,6 +182,22 @@ describe("production runtime configuration", () => {
     expect(assetFetch).toHaveBeenCalledOnce();
   });
 
+  it("serves only the current deployment's credits and version", async () => {
+    const description = ["Our family watchlist", "Pick a movie for Friday."];
+    const family = await request(
+      "/api/credits",
+      productionEnv({
+        ...googleConfiguration,
+        APP_VERSION: "v1.2.3",
+        CREDITS_DESCRIPTION: description,
+      }),
+    );
+    expect(await family.json()).toEqual({ description, version: "v1.2.3" });
+
+    const original = await request("/api/credits", productionEnv());
+    expect(await original.json()).toEqual({ version: "unversioned" });
+  });
+
   it("fails health closed for invalid or incomplete production bindings", async () => {
     const invalid = await request(
       "/api/health",

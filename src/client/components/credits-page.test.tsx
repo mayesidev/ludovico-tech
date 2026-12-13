@@ -5,9 +5,7 @@ import { CreditsPage } from "./credits-page";
 
 describe("credits page", () => {
   it("presents the project and provider credits", async () => {
-    vi.spyOn(api, "health").mockResolvedValue({
-      environment: "production",
-      ok: true,
+    vi.spyOn(api, "credits").mockResolvedValue({
       version: "v1.4.1",
     });
     render(<CreditsPage />);
@@ -16,7 +14,7 @@ describe("credits page", () => {
     expect(
       within(article).getByRole("heading", { level: 1, name: "Credits" }),
     ).toBeVisible();
-    const background = within(article).getByRole("region", {
+    const background = await within(article).findByRole("region", {
       name: "Background",
     });
     expect(
@@ -63,13 +61,38 @@ describe("credits page", () => {
     expect(tmdbNotice).toBeVisible();
   });
 
-  it("remains available when release health cannot be loaded", async () => {
-    const health = Promise.reject(new Error("Failed to load health"));
-    const load = vi.spyOn(api, "health").mockReturnValue(health);
+  it("shows only the deployment's paragraphs as plain text", async () => {
+    const description = ["Family movie night", "Next up: <em>Jaws</em>"];
+    vi.spyOn(api, "credits").mockResolvedValue({
+      description,
+      version: "v1.4.1",
+    });
+
+    render(<CreditsPage />);
+    expect(screen.queryByText(/group of friends/)).not.toBeInTheDocument();
+    const background = await screen.findByRole("region", {
+      name: "Background",
+    });
+    expect(
+      within(background)
+        .getAllByRole("paragraph")
+        .map((p) => p.textContent),
+    ).toEqual(description);
+    expect(screen.getByText("v1.4.1")).toBeVisible();
+    expect(screen.getByRole("img", { name: "TMDB" })).toBeVisible();
+  });
+
+  it("keeps shared credits available when deployment details cannot be loaded", async () => {
+    const credits = Promise.reject(new Error("Failed to load credits"));
+    const load = vi.spyOn(api, "credits").mockReturnValue(credits);
 
     render(<CreditsPage />);
     expect(load).toHaveBeenCalledOnce();
-    await act(() => health.catch(() => undefined));
+    await act(() => credits.catch(() => undefined));
+
+    expect(
+      screen.queryByRole("region", { name: "Background" }),
+    ).not.toBeInTheDocument();
 
     expect(screen.getByText("Version")).toBeVisible();
     expect(screen.getByText("Unavailable")).toBeVisible();

@@ -28,6 +28,7 @@ const independent = {
   databaseName: "shared_catalog",
   databaseId: "2874d705-4fb5-4117-a271-b549f106932c",
   environment: "production",
+  creditsDescription: ["Our movie club", "We meet on Fridays."],
 };
 
 afterEach(() => {
@@ -468,6 +469,10 @@ cat ${worker}/worker.config.json
             name: independent.databaseName,
             id: independent.databaseId,
           },
+          CREDITS_DESCRIPTION: {
+            type: "json",
+            value: independent.creditsDescription,
+          },
           APP_VERSION: { value: "v1.2.3" },
           GIT_SHA: { value: sha },
           APP_ENV: { value: "production" },
@@ -668,6 +673,10 @@ cat ${worker}/worker.config.json
     { domain: "example.org/path" },
     { worker: "../unsafe" },
     { databaseName: "" },
+    { creditsDescription: "one paragraph" },
+    { creditsDescription: [] },
+    { creditsDescription: ["First", "   "] },
+    { creditsDescription: [42] },
     { env: { AUTH_MODE: "development" } },
   ])("rejects unsafe target overrides %j", (overrides) => {
     expect(() => workerSettings({ ...independent, ...overrides })).toThrow();
