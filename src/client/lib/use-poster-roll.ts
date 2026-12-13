@@ -3,8 +3,9 @@ import { api, type HomeMovie, type NowShowing } from "../api";
 import type { AppRoute } from "../route";
 import type { RunAction } from "../types";
 import {
+  CURTAIN_HOLD_MS,
+  CURTAIN_OPEN_MS,
   POSTER_REEL_LEAD_IN_MS,
-  POSTER_REEL_LIMIT,
   POSTER_REVEAL_DURATION_MS,
   posterReelDurationMs,
   preloadPosterPath,
@@ -61,11 +62,7 @@ export function usePosterRoll({
     const reducedMotion = window.matchMedia?.(
       "(prefers-reduced-motion: reduce)",
     ).matches;
-    const reel = selectPosterReel(
-      posterReelMovies,
-      Math.random,
-      reducedMotion ? 1 : POSTER_REEL_LIMIT,
-    );
+    const reel = reducedMotion ? [] : selectPosterReel(posterReelMovies);
     preparedPosterReelSourceRef.current = source;
     preparedPosterReelRef.current = preloadPosterReel(reel);
   }, [authenticated, posterReelMovies, page]);
@@ -75,15 +72,10 @@ export function usePosterRoll({
       const reducedMotion = window.matchMedia?.(
         "(prefers-reduced-motion: reduce)",
       ).matches;
-      const preparedReel =
-        preparedPosterReelRef.current ??
-        preloadPosterReel(
-          selectPosterReel(
-            posterReelMovies,
-            Math.random,
-            reducedMotion ? 1 : POSTER_REEL_LIMIT,
-          ),
-        );
+      const preparedReel = reducedMotion
+        ? []
+        : (preparedPosterReelRef.current ??
+          preloadPosterReel(selectPosterReel(posterReelMovies)));
       preparedPosterReelRef.current = null;
       const starting = nowShowing?.title
         ? {
@@ -116,7 +108,8 @@ export function usePosterRoll({
           starting: current?.starting ?? null,
           selected,
         }));
-        await wait(POSTER_REVEAL_DURATION_MS);
+        const opening = reel.length ? CURTAIN_HOLD_MS + CURTAIN_OPEN_MS : 0;
+        await wait(opening + POSTER_REVEAL_DURATION_MS);
       } finally {
         setRollReveal(null);
       }

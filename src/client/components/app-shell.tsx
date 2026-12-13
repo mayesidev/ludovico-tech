@@ -1,9 +1,14 @@
-import { LoaderCircle, Ticket, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Popover } from "@base-ui/react/popover";
+import { ChevronDown, LoaderCircle, Ticket, X } from "lucide-react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { AuthState, HomeMovie } from "../api";
 import {
+  CURTAIN_CLOSE_MS,
+  CURTAIN_HOLD_MS,
+  CURTAIN_OPEN_MS,
   POSTER_REEL_IMAGE_WIDTH,
   POSTER_REEL_INTERVAL_MS,
+  posterReelDurationMs,
 } from "../lib/poster-reel";
 import { formatMovieTitle, type PosterImageWidth } from "../lib/utils";
 import type { Navigate, Tab } from "../types";
@@ -32,8 +37,8 @@ export function AppHeader({
   showTmdbStatus = false,
 }: AppHeaderProps) {
   return (
-    <header className="relative z-10 border-b border-border-subtle bg-canvas/80">
-      <div className="mx-auto grid min-h-[88px] max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-5 lg:px-8 xl:grid-cols-[minmax(260px,1fr)_auto_minmax(260px,1fr)]">
+    <header className="relative z-10 border-b border-highlight/40 bg-canvas/95">
+      <div className="mx-auto grid min-h-[88px] max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-4 sm:px-5 lg:px-8 xl:grid-cols-[minmax(260px,1fr)_auto_minmax(260px,1fr)]">
         <AppLink
           aria-label="Ludovico Tech home"
           href="/"
@@ -49,12 +54,12 @@ export function AppHeader({
             />
           </span>
           <span className="w-min min-w-0">
-            <span className="block font-heading text-lg font-semibold tracking-tight whitespace-nowrap text-text-primary sm:text-xl">
+            <span className="block font-heading text-base font-semibold tracking-tight whitespace-nowrap text-ivory sm:text-xl">
               Ludovico Tech
             </span>
             <span
               aria-label="A Pop Culture Re-education Program"
-              className="hidden text-sm leading-tagline font-normal tracking-normal text-text-muted md:block"
+              className="hidden text-xs leading-tagline font-normal tracking-wide text-billing md:block"
             >
               <span aria-hidden="true" className="block whitespace-nowrap">
                 A Pop Culture
@@ -68,7 +73,7 @@ export function AppHeader({
 
         <nav
           aria-label="Primary navigation"
-          className="col-span-2 row-start-2 flex min-h-[50px] items-stretch justify-start overflow-x-auto border-t border-border-subtle md:justify-center xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:min-h-[87px] xl:overflow-visible xl:border-t-0"
+          className="col-span-2 row-start-2 flex min-h-11 items-stretch justify-between border-t border-border-subtle sm:min-h-[50px] sm:justify-center xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:min-h-[87px] xl:border-t-0"
         >
           <NavButton active={tab === "home"} href="/" onNavigate={onNavigate}>
             Now Showing
@@ -88,13 +93,22 @@ export function AppHeader({
             Credits
           </NavButton>
           {showTmdbStatus && (
-            <NavButton
-              active={tab === "tmdb-status"}
-              href="/manager-office"
-              onNavigate={onNavigate}
-            >
-              Manager's Office
-            </NavButton>
+            <>
+              <NavButton
+                desktopOnly
+                active={tab === "tmdb-status"}
+                href="/manager-office"
+                onNavigate={onNavigate}
+              >
+                Manager's Office
+              </NavButton>
+              <MobileMore
+                active={tab === "tmdb-status"}
+                auth={auth}
+                onNavigate={onNavigate}
+                onLogout={onLogout}
+              />
+            </>
           )}
         </nav>
 
@@ -112,7 +126,9 @@ function NavButton({
   href,
   onNavigate,
   children,
+  desktopOnly = false,
 }: {
+  desktopOnly?: boolean;
   active: boolean;
   href: string;
   onNavigate: Navigate;
@@ -123,10 +139,69 @@ function NavButton({
       aria-current={active ? "page" : undefined}
       href={href}
       onNavigate={onNavigate}
+      className={desktopOnly ? "max-sm:hidden" : undefined}
       variant="navigation"
     >
       {children}
     </AppLink>
+  );
+}
+
+function MobileMore({
+  active,
+  auth,
+  onNavigate,
+  onLogout,
+}: Pick<AppHeaderProps, "auth" | "onNavigate" | "onLogout"> & {
+  active: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger
+        className="nav-label flex items-center gap-1 rounded-sm focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none sm:hidden"
+        aria-current={active ? "page" : undefined}
+      >
+        More <ChevronDown size={12} />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner
+          align="end"
+          sideOffset={4}
+          className="z-30 sm:hidden"
+        >
+          <Popover.Popup
+            className="surface-elevated flex min-w-44 flex-col rounded-md border p-2 text-text-primary shadow-xl"
+            aria-label="More"
+          >
+            <AppLink
+              aria-current={active ? "page" : undefined}
+              className="mx-3 flex min-h-11 items-center"
+              href="/manager-office"
+              onNavigate={onNavigate}
+              onClick={() => setOpen(false)}
+              variant="accent"
+            >
+              Manager's Office
+            </AppLink>
+            {auth?.authenticated && !auth.local && (
+              <Button
+                variant="ghost"
+                className="justify-start"
+                size="header"
+                labelStyle="header"
+                onClick={() => {
+                  setOpen(false);
+                  onLogout();
+                }}
+              >
+                Sign Out
+              </Button>
+            )}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 
@@ -157,11 +232,11 @@ function AuthControls({
   return (
     <Button
       aria-label={`Sign Out${auth.user?.displayName ? ` ${auth.user.displayName}` : ""}`}
-      className="max-w-[120px] shrink-0 whitespace-nowrap sm:max-w-[180px]"
+      className="shrink-0 whitespace-nowrap max-sm:hidden"
       labelStyle="header"
       onClick={onLogout}
       size="header"
-      variant="secondary"
+      variant="ghost"
     >
       Sign Out
     </Button>
@@ -268,12 +343,12 @@ export function RollReveal({
     <div
       aria-atomic="true"
       aria-live="polite"
-      className="reveal app-background fixed inset-0 z-50 grid place-items-center bg-canvas/95 p-6"
+      className="reveal app-background fixed inset-0 z-50 grid place-items-center overflow-hidden p-5"
       role="status"
     >
       <span className="sr-only">{announcement}</span>
-      <div aria-hidden="true" className="w-full max-w-sm text-center">
-        <div className="mx-auto mb-6 w-full max-w-[220px]">
+      <div aria-hidden="true" className="w-full max-w-4xl min-w-0 text-center">
+        <div className="mx-auto mb-5 w-full max-w-[min(302px,36svh,52vw)]">
           {poster ? (
             <Poster
               imageWidth={poster.imageWidth}
@@ -288,13 +363,28 @@ export function RollReveal({
             </div>
           )}
         </div>
-        <p className="ui-label mb-3 text-highlight">
+        <p className="reveal-label mb-4">
           {selected ? "Now Showing" : "Rolling..."}
         </p>
-        <h2 className="font-heading text-4xl font-medium tracking-tight text-text-primary sm:text-6xl">
+        <h2 className="reveal-title font-heading font-medium tracking-tight text-ivory">
           {poster?.title ?? "The Posters Are Shuffling"}
         </h2>
       </div>
+      {reel.length > 0 && (
+        <div
+          aria-hidden="true"
+          className="curtains"
+          data-opening={selected !== null}
+          style={
+            {
+              "--close-delay": `${posterReelDurationMs(reel.length) - CURTAIN_CLOSE_MS}ms`,
+              "--close-time": `${CURTAIN_CLOSE_MS}ms`,
+              "--hold-time": `${CURTAIN_HOLD_MS}ms`,
+              "--open-time": `${CURTAIN_OPEN_MS}ms`,
+            } as CSSProperties
+          }
+        />
+      )}
     </div>
   );
 }

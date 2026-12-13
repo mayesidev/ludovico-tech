@@ -18,11 +18,6 @@ import {
   type MovieDetail,
   type NowShowing,
 } from "./api";
-import {
-  POSTER_REEL_LEAD_IN_MS,
-  POSTER_REVEAL_DURATION_MS,
-  posterReelDurationMs,
-} from "./lib/poster-reel";
 
 const movie: Movie = {
   added_at: "2026-08-07T00:00:00.000Z",
@@ -315,33 +310,30 @@ describe("application authorization presentation", () => {
     vi.useFakeTimers();
     fireEvent.click(rollButton);
 
-    const openingReveal = screen.getByRole("status");
-    expect(openingReveal).toHaveTextContent("Rolling...");
-    expect(
-      within(openingReveal).getByAltText("Poster for Current Movie"),
-    ).toHaveAttribute("src", "https://image.tmdb.org/t/p/w500/current.jpg");
-    await act(async () => {
-      vi.advanceTimersByTime(POSTER_REEL_LEAD_IN_MS);
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(screen.getByAltText("Poster for Test Movie")).toHaveAttribute(
-      "src",
-      "https://image.tmdb.org/t/p/w342/reel.jpg",
-    );
-    await act(async () => {
-      vi.advanceTimersByTime(posterReelDurationMs(1));
-      await Promise.resolve();
-    });
     const reveal = screen.getByRole("status");
-    expect(reveal).toHaveTextContent("Now showing: Actual First Movie");
+    expect(reveal).toHaveTextContent("Rolling...");
     expect(
-      within(reveal).getByAltText("Poster for Actual First Movie"),
-    ).toHaveAttribute("src", "https://image.tmdb.org/t/p/w342/actual.jpg");
+      within(reveal).getByAltText("Poster for Current Movie"),
+    ).toBeVisible();
 
     await act(async () => {
-      vi.advanceTimersByTime(POSTER_REVEAL_DURATION_MS);
-      await Promise.resolve();
+      await vi.advanceTimersToNextTimerAsync();
+    });
+    expect(within(reveal).getByAltText("Poster for Test Movie")).toBeVisible();
+
+    await act(async () => {
+      await vi.advanceTimersToNextTimerAsync();
+    });
+    expect(reveal).toHaveTextContent("Now showing: Actual First Movie");
+    const winner = within(reveal).getByAltText("Poster for Actual First Movie");
+    expect(winner).toBeVisible();
+    expect(winner).toHaveAttribute(
+      "src",
+      expect.stringContaining("/actual.jpg"),
+    );
+
+    await act(async () => {
+      await vi.runAllTimersAsync();
     });
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });

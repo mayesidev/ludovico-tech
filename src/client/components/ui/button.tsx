@@ -18,7 +18,9 @@ const buttonVariants = cva(
           "text-text-secondary hover:bg-surface-interactive hover:text-text-primary",
         danger:
           "border border-danger/45 bg-danger-surface/35 text-danger hover:border-danger hover:bg-danger-surface",
-        rating: primaryButton,
+        rating: "rating-submit text-text-primary",
+        marquee:
+          "border border-highlight/60 bg-surface-interactive text-highlight-soft hover:border-highlight hover:text-ivory",
         text: "text-text-primary hover:text-highlight-soft",
         link: "text-sm font-semibold text-highlight-soft underline decoration-highlight-soft/45 underline-offset-4 hover:text-text-primary",
         plain: "",
@@ -37,12 +39,6 @@ const buttonVariants = cva(
         plain: "",
       },
     },
-    compoundVariants: [
-      {
-        variant: "rating",
-        class: "min-h-16 rounded-none",
-      },
-    ],
     defaultVariants: {
       variant: "primary",
       size: "default",

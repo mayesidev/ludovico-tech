@@ -311,7 +311,7 @@ describe("home workflows", () => {
     renderHome({ watchedMovies: [] });
 
     expect(
-      screen.getByRole("heading", { level: 2, name: "Watched Movies" }),
+      screen.getByRole("heading", { level: 2, name: "Previously Shown" }),
     ).toBeVisible();
     expect(screen.getByText("No movies have been rated yet.")).toBeVisible();
     expect(screen.queryByText("Coming soon")).not.toBeInTheDocument();

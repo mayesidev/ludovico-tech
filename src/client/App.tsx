@@ -124,7 +124,7 @@ export default function App() {
     <ErrorNotice message={error} onDismiss={() => setError(null)} />
   );
   return (
-    <div className="app-background min-h-screen overflow-x-hidden text-text-primary">
+    <div className="app-background relative min-h-screen overflow-x-hidden text-text-primary">
       <AppHeader
         action={
           canMutate ? (
@@ -136,9 +136,12 @@ export default function App() {
               onClick={() => setAddingMovie(true)}
               ref={addMovieTriggerRef}
               size="responsive"
+              variant="marquee"
             >
               <Plus size={16} />
-              <span className="hidden sm:inline">Add a Movie</span>
+              <span>
+                Add <span className="hidden sm:inline">a </span>Movie
+              </span>
             </Button>
           ) : undefined
         }
@@ -150,7 +153,7 @@ export default function App() {
         showTmdbStatus={canMutate}
       />
 
-      <main className="relative z-10 mx-auto max-w-7xl px-5 pt-9 pb-20 lg:px-8 lg:pt-12">
+      <main className="relative z-10 mx-auto max-w-7xl px-5 pt-6 pb-20 lg:px-8 lg:pt-12">
         <AppPage
           authReady={auth !== null}
           busy={busy}

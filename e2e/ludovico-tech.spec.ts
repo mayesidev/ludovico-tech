@@ -6,14 +6,30 @@ const anonymousAuth = { user: null, authenticated: false, local: false };
 async function seedMovie(
   request: APIRequestContext,
   title: string,
-  fields: { collectionName?: string; imdbId?: string } = {},
+  {
+    score,
+    ...fields
+  }: { collectionName?: string; imdbId?: string; score?: number } = {},
 ) {
-  await expect(
-    await request.post("/api/movies", { data: { title, ...fields } }),
-  ).toBeOK();
+  const created = await request.post("/api/movies", {
+    data: { title, ...fields },
+  });
+  await expect(created).toBeOK();
+  if (score !== undefined) {
+    const { movie } = (await created.json()) as { movie: { id: string } };
+    await expect(
+      await request.post(`/api/movies/${movie.id}/rate`, {
+        data: { score, phrase: "tickets" },
+      }),
+    ).toBeOK();
+  }
 }
 
-async function rollMovie(page: Page, { reducedMotion = false } = {}) {
+async function rollMovie(
+  page: Page,
+  expectedTitle: string,
+  { reducedMotion = false } = {},
+) {
   if (reducedMotion) await page.emulateMedia({ reducedMotion: "reduce" });
   const release = Promise.withResolvers();
   await page.route(
@@ -35,6 +51,7 @@ async function rollMovie(page: Page, { reducedMotion = false } = {}) {
   } finally {
     release.resolve(undefined);
   }
+  await expect(reveal).toContainText(`Now showing: ${expectedTitle}`);
   await expect(reveal).toBeHidden();
 }
 
@@ -104,8 +121,12 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(page).toHaveURL(/\/movies\/[^/]+$/);
     await page.getByRole("link", { name: "Now Showing" }).click();
 
-    await rollMovie(page);
+    await rollMovie(page, "Browser Test Feature");
 
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(
+      page.getByRole("button", { name: "Rate It", exact: true }),
+    ).toBeInViewport({ ratio: 1 });
     await page.getByRole("slider", { name: "Rating" }).fill("4.5");
     await page
       .getByRole("textbox", { name: "Custom rating phrase (required)" })
@@ -113,7 +134,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     await page.getByRole("button", { name: "Rate It", exact: true }).click();
 
     const watchedMovie = page
-      .getByRole("region", { name: "Watched Movies" })
+      .getByRole("region", { name: "Previously Shown" })
       .getByRole("link", { name: "View details for Browser Test Feature" });
     await expect(watchedMovie).toBeVisible();
     await page.reload();
@@ -148,7 +169,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     await seedMovie(request, "Browser Chapter Three", { collectionName });
     await page.getByRole("link", { name: "Now Showing" }).click();
 
-    await rollMovie(page);
+    await rollMovie(page, "Browser Chapter One");
     await expect(
       page.getByRole("heading", { level: 1, name: "Browser Chapter One" }),
     ).toBeVisible();
@@ -181,7 +202,7 @@ test.describe("Ludovico Tech browser workflows", () => {
       .fill("Back to chapter one");
     await page.getByRole("button", { name: "Rate It" }).click();
 
-    await rollMovie(page, { reducedMotion: true });
+    await rollMovie(page, "Browser Chapter Three", { reducedMotion: true });
     await expect(
       page.getByRole("heading", { level: 1, name: "Browser Chapter Three" }),
     ).toBeVisible();
@@ -377,6 +398,20 @@ test.describe("Ludovico Tech browser workflows", () => {
         await control.click({ trial: true });
       }
     }
+
+    await page.setViewportSize({ width: 320, height: 700 });
+    const more = header.getByRole("button", { name: "More" });
+    await expect(more).toBeInViewport({ ratio: 1 });
+    await more.click();
+    const menu = page.getByRole("dialog", { name: "More" });
+    await expect(
+      menu.getByRole("link", { name: "Manager's Office" }),
+    ).toBeInViewport({ ratio: 1 });
+    await expect(menu.getByRole("button", { name: "Sign Out" })).toBeInViewport(
+      { ratio: 1 },
+    );
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
   });
 
   test("starts browser login through the Google authorization route", async ({
@@ -438,10 +473,70 @@ test.describe("Ludovico Tech browser workflows", () => {
   });
 });
 
-test.describe("collection suggestions on a phone", () => {
+test.describe("phone workflows", () => {
   test.use({
     hasTouch: true,
     viewport: { width: 390, height: 660 },
+  });
+
+  test("keeps Library sorting, links and editing within a phone screen", async ({
+    page,
+    request,
+  }) => {
+    const title = "The Last Screening";
+    await seedMovie(request, "Early Screening", { score: 3 });
+    await seedMovie(request, "Midday Screening", { score: 1 });
+    await seedMovie(request, title, {
+      score: 5,
+      collectionName: "Screen Series",
+      imdbId: "tt0117509",
+    });
+    await page.goto("/library");
+    const table = page.getByRole("table");
+    const row = table
+      .getByRole("row")
+      .filter({ has: page.getByRole("link", { name: title }) });
+    for (const name of [
+      "Title",
+      "Collection",
+      "Release",
+      "Date Added",
+      "Rating",
+    ]) {
+      await expect(table.getByRole("button", { name })).toBeInViewport({
+        ratio: 1,
+      });
+    }
+    const titles = table.getByRole("link", { name: / Screening$/ });
+    await expect(titles).toHaveText([
+      "Early Screening",
+      "Midday Screening",
+      title,
+    ]);
+    const byRating = table.getByRole("button", { name: "Rating" });
+    await byRating.tap();
+    await expect(titles).toHaveText([
+      title,
+      "Early Screening",
+      "Midday Screening",
+    ]);
+    await expect(
+      table.getByRole("columnheader", { name: "Rating" }),
+    ).toHaveAttribute("aria-sort", "descending");
+    await expect(
+      row.getByRole("link", { name: "Screen Series" }),
+    ).toBeInViewport({ ratio: 1 });
+    await expect(row.getByRole("link", { name: "IMDb" })).toBeInViewport({
+      ratio: 1,
+    });
+    const edit = row.getByRole("button", { name: "Edit" });
+    await expect(edit).toBeInViewport({ ratio: 1 });
+    await edit.tap();
+    await expect(
+      page
+        .getByRole("dialog", { name: "Edit Movie" })
+        .getByRole("textbox", { name: "Movie title" }),
+    ).toHaveValue(title);
   });
 
   test("selects a suggestion by touch inside the add dialog", async ({

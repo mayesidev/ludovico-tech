@@ -84,14 +84,14 @@ export function MovieDetailPage({
           <Poster path={movie.poster_path} title={title} large />
         </div>
         <div className="min-w-0 pt-2">
-          <div className="grid gap-5 border-b border-border-subtle pb-7 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
-            <h1 className="font-heading text-5xl leading-display-tight font-medium tracking-display-tight text-text-primary sm:text-6xl">
+          <div className="grid gap-5 border-b border-border-subtle pb-7 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+            <h1 className="font-heading text-5xl leading-display-tight font-medium tracking-display-tight wrap-anywhere text-ivory sm:text-6xl">
               {title}
             </h1>
             {watched && movie.rating_phrase !== null && (
               <div
                 aria-label={`Rating: ${movie.rating_score} ${movie.rating_phrase}`}
-                className="rating-surface flex min-w-0 items-baseline gap-3 border px-4 py-3 sm:max-w-64 sm:justify-self-end"
+                className="rating-surface flex min-w-0 items-baseline gap-3 border px-4 py-3 wrap-anywhere lg:max-w-64 lg:justify-self-end"
               >
                 <span className="text-2xl font-semibold text-highlight-soft">
                   {movie.rating_score}

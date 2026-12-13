@@ -1,7 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Movie } from "../api";
-import { POSTER_REEL_INTERVAL_MS } from "../lib/poster-reel";
 import { AppHeader, RollReveal } from "./app-shell";
 
 const reelMovie = (id: string): Movie => ({
@@ -165,7 +164,7 @@ describe("random selection reveal", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Rolling...");
     expect(screen.getByAltText("Poster for Movie one")).toBeInTheDocument();
 
-    await act(() => vi.advanceTimersByTime(POSTER_REEL_INTERVAL_MS));
+    await act(() => vi.advanceTimersToNextTimer());
 
     expect(screen.getByAltText("Poster for Movie two")).toBeInTheDocument();
     expect(
@@ -175,7 +174,7 @@ describe("random selection reveal", () => {
       screen.queryByText("Movie two", { selector: ".sr-only" }),
     ).not.toBeInTheDocument();
 
-    await act(() => vi.advanceTimersByTime(POSTER_REEL_INTERVAL_MS));
+    await act(() => vi.advanceTimersToNextTimer());
 
     expect(screen.getByAltText("Poster for Movie two")).toBeInTheDocument();
     expect(
@@ -214,7 +213,7 @@ describe("random selection reveal", () => {
       />,
     );
 
-    await act(() => vi.advanceTimersByTime(POSTER_REEL_INTERVAL_MS * 2));
+    await act(() => vi.runOnlyPendingTimers());
 
     expect(screen.getByAltText("Poster for Movie one")).toBeInTheDocument();
     expect(
