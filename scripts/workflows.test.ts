@@ -1,6 +1,6 @@
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import { load } from "js-yaml";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempDisposableSync,
@@ -399,6 +399,122 @@ describe("security audits", () => {
     );
     expect(result.stderr).toBe("");
     expect(result.status).toBe(status);
+  });
+});
+
+describe("staging release selection", () => {
+  const { resolve, deploy } = workflow("deploy-staging.yml").jobs;
+  const step = resolve.steps?.find(({ id }) => id === "release");
+  const published = (tag_name: string) => ({
+    tag_name,
+    draft: false,
+    prerelease: false,
+  });
+
+  it("keeps staging on the newer release after recovery but allows an explicit older tag", () => {
+    if (!step?.run) throw new Error("Missing staging release resolver");
+    using workspace = mkdtempDisposableSync(join(tmpdir(), "staging-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: workspace.path,
+        encoding: "utf8",
+      }).trim();
+    git("init", "--quiet", "--object-format=sha1");
+    const taggedCommit = (tag: string) => {
+      git(
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.test",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        tag,
+      );
+      git("tag", tag);
+      return git("rev-parse", "HEAD");
+    };
+    const older = published("v1.0.9");
+    const newer = published("v1.0.10");
+    const oldSha = taggedCommit(older.tag_name);
+    const newSha = taggedCommit(newer.tag_name);
+    const output = join(workspace.path, "output");
+    const firstPage = [
+      { ...published("v2.0.0"), draft: true },
+      { ...published("v3.0.0"), prerelease: true },
+      published("v4.0.0-beta.1"),
+    ];
+
+    const select = (sha: string, manual = false) => {
+      const event_name = manual ? "workflow_dispatch" : "workflow_run";
+      const github = {
+        event_name,
+        event: manual
+          ? {}
+          : {
+              workflow_run: {
+                head_sha: sha,
+                event: "workflow_run",
+                conclusion: "success",
+              },
+            },
+      };
+      const inputs = manual ? { tag: older.tag_name } : {};
+      const vars = { STAGING_DEPLOY_ENABLED: "true" };
+      expect(enabled(resolve, { github, vars })).toBe(true);
+      writeFileSync(output, "");
+      const result = runShell(
+        `
+        gh() {
+          case "$*" in
+            "api repos/owner/app/releases/tags/${older.tag_name}") echo "$OLDER" ;;
+            "api repos/owner/app/releases/tags/${newer.tag_name}") echo "$NEWER" ;;
+            "api --paginate repos/owner/app/releases?"*) printf '%s\\n' "$FIRST_PAGE" "$SECOND_PAGE" ;;
+            *) return 2 ;;
+          esac
+        }
+        ${step.run}`,
+        {
+          PATH: process.env.PATH,
+          GIT_DIR: join(workspace.path, ".git"),
+          GITHUB_EVENT_NAME: event_name,
+          GITHUB_REPOSITORY: "owner/app",
+          GITHUB_OUTPUT: output,
+          REQUESTED_TAG: evaluate(step.env!.REQUESTED_TAG, { inputs }),
+          TRIGGER_SHA: evaluate(step.env!.TRIGGER_SHA, { github }),
+          OLDER: JSON.stringify(older),
+          NEWER: JSON.stringify(newer),
+          FIRST_PAGE: JSON.stringify(firstPage),
+          SECOND_PAGE: JSON.stringify([newer]),
+        },
+      );
+      expect(result.status).toBe(0);
+      const steps = {
+        release: { outputs: parseEnv(readFileSync(output, "utf8")) },
+      };
+      const outputs = Object.fromEntries(
+        Object.entries(resolve.outputs!).map(([key, value]) => [
+          key,
+          evaluate(value, { steps }),
+        ]),
+      );
+      return enabled(deploy, { needs: { resolve: { outputs } } })
+        ? outputs
+        : null;
+    };
+
+    expect(select(newSha)).toMatchObject({ tag: newer.tag_name, sha: newSha });
+    // The recovered release appears first by publication time.
+    firstPage.unshift(older);
+    expect(select(oldSha)).toBeNull();
+    expect(select(newSha)).toMatchObject({ tag: newer.tag_name, sha: newSha });
+    expect(select(oldSha, true)).toMatchObject({
+      tag: older.tag_name,
+      sha: oldSha,
+    });
   });
 });
 

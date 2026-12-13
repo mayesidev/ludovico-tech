@@ -431,7 +431,7 @@ export const verifyMaintenanceDeployment = async (
 
 const usage = () => {
   throw new Error(
-    "Usage: release-gates.ts <validate-tag|validate-target|deployment-database|check-migration-compatibility|check-migrations|check-refresh-idle|check-refresh-disabled|check-production-family-bonding-empty|check-production-family-bonding-initial|check-production-family-bonding-populated|verify-deployment|verify-maintenance> ...",
+    "Usage: release-gates.ts <validate-tag|newest-tag|validate-target|deployment-database|check-migration-compatibility|check-migrations|check-refresh-idle|check-refresh-disabled|check-production-family-bonding-empty|check-production-family-bonding-initial|check-production-family-bonding-populated|verify-deployment|verify-maintenance> ...",
   );
 };
 
@@ -439,6 +439,16 @@ export const runReleaseGate = async (args: string[]) => {
   const [command, ...values] = args;
   if (command === "validate-tag" && values.length === 1) {
     if (!isReleaseTag(values[0])) throw new Error("Release tag is invalid");
+    return;
+  }
+  if (command === "newest-tag" && !values.length) {
+    const newest = readFileSync(0, "utf8")
+      .split("\n")
+      .filter(isReleaseTag)
+      .sort(new Intl.Collator("en", { numeric: true }).compare)
+      .at(-1);
+    if (!newest) throw new Error("No published stable release found");
+    console.log(newest);
     return;
   }
   if (command === "validate-target" && values.length === 4) {
