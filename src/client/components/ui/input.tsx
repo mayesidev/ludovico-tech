@@ -11,7 +11,7 @@ export function Input({
     <InputPrimitive
       data-slot="input"
       className={cn(
-        "h-11 w-full rounded-sm border border-border-subtle bg-canvas/75 px-3.5 text-sm text-text-primary outline-none placeholder:text-text-muted/65 focus:border-highlight focus:ring-2 focus:ring-highlight/15 aria-invalid:border-danger/70 aria-invalid:focus:border-danger",
+        "h-11 w-full rounded-sm border border-border-subtle bg-canvas/75 px-3.5 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-highlight focus:ring-2 focus:ring-highlight/15 aria-invalid:border-danger/70 aria-invalid:focus:border-danger",
         adornment === "start" && "pl-9",
         adornment === "end" && "pr-10",
         className,

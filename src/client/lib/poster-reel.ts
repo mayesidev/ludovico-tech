@@ -2,7 +2,10 @@ import type { HomeMovie } from "../api";
 import { posterUrl } from "./utils";
 
 export const POSTER_REVEAL_DURATION_MS = 1500;
-export const POSTER_REEL_INTERVAL_MS = 200;
+export const POSTER_REEL_INTERVAL_MS = 250;
+export const CURTAIN_CLOSE_MS = 1200;
+export const CURTAIN_HOLD_MS = 400;
+export const CURTAIN_OPEN_MS = 950;
 export const POSTER_REEL_LEAD_IN_MS = POSTER_REEL_INTERVAL_MS;
 export const POSTER_REEL_IMAGE_WIDTH = 342;
 export const POSTER_REEL_LIMIT = 12;
@@ -10,8 +13,11 @@ const POSTER_LOAD_TIMEOUT_MS = 2000;
 
 type PosterLoader = (url: string) => Promise<boolean>;
 
+// A short reel holds its last poster so the curtains never have to rush.
 export const posterReelDurationMs = (titleCount: number) =>
-  titleCount * POSTER_REEL_INTERVAL_MS;
+  titleCount === 0
+    ? 0
+    : Math.max(CURTAIN_CLOSE_MS, titleCount * POSTER_REEL_INTERVAL_MS);
 
 export const selectPosterReel = (
   movies: HomeMovie[],

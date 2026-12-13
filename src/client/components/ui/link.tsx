@@ -10,7 +10,7 @@ const linkVariants = {
   muted:
     "ui-label inline-flex items-center gap-2 text-text-muted hover:text-highlight-soft",
   navigation:
-    "nav-label relative grid shrink-0 place-items-center px-3 whitespace-nowrap text-text-muted hover:text-text-primary aria-[current=page]:text-text-primary aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-5 aria-[current=page]:after:bottom-[-1px] aria-[current=page]:after:h-[3px] aria-[current=page]:after:bg-action sm:min-w-32 sm:px-6",
+    "nav-label grid shrink-0 place-items-center whitespace-nowrap sm:min-w-32 sm:px-6",
   reference: `font-normal ${accentColor}`,
   title: "font-semibold text-text-primary hover:text-highlight-soft",
 };

@@ -31,9 +31,11 @@ afterEach(() => {
 });
 
 describe("random poster reel", () => {
-  it("gives every prepared title one complete display interval", () => {
-    expect(posterReelDurationMs(12)).toBe(2400);
-    expect(posterReelDurationMs(3)).toBe(600);
+  it("shuffles every 250ms and allows a full curtain close on short reels", () => {
+    expect(posterReelDurationMs(12)).toBe(3000);
+    expect(posterReelDurationMs(6)).toBe(1500);
+    expect(posterReelDurationMs(3)).toBe(1200);
+    expect(posterReelDurationMs(0)).toBe(0);
   });
 
   it("shuffles unique local titles regardless of poster availability", () => {

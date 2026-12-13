@@ -19,6 +19,8 @@ import {
   type NowShowing,
 } from "./api";
 import {
+  CURTAIN_HOLD_MS,
+  CURTAIN_OPEN_MS,
   POSTER_REEL_LEAD_IN_MS,
   POSTER_REVEAL_DURATION_MS,
   posterReelDurationMs,
@@ -339,6 +341,8 @@ describe("application authorization presentation", () => {
       within(reveal).getByAltText("Poster for Actual First Movie"),
     ).toHaveAttribute("src", "https://image.tmdb.org/t/p/w342/actual.jpg");
 
+    await act(() => vi.advanceTimersByTime(CURTAIN_HOLD_MS + CURTAIN_OPEN_MS));
+    expect(reveal).toBeVisible();
     await act(async () => {
       vi.advanceTimersByTime(POSTER_REVEAL_DURATION_MS);
       await Promise.resolve();

@@ -37,11 +37,6 @@ export function HomePage({
   run,
 }: HomePageProps) {
   const movieId = nowShowing?.movie_id;
-  const collectionId = nowShowing?.collection_id;
-  const collectionHref = collectionId
-    ? `/collections/${encodeURIComponent(collectionId)}?from=now-showing`
-    : null;
-
   const releaseYear = nowShowing?.release_date?.slice(0, 4) ?? null;
   const nowShowingTitle = formatMovieTitle(
     nowShowing?.title,
@@ -51,74 +46,48 @@ export function HomePage({
 
   return (
     <div className="space-y-14">
-      <section aria-labelledby="now-showing-title">
-        <div className="grid items-start gap-10 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)] lg:gap-feature-layout">
-          <div className="mx-auto w-full max-w-[340px]">
-            <Poster
-              path={nowShowing?.poster_path}
-              title={nowShowingTitle || "No movie selected"}
-              large
-            />
-          </div>
+      <section aria-labelledby="now-showing-title" className="feature">
+        {movieId && <p className="feature-billing">Feature Presentation</p>}
+        <div className="feature-poster">
+          <Poster
+            path={nowShowing?.poster_path}
+            title={nowShowingTitle || "No movie selected"}
+            large
+          />
+        </div>
 
-          <div className="min-w-0 pt-1 sm:pt-4 lg:pt-10">
-            <div className="feature-title-container w-full">
-              <h1
-                className="feature-title font-heading font-medium tracking-heading text-text-primary"
-                id="now-showing-title"
-                style={
-                  {
-                    "--movie-title-length": titleLength,
-                    "--movie-title-size": `${360 / titleLength}cqi`,
-                  } as CSSProperties
-                }
-              >
-                {movieId ? (
-                  <AppLink
-                    aria-label={`${nowShowingTitle}${releaseYear ? ` (${releaseYear})` : ""}`}
-                    href={`/movies/${encodeURIComponent(movieId)}?from=now-showing`}
-                    onNavigate={onNavigate}
-                  >
-                    {nowShowingTitle}
-                  </AppLink>
-                ) : (
-                  "No Movie Selected"
-                )}
-              </h1>
-            </div>
-
-            {movieId && (
-              <>
-                <FeatureFacts movie={nowShowing} />
-                <FeatureCredits movie={nowShowing} />
-              </>
-            )}
-
-            {movieId && (
-              <div className="flex w-full flex-wrap items-baseline justify-between gap-4 pt-5">
-                {nowShowing?.collection_name && collectionHref ? (
-                  <AppLink href={collectionHref} onNavigate={onNavigate}>
-                    <Badge>{nowShowing.collection_name}</Badge>
-                  </AppLink>
-                ) : (
-                  <span />
-                )}
+        <div className="flex min-w-0 flex-col">
+          <div className="feature-title-container w-full">
+            <h1
+              className="feature-title font-heading font-medium text-ivory"
+              id="now-showing-title"
+              style={
+                {
+                  "--movie-title-size": `${360 / titleLength}cqi`,
+                } as CSSProperties
+              }
+            >
+              {movieId ? (
                 <AppLink
-                  className="ml-auto"
-                  size="sm"
-                  variant="accent"
+                  aria-label={`${nowShowingTitle}${releaseYear ? ` (${releaseYear})` : ""}`}
                   href={`/movies/${encodeURIComponent(movieId)}?from=now-showing`}
                   onNavigate={onNavigate}
                 >
-                  Movie Details →
+                  {nowShowingTitle}
                 </AppLink>
-              </div>
-            )}
+              ) : (
+                "No Movie Selected"
+              )}
+            </h1>
+          </div>
 
+          {movieId && <FeatureFacts movie={nowShowing} />}
+
+          <div className="lg:order-last">
             {nowShowing?.rating_score != null && (
               <div
                 aria-label={`Rating: ${nowShowing.rating_score} ${nowShowing.rating_phrase ?? ""}`}
-                className="rating-surface mt-7 flex w-full max-w-sm items-baseline gap-4 border px-5 py-4"
+                className="rating-surface mt-6 flex w-full max-w-sm items-baseline gap-4 border px-5 py-4 wrap-anywhere max-sm:mx-auto"
               >
                 <strong className="text-2xl font-semibold text-highlight-soft">
                   {nowShowing.rating_score}
@@ -138,11 +107,14 @@ export function HomePage({
               roll={roll}
               run={run}
             />
-
-            {canMutate && nowShowing?.audit && (
-              <FeatureAudit audit={nowShowing.audit} />
-            )}
           </div>
+          {nowShowing && (
+            <FeatureDetails
+              movie={nowShowing}
+              canMutate={canMutate}
+              onNavigate={onNavigate}
+            />
+          )}
         </div>
       </section>
 
@@ -151,33 +123,68 @@ export function HomePage({
   );
 }
 
+function FeatureDetails({
+  movie,
+  canMutate,
+  onNavigate,
+}: {
+  movie: NowShowing;
+  canMutate: boolean;
+  onNavigate: Navigate;
+}) {
+  const movieId = movie.movie_id;
+  if (!movieId) return null;
+  const collectionId = movie.collection_id;
+  const collectionHref = collectionId
+    ? `/collections/${encodeURIComponent(collectionId)}?from=now-showing`
+    : null;
+
+  return (
+    <div className="min-w-0 wrap-anywhere">
+      <FeatureCredits movie={movie} />
+      <div className="feature-links">
+        {movie.added_at && (
+          <span className="max-sm:w-full">
+            Added {formatDate(movie.added_at)}
+          </span>
+        )}
+        {movie.collection_name && collectionHref && (
+          <AppLink href={collectionHref} onNavigate={onNavigate}>
+            <Badge>{movie.collection_name}</Badge>
+          </AppLink>
+        )}
+        <AppLink
+          className="sm:ml-auto"
+          size="sm"
+          variant="accent"
+          href={`/movies/${encodeURIComponent(movieId)}?from=now-showing`}
+          onNavigate={onNavigate}
+        >
+          Movie Details →
+        </AppLink>
+        {canMutate && movie.audit && <FeatureAudit audit={movie.audit} />}
+      </div>
+    </div>
+  );
+}
+
 function FeatureFacts({ movie }: { movie: NowShowing }) {
   const releaseYear = movie.release_date?.slice(0, 4) ?? null;
   const runtime = movie.version_runtime ?? movie.runtime_minutes ?? null;
+  if (!releaseYear && runtime === null) return null;
+
   return (
     <dl className="feature-metadata">
       {releaseYear && (
         <div>
-          <dt className="ui-label text-text-muted">Release</dt>
-          <dd className="metadata-value mt-2 text-text-secondary">
-            {releaseYear}
-          </dd>
+          <dt className="sr-only">Release</dt>
+          <dd>{releaseYear}</dd>
         </div>
       )}
       {runtime !== null && (
         <div>
-          <dt className="ui-label text-text-muted">Runtime</dt>
-          <dd className="metadata-value mt-2 text-text-secondary">
-            {formatRuntime(runtime)}
-          </dd>
-        </div>
-      )}
-      {movie.added_at && (
-        <div>
-          <dt className="ui-label text-text-muted">Added</dt>
-          <dd className="metadata-value mt-2 text-text-secondary">
-            {formatDate(movie.added_at)}
-          </dd>
+          <dt className="sr-only">Runtime</dt>
+          <dd>{formatRuntime(runtime)}</dd>
         </div>
       )}
     </dl>
@@ -199,16 +206,16 @@ function FeatureCredits({ movie }: { movie: NowShowing }) {
     >
       {directors.length > 0 && (
         <div>
-          <dt className="ui-label text-text-muted">Directed by</dt>
-          <dd className="metadata-value mt-2 text-text-secondary">
+          <dt className="ui-label text-billing">Directed by</dt>
+          <dd className="metadata-value mt-1 text-text-secondary">
             {directors.map((person) => person.name).join(", ")}
           </dd>
         </div>
       )}
       {cast.length > 0 && (
         <div>
-          <dt className="ui-label text-text-muted">Starring</dt>
-          <dd className="metadata-value mt-2 text-text-secondary">
+          <dt className="ui-label text-billing">Starring</dt>
+          <dd className="metadata-value mt-1 text-text-secondary">
             {cast.map((person) => person.name).join(", ")}
           </dd>
         </div>
@@ -230,7 +237,7 @@ function FeatureActions({
   const isWatched = nowShowing?.rating_score != null;
   if (!canMutate) {
     return (
-      <div className="mt-7">
+      <div className="mt-7 max-sm:text-center">
         <Button onClick={onLogin} variant="secondary">
           {isWatched || !movieId
             ? "Sign In to Roll What’s Next"
@@ -246,7 +253,7 @@ function FeatureActions({
   const canContinue =
     isWatched && nowShowing?.collection_id && hasNextCollectionMovie;
   return (
-    <div className="mt-7 flex flex-wrap gap-3">
+    <div className="mt-7 flex flex-wrap gap-3 max-sm:justify-center">
       {canContinue && (
         <Button onClick={() => void run(() => api.next())} disabled={busy}>
           <ArrowDown size={16} />
@@ -272,7 +279,7 @@ function FeatureActions({
 function FeatureAudit({ audit }: { audit: NonNullable<NowShowing["audit"]> }) {
   return (
     <AuditDetails
-      className="mt-6"
+      className="contents"
       entries={[
         {
           attribution: audit.rolled,
@@ -321,7 +328,7 @@ function RatingForm({
 
   return (
     <form
-      className="rating-surface mt-7 grid w-full border sm:grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(230px,1.2fr)_minmax(180px,0.9fr)_auto]"
+      className="rating-surface mt-5 grid w-full border sm:mt-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -337,10 +344,10 @@ function RatingForm({
         );
       }}
     >
-      <div className="border-b border-highlight/15 p-4 sm:col-span-2 lg:col-span-1 lg:border-r lg:border-b-0">
+      <div className="px-5 pt-4 pb-2 lg:pb-4">
         <RatingSlider disabled={busy} onChange={setScore} value={score} />
       </div>
-      <div className="flex flex-col justify-center border-b border-highlight/15 p-4 sm:border-r sm:border-b-0">
+      <div className="flex min-w-0 flex-col justify-center px-5 pb-4 lg:pt-4 lg:pl-0">
         <Label className="sr-only" htmlFor={phraseId}>
           Custom rating phrase (required)
         </Label>
@@ -381,10 +388,10 @@ function HistorySection({
   return (
     <section aria-labelledby="watched-movies-title">
       <h2
-        className="mb-5 font-heading text-2xl font-medium tracking-tight text-text-primary sm:text-3xl"
+        className="mb-5 flex items-center gap-5 font-heading text-2xl font-medium tracking-tight text-ivory after:h-px after:flex-1 after:bg-linear-to-r after:from-highlight/40 after:to-transparent sm:text-3xl"
         id="watched-movies-title"
       >
-        Watched Movies
+        Previously Shown
       </h2>
       {movies.length > 0 ? (
         <div className="grid auto-rows-fr gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -420,7 +427,7 @@ function HistoryCard({
           <div className="w-[72px] shrink-0">
             <Poster path={movie.poster_path} title={title} />
           </div>
-          <div className="min-w-0 pt-1">
+          <div className="min-w-0 pt-1 wrap-anywhere">
             <h3 className="font-heading text-lg leading-tight font-semibold text-text-primary">
               {title}
             </h3>

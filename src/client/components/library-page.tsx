@@ -138,13 +138,13 @@ export function LibraryPage({
   const totalPages = data?.pagination.totalPages ?? 1;
 
   return (
-    <div>
-      <div className="mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+    <div className="library">
+      <div className="mb-5 flex flex-col justify-between gap-5 sm:mb-8 sm:flex-row sm:items-end">
         <div>
           <h1 className="font-heading text-3xl leading-none font-medium tracking-heading text-text-primary sm:text-4xl">
             Library
           </h1>
-          <p className="mt-3 text-sm text-text-muted">
+          <p className="mt-3 text-sm text-billing">
             {data
               ? `${data.counts.unwatched} unwatched out of ${data.counts.total} movies`
               : "Loading Library…"}
@@ -175,7 +175,7 @@ export function LibraryPage({
       )}
 
       <Card aria-busy={refreshing} className="overflow-hidden">
-        <Table className="min-w-[1050px]">
+        <Table>
           <colgroup>
             <col className="w-[220px]" />
             <col className="w-[150px]" />
@@ -220,8 +220,14 @@ export function LibraryPage({
                       </AppLink>
                     ) : null}
                   </TableCell>
-                  <TableCell>{formatDate(movie.release_date)}</TableCell>
-                  <TableCell>{formatDate(movie.added_at)}</TableCell>
+                  <TableCell data-column="date">
+                    <span className="hidden">Released </span>
+                    {formatDate(movie.release_date)}
+                  </TableCell>
+                  <TableCell data-column="date">
+                    <span className="hidden">Added </span>
+                    {formatDate(movie.added_at)}
+                  </TableCell>
                   <TableCell variant="wrap">
                     {movie.rating_score !== null ? (
                       <span className="text-highlight-soft">
@@ -229,11 +235,11 @@ export function LibraryPage({
                       </span>
                     ) : null}
                   </TableCell>
-                  <TableCell>
+                  <TableCell data-column="links">
                     <MovieLinks movie={movie} />
                   </TableCell>
                   {canMutate && (
-                    <TableCell>
+                    <TableCell data-column="actions">
                       <Button
                         onClick={() => onEdit(movie)}
                         size="compact"

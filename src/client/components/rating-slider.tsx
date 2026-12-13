@@ -33,7 +33,7 @@ export function RatingSlider({
       </Slider>
       <div
         aria-hidden="true"
-        className="flex justify-between text-xs font-medium text-text-muted"
+        className="flex justify-between text-xs font-medium text-text-secondary"
       >
         <span>0</span>
         <span>1</span>

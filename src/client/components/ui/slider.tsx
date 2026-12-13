@@ -16,7 +16,7 @@ export function Slider({
       <SliderPrimitive.Control className="relative mx-2 mt-2 flex h-8 cursor-pointer touch-none items-center select-none data-disabled:cursor-not-allowed data-disabled:opacity-50">
         <SliderPrimitive.Track
           data-slot="slider-track"
-          className="relative h-1 w-full rounded-full bg-border-subtle"
+          className="relative h-1 w-full rounded-full bg-text-muted/75"
         >
           <SliderPrimitive.Indicator
             data-slot="slider-range"
