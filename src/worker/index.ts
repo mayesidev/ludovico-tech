@@ -66,6 +66,13 @@ export const createApp = () => {
     );
   });
 
+  api.get("/credits", (c) =>
+    c.json({
+      description: c.env.CREDITS_DESCRIPTION,
+      version: c.env.APP_VERSION ?? "unversioned",
+    }),
+  );
+
   registerAuthRoutes(api);
   registerMovieRoutes(api);
   registerRotationRoutes(api);

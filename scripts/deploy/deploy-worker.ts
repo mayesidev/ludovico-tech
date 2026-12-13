@@ -23,6 +23,7 @@ export function workerSettings(target: unknown) {
     "databaseName",
     "databaseId",
     "environment",
+    "creditsDescription",
   ];
   if (
     !target ||
@@ -30,10 +31,16 @@ export function workerSettings(target: unknown) {
     Object.keys(target).some((key) => !fields.includes(key))
   )
     throw new Error(
-      "Expected worker, domain, databaseName, databaseId and environment",
+      "Expected worker, domain, databaseName, databaseId, environment and optional creditsDescription",
     );
-  const { worker, domain, databaseName, databaseId, environment } =
-    target as Record<string, unknown>;
+  const {
+    worker,
+    domain,
+    databaseName,
+    databaseId,
+    environment,
+    creditsDescription,
+  } = target as Record<string, unknown>;
   if (
     typeof worker !== "string" ||
     !/^[a-z0-9][a-z0-9-]{0,62}$/.test(worker) ||
@@ -50,6 +57,19 @@ export function workerSettings(target: unknown) {
       "Invalid Worker, domain, D1 identity or hosted environment",
     );
 
+  if (
+    creditsDescription !== undefined &&
+    (!Array.isArray(creditsDescription) ||
+      !creditsDescription.length ||
+      creditsDescription.some(
+        (paragraph) => typeof paragraph !== "string" || !paragraph.trim(),
+      ))
+  ) {
+    throw new Error(
+      "creditsDescription must be a nonempty array of nonblank paragraphs",
+    );
+  }
+
   return {
     name: worker,
     domains: [domain],
@@ -60,6 +80,9 @@ export function workerSettings(target: unknown) {
       DB: { type: "d1", name: databaseName, id: databaseId },
       APP_ENV: { type: "text", value: environment },
       AUTH_MODE: { type: "text", value: "google" },
+      ...(creditsDescription && {
+        CREDITS_DESCRIPTION: { type: "json", value: creditsDescription },
+      }),
       TMDB_READ_ACCESS_TOKEN: { type: "secret" },
       GOOGLE_CLIENT_ID: { type: "secret" },
       GOOGLE_CLIENT_SECRET: { type: "secret" },

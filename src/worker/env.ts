@@ -7,6 +7,7 @@ export interface AppEnv {
     APP_ENV?: string;
     AUTH_MODE?: string;
     APP_VERSION?: string;
+    CREDITS_DESCRIPTION?: string[];
     GIT_SHA?: string;
     MAINTENANCE_MODE?: string;
     GOOGLE_CLIENT_ID?: string;

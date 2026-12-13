@@ -3,5 +3,8 @@
   "domain": "movies.example.com",
   "databaseName": "club-catalog",
   "databaseId": "00000000-0000-4000-8000-000000000002",
-  "environment": "production"
+  "environment": "production",
+  "creditsDescription": [
+    "Our movie club takes turns adding films to the watchlist."
+  ]
 }

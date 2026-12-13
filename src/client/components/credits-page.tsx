@@ -1,18 +1,18 @@
 import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, type CreditsResponse } from "../api";
 import tmdbLogo from "../assets/tmdb-logo.svg";
 import { Link } from "./ui/link";
 
 export function CreditsPage() {
-  const [version, setVersion] = useState<string | null>(null);
+  const [credits, setCredits] = useState<CreditsResponse | null>(null);
 
   useEffect(() => {
     let active = true;
     void api
-      .health()
-      .then((health) => {
-        if (active) setVersion(health.version);
+      .credits()
+      .then((data) => {
+        if (active) setCredits(data);
       })
       .catch(() => undefined);
     return () => {
@@ -31,35 +31,25 @@ export function CreditsPage() {
       </header>
 
       <div className="mx-auto mt-10 max-w-5xl space-y-10 sm:mt-12 sm:space-y-12">
-        <section aria-labelledby="credits-background">
-          <h2
-            className="text-center font-heading text-2xl leading-none font-medium tracking-tight text-text-primary"
-            id="credits-background"
-          >
-            Background
-          </h2>
-          <div className="mt-5 grid gap-5 md:grid-cols-3 md:gap-8">
-            <p className="text-center text-base leading-7 font-normal text-text-secondary">
-              Ludovico Tech is a shared movie watchlist for a group of friends
-              with more recommendations than movie nights. It grew from the
-              group repeatedly asking one friend, “You haven&apos;t seen that?!”
-              into a long-running, RiffTrax-esque pop-culture re-education
-              program.
-            </p>
-            <p className="text-center text-base leading-7 font-normal text-text-secondary">
-              The group maintains the list and randomly chooses what to watch
-              next to keep things fair and interesting. After each movie, that
-              one friend has to rate it with a contextual reference to check it
-              off the list before another can be chosen.
-            </p>
-            <p className="text-center text-base leading-7 font-normal text-text-secondary">
-              The name is a tongue-in-cheek nod to the Ludovico Technique in{" "}
-              <cite>A Clockwork Orange</cite>. After all, while the group tries
-              to make movie nights enjoyable for everyone, that one friend{" "}
-              <em>is</em> still being forced to watch a lot of movies...
-            </p>
-          </div>
-        </section>
+        {credits && (
+          <section aria-labelledby="credits-background">
+            <h2
+              className="text-center font-heading text-2xl leading-none font-medium tracking-tight text-text-primary"
+              id="credits-background"
+            >
+              Background
+            </h2>
+            <div className="mt-5 grid gap-5 text-center text-base leading-7 font-normal text-text-secondary md:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] md:gap-8 [&>p]:mx-auto [&>p]:max-w-2xl">
+              {credits.description ? (
+                credits.description.map((paragraph, index) => (
+                  <p key={`${index}-${paragraph}`}>{paragraph}</p>
+                ))
+              ) : (
+                <DefaultDescription />
+              )}
+            </div>
+          </section>
+        )}
 
         <section aria-labelledby="credits-production">
           <h2
@@ -72,7 +62,7 @@ export function CreditsPage() {
             <div>
               <dt className="text-text-muted">Version</dt>
               <dd className="mt-1 text-text-primary">
-                {version ?? "Unavailable"}
+                {credits?.version ?? "Unavailable"}
               </dd>
             </div>
             <div>
@@ -134,5 +124,30 @@ export function CreditsPage() {
         </section>
       </div>
     </article>
+  );
+}
+
+function DefaultDescription() {
+  return (
+    <>
+      <p>
+        Ludovico Tech is a shared movie watchlist for a group of friends with
+        more recommendations than movie nights. It grew from the group
+        repeatedly asking one friend, “You haven&apos;t seen that?!” into a
+        long-running, RiffTrax-esque pop-culture re-education program.
+      </p>
+      <p>
+        The group maintains the list and randomly chooses what to watch next to
+        keep things fair and interesting. After each movie, that one friend has
+        to rate it with a contextual reference to check it off the list before
+        another can be chosen.
+      </p>
+      <p>
+        The name is a tongue-in-cheek nod to the Ludovico Technique in{" "}
+        <cite>A Clockwork Orange</cite>. After all, while the group tries to
+        make movie nights enjoyable for everyone, that one friend <em>is</em>{" "}
+        still being forced to watch a lot of movies...
+      </p>
+    </>
   );
 }
