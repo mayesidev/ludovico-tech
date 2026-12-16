@@ -54,8 +54,9 @@ application build is required.
 
 For [managed deployments](deployments/), select a published tag with a
 verified Worker package in GitHub Actions. Source-only releases cannot be
-deployed. See the [managed deployment guide](docs/managed-deployments.md)
-to register a target, rehearse a deployment or replace a database.
+deployed. When replacing a managed database, verify its name and UUID in
+Cloudflare before updating both the target JSON and
+[`deployments/managed.json`](deployments/managed.json).
 
 If publication fails after tagging, rerun the failed **Release** job while
 the original CI artifact is available. Leave the tag and draft in place.
