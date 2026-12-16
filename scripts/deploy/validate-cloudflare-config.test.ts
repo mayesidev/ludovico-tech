@@ -148,7 +148,7 @@ describe("Cloudflare environment isolation validation", () => {
       if (target !== "staging" && target !== "production") return worker;
       const other = target === "staging" ? "production" : "staging";
       const DB = bindings.d1({
-        name: worker.name,
+        name: deploymentWorkers[target].databaseName,
         id: deploymentWorkers[other].databaseId,
       });
       return { ...worker, env: { ...worker.env, DB } };
@@ -163,7 +163,10 @@ describe("Cloudflare environment isolation validation", () => {
     const config = withWorker("staging", (worker) => {
       worker.env = {
         ...worker.env,
-        DB: bindings.d1({ name: worker.name, id: "wrong-id" }),
+        DB: bindings.d1({
+          name: deploymentWorkers.staging.databaseName,
+          id: "wrong-id",
+        }),
       };
     });
 

@@ -1,19 +1,23 @@
+import { readFileSync } from "node:fs";
 import cloudflareConfig from "../../cloudflare.config.ts";
-import familyBonding from "../../deployments/production-family-bonding.json" with { type: "json" };
-import production from "../../deployments/production.json" with { type: "json" };
-import staging from "../../deployments/staging.json" with { type: "json" };
 import { workerSettings } from "./deploy-worker.ts";
+import { targetNames, type DeploymentTarget } from "./managed-targets.ts";
 
-export const managedTargets = {
-  staging,
-  production,
-  "production-family-bonding": familyBonding,
-};
+export {
+  isDeploymentTarget,
+  type DeploymentTarget,
+} from "./managed-targets.ts";
 
-export type DeploymentTarget = keyof typeof managedTargets;
+// Keep the inputs checked during validation and used for deployment identical.
+const targets = new Map(
+  targetNames.map((target) => {
+    const file = new URL(`../../deployments/${target}.json`, import.meta.url);
+    return [target, JSON.parse(readFileSync(file, "utf8")) as unknown] as const;
+  }),
+);
 
-export function isDeploymentTarget(target: string): target is DeploymentTarget {
-  return Object.hasOwn(managedTargets, target);
+export function managedSettings(target: DeploymentTarget) {
+  return workerSettings(targets.get(target));
 }
 
 export function managedWorker(target: "development" | DeploymentTarget) {
@@ -21,6 +25,6 @@ export function managedWorker(target: "development" | DeploymentTarget) {
     return cloudflareConfig({ mode: "dev", isPreview: false }).worker;
   return {
     ...cloudflareConfig({ mode: "production", isPreview: false }).worker,
-    ...workerSettings(managedTargets[target]),
+    ...managedSettings(target),
   };
 }
