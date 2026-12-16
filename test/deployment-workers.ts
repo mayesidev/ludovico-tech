@@ -1,5 +1,5 @@
 import {
-  managedTargets,
+  managedSettings,
   type DeploymentTarget,
 } from "../scripts/deploy/managed-config";
 
@@ -21,11 +21,12 @@ export const portableWorker = () => ({
 });
 
 const hostedWorker = (target: DeploymentTarget) => {
-  const { worker, databaseId, domain } = managedTargets[target];
+  const { name, env, domains } = managedSettings(target);
   return {
-    name: worker,
-    databaseId,
-    domain,
+    name,
+    databaseId: env.DB.id,
+    databaseName: env.DB.name,
+    domain: domains[0],
   };
 };
 

@@ -73,8 +73,7 @@ jobs:
 
       - name: Configure the packaged Worker and select D1
         run: |
-          database_id="$(node scripts/deploy/managed-worker.ts configure production)"
-          printf 'DEPLOYMENT_DATABASE_ID=%s\n' "$database_id" >> "$GITHUB_ENV"
+          node scripts/deploy/managed-worker.ts configure production --github-env >> "$GITHUB_ENV"
 
       - name: Prepare production deployment secrets
         env:
@@ -195,7 +194,7 @@ jobs:
           if [ -f "$RELEASE_DIR/migrations/0029_collection_name_backfill.sql" ]; then
             pnpm backfill:collection-names -- \
               --environment production \
-              --database ludovico-tech-production --execute
+              --database "$DEPLOYMENT_DATABASE_NAME" --execute
           fi
 
       - name: Confirm production refresh remains idle

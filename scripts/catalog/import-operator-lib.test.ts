@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import production from "../../deployments/production.json" with { type: "json" };
 import { createCatalogDatabase } from "../../test/catalog-database";
 import { deploymentWorkers } from "../../test/deployment-workers";
 import { d1OperatorScript } from "../d1/d1-operator";
@@ -133,7 +134,7 @@ describe("catalog import execution", () => {
     const mock = vi.spyOn(managed, "managedWorker").mockReturnValue({
       ...managed.managedWorker("production"),
       ...workerSettings({
-        ...managed.managedTargets.production,
+        ...production,
         databaseId: deploymentWorkers.staging.databaseId,
       }),
     });

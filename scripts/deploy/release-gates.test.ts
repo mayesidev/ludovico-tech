@@ -161,13 +161,13 @@ describe("deployment database selection", () => {
 
   it.each(Object.entries(deploymentWorkers))(
     "accepts only the configured database for %s",
-    (target, { name, databaseId }) => {
-      const valid = buildConfig(name, name, databaseId);
+    (target, { name, databaseId, databaseName }) => {
+      const valid = buildConfig(name, databaseName, databaseId);
       expect(deploymentDatabaseId(valid, target)).toBe(databaseId);
       const other = target === "production" ? "staging" : "production";
       const swapped = buildConfig(
         name,
-        name,
+        databaseName,
         deploymentWorkers[other].databaseId,
       );
       expect(() => deploymentDatabaseId(swapped, target)).toThrow(
