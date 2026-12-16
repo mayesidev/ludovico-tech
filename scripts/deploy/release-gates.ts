@@ -12,7 +12,8 @@ import {
 } from "../d1/d1-gates.ts";
 
 const releaseTagPattern = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const gitShaPattern = /^[0-9a-f]{40}$/;
+export const isGitSha = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
 const deploymentTargets = {
   "production-family-bonding": {
     databaseId: "254e9677-810f-412c-b941-1052ca80cb50",
@@ -102,7 +103,7 @@ export const validateDeploymentTarget = (
   const target = deploymentTarget(expectedTarget);
   const url = deploymentBaseUrl(baseUrl);
   if (!isReleaseTag(releaseTag)) throw new Error("Release tag is invalid");
-  if (!gitShaPattern.test(gitSha)) throw new Error("Commit SHA is invalid");
+  if (!isGitSha(gitSha)) throw new Error("Commit SHA is invalid");
   if (url.origin !== target.origin) {
     throw new Error("Deployment origin does not match the target");
   }
@@ -323,7 +324,7 @@ export const verifyDeployment = async (
         health.ok !== true ||
         health.environment !== expectedRuntimeEnvironment ||
         health.version !== releaseTag ||
-        health.commit !== gitSha
+        (health.commit !== undefined && health.commit !== gitSha)
       ) {
         throw new Error("Deployment health metadata does not match release");
       }
@@ -398,7 +399,7 @@ export const verifyMaintenanceDeployment = async (
         health.maintenance !== true ||
         health.environment !== expectedRuntimeEnvironment ||
         health.version !== releaseTag ||
-        health.commit !== gitSha
+        (health.commit !== undefined && health.commit !== gitSha)
       ) {
         throw new Error(
           "Maintenance deployment metadata does not match release",

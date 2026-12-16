@@ -138,7 +138,6 @@ export interface HealthState {
   ok: boolean;
   environment: string;
   version: string;
-  commit: string;
 }
 
 export interface TmdbRefreshItem {

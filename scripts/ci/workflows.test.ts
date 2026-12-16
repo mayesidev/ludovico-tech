@@ -331,6 +331,9 @@ describe("security audits", () => {
       expect(job["continue-on-error"]).toBeFalsy();
       using workspace = mkdtempDisposableSync(join(tmpdir(), "audit-"));
       const auditedLockfile = join(workspace.path, "audited-lockfile");
+      const summary = join(workspace.path, "summary");
+      const releaseSha = "a".repeat(40);
+      writeFileSync(summary, "");
       writeFileSync(join(workspace.path, "pnpm-lock.yaml"), "main");
       const result = runShell(
         `
@@ -352,15 +355,18 @@ describe("security audits", () => {
           AUDITED_LOCKFILE: auditedLockfile,
           AUDIT_STATUS: String(status),
           EXPECTED_TARGET: target,
-          RELEASE_SHA: "a".repeat(40),
+          RELEASE_SHA: releaseSha,
           RUNNER_TEMP: workspace.path,
           GITHUB_WORKSPACE: workspace.path,
-          GITHUB_STEP_SUMMARY: join(workspace.path, "summary"),
+          GITHUB_STEP_SUMMARY: summary,
           TARGET: audit.env?.TARGET ? evaluate(audit.env.TARGET, context) : "",
         },
         workspace.path,
       );
       expect(result.status).toBe(status);
+      expect(
+        result.stdout + result.stderr + readFileSync(summary, "utf8"),
+      ).not.toContain(releaseSha);
       expect(readFileSync(auditedLockfile, "utf8").trim()).toBe(
         target === "main" ? "main" : "released",
       );

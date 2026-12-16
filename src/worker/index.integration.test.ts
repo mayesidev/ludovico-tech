@@ -23,14 +23,12 @@ describe("Ludovico Tech Worker routes", () => {
       ok: boolean;
       environment: string;
       version: string;
-      commit: string;
     }>();
     expect(health.status).toBe(200);
     expect(healthBody).toEqual({
       ok: true,
       environment: "development",
       version: "unversioned",
-      commit: "unknown",
     });
 
     const catalog = await request("/api/library");

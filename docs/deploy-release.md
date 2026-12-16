@@ -39,6 +39,10 @@ Both profiles use Google sign-in. Never put secrets in the target file.
 Use a fresh extraction for each target. Before proceeding, compare the printed
 UUID and the dry-run bindings with the intended database in Cloudflare.
 
+The public health endpoint and Credits page report the release version.
+For an exact revision check, compare the active Worker's `GIT_SHA` binding
+in Cloudflare with the verified archive's `commit` file.
+
 ```sh
 database_id=$(node deploy-worker.mjs configure ../target.json)
 printf 'D1: %s\n' "$database_id"
@@ -74,7 +78,7 @@ node deploy-worker.mjs deploy ../target.json --tag "$tag" --secrets-file ../secr
 ```
 
 Confirm that `/api/health` returns HTTP 503 with `maintenance: true` and the
-expected version and commit. Wait until the refresh lease is null, then save
+expected release version. Wait until the refresh lease is null, then save
 the recovery bookmark before changing D1.
 
 ```sh
@@ -93,7 +97,7 @@ node deploy-worker.mjs backfill ../target.json --execute "$database_id"
 ```
 
 After the backfill confirms completion, activate the same package. Check that
-`/api/health` now returns HTTP 200 with the expected version and commit.
+`/api/health` now returns HTTP 200 with the expected release version.
 
 ```sh
 node deploy-worker.mjs deploy ../target.json --tag "$tag" --secrets-file ../secrets.json

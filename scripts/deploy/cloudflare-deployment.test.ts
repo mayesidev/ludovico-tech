@@ -104,7 +104,6 @@ const fixture = (scenario: Scenario = scenarios[0]) => {
           Response.json(
             path === "/api/health"
               ? {
-                  commit: gitSha,
                   environment: scenario.runtime,
                   maintenance: true,
                   ok: false,
@@ -122,7 +121,6 @@ const fixture = (scenario: Scenario = scenarios[0]) => {
         Response.json(
           path === "/api/health"
             ? {
-                commit: gitSha,
                 environment: scenario.runtime,
                 ok: true,
                 version: "v13.0.0",
@@ -507,14 +505,13 @@ describe("authenticated runtime verification and connection lifecycle", () => {
     "fails and cleans up when the $target $phase runtime has stale metadata",
     async (scenario) => {
       const f = fixture(scenario);
-      f.fetch.mockImplementation(() =>
-        Promise.resolve(
-          Response.json(
-            { commit: "b".repeat(40) },
-            { headers: { "X-Ludovico-Worker-Version": versionId } },
-          ),
-        ),
-      );
+      const original = f.fetch.getMockImplementation()!;
+      f.fetch.mockImplementation(async (url, init) => {
+        const response = await original(url, init);
+        if (!url.includes("/api/health")) return response;
+        const health = await response.json<Record<string, unknown>>();
+        return Response.json({ ...health, version: "v12.0.0" }, response);
+      });
       await expect(f.verify(2)).rejects.toThrow(verificationErrors.runtime);
       expect(f.fetch).toHaveBeenCalledTimes(2);
       expect(f.sleep).toHaveBeenCalledExactlyOnceWith(5_000);
