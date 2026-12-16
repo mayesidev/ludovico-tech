@@ -39,10 +39,6 @@ Both profiles use Google sign-in. Never put secrets in the target file.
 Use a fresh extraction for each target. Before proceeding, compare the printed
 UUID and the dry-run bindings with the intended database in Cloudflare.
 
-The public health endpoint and Credits page report the release version.
-For an exact revision check, compare the active Worker's `GIT_SHA` binding
-in Cloudflare with the verified archive's `commit` file.
-
 ```sh
 database_id=$(node deploy-worker.mjs configure ../target.json)
 printf 'D1: %s\n' "$database_id"
