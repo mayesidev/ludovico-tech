@@ -1,0 +1,26 @@
+{
+  "staging": {
+    "worker": "ludovico-tech-staging",
+    "domain": "staging.ludovicotech.com",
+    "databaseName": "ludovico-tech-staging",
+    "databaseId": "52c09893-fe99-4629-9150-ab642540171a",
+    "environment": "staging",
+    "bootstrap": false
+  },
+  "production": {
+    "worker": "ludovico-tech-production",
+    "domain": "ludovicotech.com",
+    "databaseName": "ludovico-tech-production",
+    "databaseId": "a93c4d94-63a6-48fd-8ce0-3e9cc8dd8987",
+    "environment": "production",
+    "bootstrap": false
+  },
+  "production-family-bonding": {
+    "worker": "ludovico-tech-production-family-bonding",
+    "domain": "familybonding.ludovicotech.com",
+    "databaseName": "ludovico-tech-production-family-bonding",
+    "databaseId": "254e9677-810f-412c-b941-1052ca80cb50",
+    "environment": "production",
+    "bootstrap": true
+  }
+}

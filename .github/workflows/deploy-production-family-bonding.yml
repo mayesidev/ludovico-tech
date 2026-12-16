@@ -81,8 +81,7 @@ jobs:
 
       - name: Configure the packaged Worker and select D1
         run: |
-          database_id="$(node scripts/deploy/managed-worker.ts configure production-family-bonding)"
-          printf 'DEPLOYMENT_DATABASE_ID=%s\n' "$database_id" >> "$GITHUB_ENV"
+          node scripts/deploy/managed-worker.ts configure production-family-bonding --github-env >> "$GITHUB_ENV"
 
       - name: Prepare Family Bonding deployment secrets
         env:
@@ -206,7 +205,7 @@ jobs:
           if [ -f "$RELEASE_DIR/migrations/0029_collection_name_backfill.sql" ]; then
             pnpm backfill:collection-names -- \
               --environment production-family-bonding \
-              --database ludovico-tech-production-family-bonding --execute
+              --database "$DEPLOYMENT_DATABASE_NAME" --execute
           fi
 
       - name: Disable refresh for initial preparation

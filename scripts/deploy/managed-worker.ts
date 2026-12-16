@@ -1,12 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import {
-  configFile,
-  configureWorker,
-  deployWorker,
-  workerSettings,
-} from "./deploy-worker.ts";
-import { isDeploymentTarget, managedTargets } from "./managed-config.ts";
+import { configFile, configureWorker, deployWorker } from "./deploy-worker.ts";
+import { isDeploymentTarget, managedSettings } from "./managed-config.ts";
 import { deploymentDatabaseId, isReleaseTag } from "./release-gates.ts";
 import { validateCloudflareConfig } from "./validate-cloudflare-config-lib.ts";
 
@@ -19,15 +14,22 @@ const {
 if (!directory || !isDeploymentTarget(target))
   throw new Error("Invalid managed deployment target");
 validateCloudflareConfig();
-const settings = workerSettings(managedTargets[target]);
+const settings = managedSettings(target);
 const configuredDatabase = () =>
   deploymentDatabaseId(
     readFileSync(join(directory, configFile), "utf8"),
     target,
   );
-if (command === "configure" && !args.length) {
+if (
+  command === "configure" &&
+  (!args.length || (args.length === 1 && args[0] === "--github-env"))
+) {
   configureWorker(directory, settings);
-  console.log(configuredDatabase());
+  const databaseId = configuredDatabase();
+  if (args.length) {
+    console.log(`DEPLOYMENT_DATABASE_ID=${databaseId}`);
+    console.log(`DEPLOYMENT_DATABASE_NAME=${settings.env.DB.name}`);
+  } else console.log(databaseId);
 } else if (command === "deploy" && tag && isReleaseTag(tag)) {
   if (
     sha !== readFileSync(join(directory, "commit"), "utf8").trim() ||
