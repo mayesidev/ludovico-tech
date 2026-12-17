@@ -149,29 +149,28 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
           RELEASE_TAG: v0.0.0
         run: |
-          for target in staging production production-family-bonding; do
+          targets="$(node scripts/deploy/validate-cloudflare-config.ts --list)"
+          while IFS= read -r target; do
             export RELEASE_DIR="$RUNNER_TEMP/verify-$target"
             bash scripts/release/release-bundle.sh unpack \
               "$RUNNER_TEMP/ludovico-tech-worker.tar.gz" "$RELEASE_DIR" "$RELEASE_SHA"
             DEPLOYMENT_DATABASE_ID=$(node scripts/deploy/managed-worker.ts configure "$target")
             export DEPLOYMENT_DATABASE_ID
-            if [[ "$target" == staging ]]; then
-              node_modules/.bin/cf d1 migrations apply "$DEPLOYMENT_DATABASE_ID" --local \
-                --persist-to "$RELEASE_DIR/state" --dir "$RELEASE_DIR/migrations"
-              node scripts/ci/smoke-release-worker.ts "$RELEASE_DIR"
-            fi
             node scripts/deploy/managed-worker.ts deploy "$target" --maintenance --dry-run
             node scripts/deploy/managed-worker.ts deploy "$target" --dry-run
-          done
+          done <<< "$targets"
 
-      - name: Dry-run an independent deployment from the archive alone
+      - name: Smoke-test and dry-run an independent deployment from the archive alone
         if: needs.paths.outputs.full == 'true'
         run: |
           export PATH="$PWD/node_modules/.bin:$PATH"
           mkdir "$RUNNER_TEMP/independent"
           cd "$RUNNER_TEMP/independent"
           tar -xzf "$RUNNER_TEMP/ludovico-tech-worker.tar.gz"
-          node deploy-worker.mjs configure target.example.json
+          database_id="$(node deploy-worker.mjs configure target.example.json)"
+          cf d1 migrations apply "$database_id" --local --persist-to "$PWD/state" --dir migrations
+          node "$GITHUB_WORKSPACE/scripts/ci/smoke-release-worker.ts" "$PWD"
+          node deploy-worker.mjs deploy target.example.json --tag v0.0.0 --maintenance --dry-run
           node deploy-worker.mjs deploy target.example.json --tag v0.0.0 --dry-run
 
       - name: Audit production dependencies

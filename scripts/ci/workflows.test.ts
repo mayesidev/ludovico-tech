@@ -631,12 +631,13 @@ describe.each([
     using workspace = mkdtempDisposableSync(join(tmpdir(), "deploy-"));
     const { config, env } = configure(workspace.path);
     expect(env.DEPLOYMENT_DATABASE_ID).toBe(worker.databaseId);
+    expect(env.DEPLOYMENT_DATABASE_NAME).toBe(worker.databaseName);
     expect(JSON.parse(readFileSync(config, "utf8"))).toMatchObject({
       compatibilityDate: "2026-01-15",
       name: worker.name,
       domains: [worker.domain],
       env: {
-        DB: { id: worker.databaseId, name: worker.name },
+        DB: { id: worker.databaseId, name: worker.databaseName },
         AUTH_MODE: { value: "google" },
         APP_ENV: { value: target === "staging" ? "staging" : "production" },
       },
@@ -861,9 +862,13 @@ describe.each([
     const backfill = requiredStep(/\bbackfill:collection-names\b/);
     const [command, ...args] = failedCommandArgs(backfill, "pnpm", {
       RELEASE_DIR: process.cwd(),
+      DEPLOYMENT_DATABASE_NAME: worker.databaseName,
     });
     expect(command).toBe("backfill:collection-names");
-    expect(parseCollectionBackfillArguments(args).environment).toBe(target);
+    expect(parseCollectionBackfillArguments(args)).toMatchObject({
+      environment: target,
+      database: worker.databaseName,
+    });
   });
 
   it("restores and verifies maintenance on failure after entering maintenance", () => {

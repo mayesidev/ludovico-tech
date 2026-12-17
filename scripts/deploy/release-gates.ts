@@ -10,43 +10,15 @@ import {
   migrationNames,
   validateReleaseMigrationNames,
 } from "../d1/d1-gates.ts";
+import { deploymentTarget } from "./managed-targets.ts";
+
+export { deploymentTarget } from "./managed-targets.ts";
 
 const releaseTagPattern = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const gitShaPattern = /^[0-9a-f]{40}$/;
-const deploymentTargets = {
-  "production-family-bonding": {
-    databaseId: "254e9677-810f-412c-b941-1052ca80cb50",
-    origin: "https://familybonding.ludovicotech.com",
-    runtimeEnvironment: "production",
-    worker: "ludovico-tech-production-family-bonding",
-  },
-  production: {
-    databaseId: "a93c4d94-63a6-48fd-8ce0-3e9cc8dd8987",
-    origin: "https://ludovicotech.com",
-    runtimeEnvironment: "production",
-    worker: "ludovico-tech-production",
-  },
-  staging: {
-    databaseId: "52c09893-fe99-4629-9150-ab642540171a",
-    origin: "https://staging.ludovicotech.com",
-    runtimeEnvironment: "staging",
-    worker: "ludovico-tech-staging",
-  },
-} as const;
+
 const deploymentSmokePath =
   "/api/library?direction=asc&page=1&pageSize=25&search=&sort=title&status=all";
-
-type DeploymentTarget = keyof typeof deploymentTargets;
-
-const isDeploymentTarget = (value: string): value is DeploymentTarget =>
-  Object.hasOwn(deploymentTargets, value);
-
-export const deploymentTarget = (value: string) => {
-  if (!isDeploymentTarget(value)) {
-    throw new Error("Deployment target is invalid");
-  }
-  return deploymentTargets[value];
-};
 
 export const deploymentDatabaseId = (source: string, target: string) => {
   const expected = deploymentTarget(target);
@@ -61,7 +33,7 @@ export const deploymentDatabaseId = (source: string, target: string) => {
   if (
     config?.name !== expected.worker ||
     database?.type !== "d1" ||
-    database.name !== expected.worker ||
+    database.name !== expected.databaseName ||
     database.id !== expected.databaseId ||
     Object.values(config.env ?? {}).filter((binding) => binding?.type === "d1")
       .length !== 1
@@ -464,15 +436,15 @@ export const runReleaseGate = async (args: string[]) => {
   }
   if (command === "check-migration-compatibility") {
     const [directory, target, databaseId, mode] = values;
-    const family = target === "production-family-bonding";
+    const expected = deploymentTarget(target);
     if (
-      family
+      expected.bootstrap
         ? values.length !== 4 ||
           !["prepare", "activate", "deploy"].includes(mode)
         : values.length !== 3
     )
       return usage();
-    if (databaseId !== deploymentTarget(target).databaseId) {
+    if (databaseId !== expected.databaseId) {
       throw new Error(`D1 database ID does not match ${target}`);
     }
     checkReleaseMigrationCompatibility(
