@@ -4,19 +4,28 @@ import { api, type CreditsResponse } from "../api";
 import tmdbLogo from "../assets/tmdb-logo.svg";
 import { Link } from "./ui/link";
 
+const CREDITS_TIMEOUT_MS = 5_000;
+
 export function CreditsPage() {
   const [credits, setCredits] = useState<CreditsResponse | null>();
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setCredits(null);
+    }, CREDITS_TIMEOUT_MS);
+
     void api
-      .credits()
+      .credits(controller.signal)
       .catch(() => null)
       .then((data) => {
-        if (active) setCredits(data);
+        window.clearTimeout(timeout);
+        if (!controller.signal.aborted) setCredits(data);
       });
     return () => {
-      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
     };
   }, []);
 
