@@ -465,7 +465,6 @@ describe("deployed release verification", () => {
       .mockResolvedValueOnce(new Response("not ready", { status: 503 }))
       .mockResolvedValueOnce(
         Response.json({
-          commit: gitSha,
           environment: "staging",
           ok: true,
           version: releaseTag,
@@ -507,13 +506,11 @@ describe("deployed release verification", () => {
 
   it("allows a bounded minute for a new release to reach the stable hostname", async () => {
     const previousRelease = {
-      commit: "c".repeat(40),
       environment: "staging",
       ok: true,
       version: "v1.2.2",
     };
     const currentRelease = {
-      commit: gitSha,
       environment: "staging",
       ok: true,
       version: releaseTag,
@@ -549,7 +546,7 @@ describe("deployed release verification", () => {
     expect(fetcher).toHaveBeenCalledTimes(8);
   });
 
-  it("fails after bounded mismatches without calling a real network", async () => {
+  it("rejects conflicting commits from older releases after bounded retries", async () => {
     const fetcher = vi.fn().mockImplementation(() =>
       Promise.resolve(
         Response.json({
@@ -612,7 +609,6 @@ describe("deployed release verification", () => {
       .fn()
       .mockResolvedValueOnce(
         Response.json({
-          commit: gitSha,
           environment: "production",
           ok: true,
           version: releaseTag,
@@ -650,7 +646,6 @@ describe("maintenance release verification", () => {
       .mockResolvedValueOnce(
         Response.json(
           {
-            commit: gitSha,
             environment: "production",
             maintenance: true,
             ok: false,
@@ -690,7 +685,6 @@ describe("maintenance release verification", () => {
   it("rejects a normal or mismatched deployment", async () => {
     const fetcher = vi.fn().mockResolvedValue(
       Response.json({
-        commit: gitSha,
         environment: "production",
         ok: true,
         version: releaseTag,

@@ -5,8 +5,8 @@ const release = {
   ok: true,
   environment: "production",
   version: "v17.0.21",
-  commit: "a".repeat(40),
 };
+const commit = "a".repeat(40);
 
 describe("deployed release selection", () => {
   it.each([
@@ -16,10 +16,8 @@ describe("deployed release selection", () => {
     "uses the verified live tag for %s rather than main",
     async (target, host) => {
       vi.mocked(fetch).mockResolvedValue(Response.json(release));
-      const resolveRef = vi.fn(() => release.commit);
-      await expect(deployedRevision(target, resolveRef)).resolves.toBe(
-        release.commit,
-      );
+      const resolveRef = vi.fn(() => commit);
+      await expect(deployedRevision(target, resolveRef)).resolves.toBe(commit);
       expect(fetch).toHaveBeenCalledWith(
         new URL(`https://${host}/api/health`),
         expect.objectContaining({ cache: "no-store", redirect: "error" }),
@@ -34,14 +32,14 @@ describe("deployed release selection", () => {
     { version: "main" },
     { version: null },
     { commit: "HEAD" },
-    { commit: [release.commit] },
+    { commit: [commit] },
   ])(
     "rejects untrusted release metadata %j before invoking git",
     async (override) => {
       vi.mocked(fetch).mockResolvedValue(
         Response.json({ ...release, ...override }),
       );
-      const resolveRef = vi.fn(() => release.commit);
+      const resolveRef = vi.fn(() => commit);
       await expect(
         deployedRevision("production", resolveRef),
       ).rejects.toThrow();
@@ -49,9 +47,23 @@ describe("deployed release selection", () => {
     },
   );
 
+  it("accepts a matching commit from an older release", async () => {
+    vi.mocked(fetch).mockResolvedValue(Response.json({ ...release, commit }));
+    await expect(deployedRevision("production", () => commit)).resolves.toBe(
+      commit,
+    );
+  });
+
+  it("rejects a tag that does not resolve to a commit SHA", async () => {
+    vi.mocked(fetch).mockResolvedValue(Response.json(release));
+    await expect(deployedRevision("production", () => "HEAD")).rejects.toThrow(
+      "Invalid release tag revision",
+    );
+  });
+
   it("does not substitute main if the tag or health check is wrong", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(Response.json(release))
+      .mockResolvedValueOnce(Response.json({ ...release, commit }))
       .mockResolvedValueOnce(Response.json(release, { status: 503 }));
     const resolveRef = vi.fn(() => "c".repeat(40));
     await expect(deployedRevision("production", resolveRef)).rejects.toThrow(

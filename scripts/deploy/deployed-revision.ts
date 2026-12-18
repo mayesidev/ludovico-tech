@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { deploymentTarget, validateDeploymentTarget } from "./release-gates.ts";
+import { deploymentTarget, isGitSha, isReleaseTag } from "./release-gates.ts";
 
 const resolveCommit = (ref: string) =>
   execFileSync("git", ["rev-parse", "--verify", `${ref}^{commit}`], {
@@ -28,15 +28,18 @@ export const deployedRevision = async (
     health?.ok !== true ||
     health.environment !== runtimeEnvironment ||
     typeof health.version !== "string" ||
-    typeof health.commit !== "string"
+    !isReleaseTag(health.version) ||
+    (health.commit !== undefined && !isGitSha(health.commit))
   ) {
     throw new Error(`${target} did not identify an active release`);
   }
-  validateDeploymentTarget(origin, health.version, health.commit, target);
-  if (resolveRef(`refs/tags/${health.version}`) !== health.commit) {
+  const revision = resolveRef(`refs/tags/${health.version}`);
+  if (!isGitSha(revision)) throw new Error("Invalid release tag revision");
+  // Older Workers also report a commit. Reject conflicting release metadata.
+  if (health.commit !== undefined && health.commit !== revision) {
     throw new Error(`${target} commit does not match its release tag`);
   }
-  return health.commit;
+  return revision;
 };
 
 if (

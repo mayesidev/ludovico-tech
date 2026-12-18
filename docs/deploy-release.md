@@ -74,7 +74,7 @@ node deploy-worker.mjs deploy ../target.json --tag "$tag" --secrets-file ../secr
 ```
 
 Confirm that `/api/health` returns HTTP 503 with `maintenance: true` and the
-expected version and commit. Wait until the refresh lease is null, then save
+expected release version. Wait until the refresh lease is null, then save
 the recovery bookmark before changing D1.
 
 ```sh
@@ -93,7 +93,7 @@ node deploy-worker.mjs backfill ../target.json --execute "$database_id"
 ```
 
 After the backfill confirms completion, activate the same package. Check that
-`/api/health` now returns HTTP 200 with the expected version and commit.
+`/api/health` now returns HTTP 200 with the expected release version.
 
 ```sh
 node deploy-worker.mjs deploy ../target.json --tag "$tag" --secrets-file ../secrets.json

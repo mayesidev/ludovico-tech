@@ -6,7 +6,6 @@ import { CreditsPage } from "./credits-page";
 describe("credits page", () => {
   it("presents the project and provider credits", async () => {
     vi.spyOn(api, "health").mockResolvedValue({
-      commit: "release-commit",
       environment: "production",
       ok: true,
       version: "v1.4.1",

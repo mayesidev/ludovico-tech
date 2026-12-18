@@ -138,7 +138,6 @@ describe("production runtime configuration", () => {
     const health = await request("/api/health", bindings);
     expect(health.status).toBe(503);
     expect(await health.json()).toEqual({
-      commit: "a".repeat(40),
       environment: "production",
       maintenance: true,
       ok: false,
@@ -204,13 +203,16 @@ describe("production runtime configuration", () => {
       "/api/health",
       productionEnv({
         ...googleConfiguration,
+        APP_VERSION: "v5.0.3",
+        GIT_SHA: "a".repeat(40),
         TMDB_READ_ACCESS_TOKEN: "test-tmdb-token",
       }),
     );
     expect(ready.status).toBe(200);
-    expect(await ready.json()).toMatchObject({
+    expect(await ready.json()).toEqual({
       environment: "production",
       ok: true,
+      version: "v5.0.3",
     });
   });
 });

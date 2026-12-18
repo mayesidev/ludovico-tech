@@ -27,7 +27,6 @@ export const createApp = () => {
     }
     const config = getRuntimeConfig(c.env);
     const metadata = {
-      commit: c.env.GIT_SHA ?? "unknown",
       environment: config.environment,
       maintenance: true,
       ok: false,
@@ -62,7 +61,6 @@ export const createApp = () => {
         ok: ready,
         environment: config.environment,
         version: c.env.APP_VERSION ?? "unversioned",
-        commit: c.env.GIT_SHA ?? "unknown",
       },
       ready ? 200 : 503,
     );
