@@ -18,6 +18,11 @@
   },
   "packageRules": [
     {
+      "description": "Manage pnpm workspace overrides manually",
+      "matchFileNames": ["pnpm-workspace.yaml"],
+      "enabled": false
+    },
+    {
       "description": "Automerge stable npm patch and minor updates",
       "matchManagers": ["npm"],
       "matchDatasources": ["npm"],
