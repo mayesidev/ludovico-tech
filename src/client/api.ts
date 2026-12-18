@@ -286,8 +286,8 @@ const tmdbRefreshQueueParameters = (query: TmdbRefreshQueueQuery) =>
   });
 
 export const api = {
-  credits: async () => {
-    const data = await request<unknown>("/api/credits");
+  credits: async (signal?: AbortSignal) => {
+    const data = await request<unknown>("/api/credits", { signal });
     if (!isCreditsResponse(data)) throw new Error("Invalid credits response");
     return data;
   },

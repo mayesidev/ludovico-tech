@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CreditsPage } from "./credits-page";
 
@@ -85,6 +85,38 @@ describe("credits page", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.getByText("v1.4.1")).toBeVisible();
     expect(screen.getByRole("img", { name: "TMDB" })).toBeVisible();
+  });
+
+  it("shows shared credits when the request stalls and ignores a late response", async () => {
+    vi.useFakeTimers();
+    try {
+      const response = Promise.withResolvers<Response>();
+      vi.mocked(fetch).mockReturnValue(response.promise);
+      render(<CreditsPage />);
+      expect(screen.getByRole("status")).toHaveTextContent("Loading credits");
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(screen.getByText("Unavailable")).toBeVisible();
+      expect(
+        screen.getByRole("link", { name: "Ludovico Tech on GitHub" }),
+      ).toBeVisible();
+      expect(screen.getByRole("link", { name: "MIT License" })).toBeVisible();
+      expect(screen.getByText(/This application uses TMDB/)).toBeVisible();
+
+      await act(() => {
+        response.resolve(
+          Response.json({ version: "v1", description: ["Late story"] }),
+        );
+        return response.promise;
+      });
+      expect(
+        screen.queryByRole("region", { name: "Background" }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText("Unavailable")).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([
