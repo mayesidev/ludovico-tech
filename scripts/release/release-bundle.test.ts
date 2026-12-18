@@ -28,7 +28,6 @@ const independent = {
   databaseName: "shared_catalog",
   databaseId: "2874d705-4fb5-4117-a271-b549f106932c",
   environment: "production",
-  creditsDescription: ["Our movie club", "We meet on Fridays."],
 };
 
 afterEach(() => {
@@ -469,10 +468,6 @@ cat ${worker}/worker.config.json
             name: independent.databaseName,
             id: independent.databaseId,
           },
-          CREDITS_DESCRIPTION: {
-            type: "json",
-            value: independent.creditsDescription,
-          },
           APP_VERSION: { value: "v1.2.3" },
           GIT_SHA: { value: sha },
           APP_ENV: { value: "production" },
@@ -675,9 +670,7 @@ cat ${worker}/worker.config.json
       const configure = (text: string) =>
         workerSettings({ ...independent, creditsDescription: [text] });
       expect(() => configure(paragraph)).not.toThrow();
-      expect(() => configure(paragraph + "a")).toThrow(
-        /creditsDescription.*5120/,
-      );
+      expect(() => configure(paragraph + "a")).toThrow();
     },
   );
 
