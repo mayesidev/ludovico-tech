@@ -79,11 +79,11 @@ importers:
         specifier: 0.3.2
         version: 0.3.2(@babel/core@8.1.7)(@babel/runtime@8.1.5)(rolldown@1.4.0)(vite@8.4.3(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
       '@semantic-release/commit-analyzer':
-        specifier: 13.0.1
-        version: 13.0.1(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2)
+        specifier: 14.0.0
+        version: 14.0.0(@semantic-release/core@1.0.0(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2))(supports-color@10.2.2)
       '@semantic-release/github':
-        specifier: 12.0.11
-        version: 12.0.11(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2)
+        specifier: 13.0.0
+        version: 13.0.0(@semantic-release/core@1.0.0(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2))(supports-color@10.2.2)
       '@semantic-release/release-notes-generator':
         specifier: 14.1.1
         version: 14.1.1(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2)
@@ -1395,11 +1395,11 @@ packages:
   '@sec-ant/readable-stream@0.4.1':
     resolution: {integrity: sha512-831qok9r2t8AlxLko40y2ebgSDhenenCatLVeW/uBtnHPyhHOvG0C7TvfgecV+wHzIm5KUICgzmVpWS+IMEAeg==}
 
-  '@semantic-release/commit-analyzer@13.0.1':
-    resolution: {integrity: sha512-wdnBPHKkr9HhNhXOhZD5a2LNl91+hs8CC2vsAVYxtZH3y0dV3wKn+uZSN61rdJQZ8EGxzWB3inWocBHV9+u/CQ==}
-    engines: {node: '>=20.8.1'}
+  '@semantic-release/commit-analyzer@14.0.0':
+    resolution: {integrity: sha512-AkO8OFLLCb3rYReJF0w7YP2h7KaIWk42dMsGQx8DM+iqYVRYst/CBfhprDFmAWiZYHfTbvdDYNI3M00o/7dcCQ==}
+    engines: {node: '>=26.13'}
     peerDependencies:
-      semantic-release: '>=20.1.0'
+      '@semantic-release/core': '>=1.0.0'
 
   '@semantic-release/commit-analyzer@14.0.0-beta.5':
     resolution: {integrity: sha512-fnmPi9LP8e1Ai0OhaF4ZdfNLlq2xJfxxKKvap/7GjRaPBGNmeTEC+1S3Q722DN+vO4yjSWUyaxmNJzRiiS21gw==}
@@ -1420,6 +1420,12 @@ packages:
     engines: {node: ^22.14.0 || >= 24.10.0}
     peerDependencies:
       semantic-release: '>=24.1.0'
+
+  '@semantic-release/github@13.0.0':
+    resolution: {integrity: sha512-omv2rHEa3ge3J6c4pCk1sg5uJEGmyG9J+JchhomP27RJvh1QaaBGX/9ayNTgsrwPMr0MrbDdHg+yCLSkR/yL2g==}
+    engines: {node: '>=26.13'}
+    peerDependencies:
+      '@semantic-release/core': '>=1.0.0'
 
   '@semantic-release/npm@14.0.0-beta.3':
     resolution: {integrity: sha512-SHt6hBwWkC8hjK0curlE+D1LbfqKCkE4b2SwqyQOBocadPajwBw30Yr9MxrrSBjdVbWn9e1vND4mjwm2JjrNsA==}
@@ -5276,17 +5282,17 @@ snapshots:
 
   '@sec-ant/readable-stream@0.4.1': {}
 
-  '@semantic-release/commit-analyzer@13.0.1(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2)':
+  '@semantic-release/commit-analyzer@14.0.0(@semantic-release/core@1.0.0(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2))(supports-color@10.2.2)':
     dependencies:
-      conventional-changelog-angular: 8.3.1
-      conventional-changelog-writer: 8.4.0
-      conventional-commits-filter: 5.0.0
-      conventional-commits-parser: 6.4.0
+      '@semantic-release/core': 1.0.0(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2)
+      conventional-changelog-angular: 9.4.1
+      conventional-changelog-conventionalcommits: 10.4.1
+      conventional-commits-filter: 6.0.1
+      conventional-commits-parser: 7.1.5
       debug: 4.4.3(supports-color@10.2.2)
       import-from-esm: 2.0.0(supports-color@10.2.2)
       lodash-es: 4.18.1
       micromatch: 4.0.8
-      semantic-release: 26.0.2(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
 
@@ -5350,6 +5356,30 @@ snapshots:
       mime: 4.1.2
       p-filter: 4.1.0
       semantic-release: 26.0.2(supports-color@10.2.2)
+      tinyglobby: 0.2.17
+      undici: 7.30.5
+      url-join: 5.2.0
+    transitivePeerDependencies:
+      - kerberos
+      - supports-color
+
+  '@semantic-release/github@13.0.0(@semantic-release/core@1.0.0(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2))(supports-color@10.2.2)':
+    dependencies:
+      '@octokit/core': 7.0.8
+      '@octokit/plugin-paginate-rest': 15.0.0(@octokit/core@7.0.8)
+      '@octokit/plugin-retry': 8.1.1(@octokit/core@7.0.8)
+      '@octokit/plugin-throttling': 11.0.5(@octokit/core@7.0.8)
+      '@semantic-release/core': 1.0.0(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2)
+      '@semantic-release/error': 4.0.0
+      aggregate-error: 5.1.0
+      debug: 4.4.3(supports-color@10.2.2)
+      dir-glob: 3.0.1
+      http-proxy-agent: 9.1.0(supports-color@10.2.2)
+      https-proxy-agent: 9.1.0(supports-color@10.2.2)
+      issue-parser: 7.0.2
+      lodash-es: 4.18.1
+      mime: 4.1.2
+      p-filter: 4.1.0
       tinyglobby: 0.2.17
       undici: 7.30.5
       url-join: 5.2.0
@@ -7407,7 +7437,7 @@ snapshots:
 
   semantic-release@26.0.2(supports-color@10.2.2):
     dependencies:
-      '@semantic-release/commit-analyzer': 14.0.0-beta.5(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2)
+      '@semantic-release/commit-analyzer': 14.0.0(@semantic-release/core@1.0.0(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2))(supports-color@10.2.2)
       '@semantic-release/core': 1.0.0(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2)
       '@semantic-release/github': 12.0.11(semantic-release@26.0.2(supports-color@10.2.2))(supports-color@10.2.2)
       '@semantic-release/npm': 14.0.0-beta.3(semantic-release@26.0.2(supports-color@10.2.2))
