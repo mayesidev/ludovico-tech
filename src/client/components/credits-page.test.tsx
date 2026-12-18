@@ -77,11 +77,12 @@ describe("credits page", () => {
     const background = await screen.findByRole("region", {
       name: "Background",
     });
-    expect(
-      within(background)
-        .getAllByRole("paragraph")
-        .map((p) => p.textContent),
-    ).toEqual(description);
+    const first = within(background).getByText(description[0]);
+    const second = within(background).getByText(description[1]);
+    expect(first).toBeVisible();
+    expect(second).toBeVisible();
+    expect(first).toAppearBefore(second);
+    expect(screen.queryByText(/group of friends/)).not.toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.getByText("v1.4.1")).toBeVisible();
     expect(screen.getByRole("img", { name: "TMDB" })).toBeVisible();
