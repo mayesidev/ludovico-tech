@@ -39,11 +39,12 @@ Both profiles use Google sign-in. Never put secrets in the target file.
 To customize **Credits → Background**, set `creditsDescription` to an array
 of one or more nonblank, plain-text paragraphs. The text is public. Keep
 the JSON array within 5,120 UTF-8 bytes, including punctuation and escapes.
-Omit the field to use the original story. Redeploy the target to change its
-description using the same release archive.
+Omit the field to use the original story.
 
-Use a fresh extraction for each target. Before proceeding, compare the printed
-UUID and the dry-run bindings with the intended database in Cloudflare.
+Extract the archive into a fresh directory for each target and after every
+configuration change, even when reusing the same target and release.
+Before proceeding, compare the printed UUID and the dry-run bindings with
+the intended database in Cloudflare.
 
 ```sh
 database_id=$(node deploy-worker.mjs configure ../target.json)

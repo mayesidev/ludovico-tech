@@ -61,7 +61,7 @@ function CreditsContent({ credits }: { credits: CreditsResponse | null }) {
           >
             Background
           </h2>
-          <div className="mt-5 grid gap-5 text-center text-base leading-7 font-normal text-text-secondary md:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] md:gap-8 [&>p]:mx-auto [&>p]:max-w-2xl">
+          <div className="mt-5 grid gap-5 text-center text-base leading-7 font-normal wrap-anywhere text-text-secondary md:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] md:gap-8 [&>p]:mx-auto [&>p]:max-w-2xl">
             {credits.description ? (
               credits.description.map((paragraph, index) => (
                 <p key={`${index}-${paragraph}`}>{paragraph}</p>

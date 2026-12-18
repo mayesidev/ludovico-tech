@@ -11,8 +11,10 @@ describe("client API", () => {
   it("uses the stable routes and request bodies", async () => {
     const fetchMock = vi
       .mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse({ version: "unversioned" }))
       .mockImplementation(() => Promise.resolve(jsonResponse()));
 
+    await api.credits();
     await api.authMe();
     await api.logout();
     await api.home();
@@ -73,54 +75,53 @@ describe("client API", () => {
         ? [route, JSON.parse(body) as unknown]
         : [route];
     });
-    expect(requests).toEqual(
-      expect.arrayContaining([
-        ["GET /api/auth/me"],
-        ["POST /api/auth/logout"],
-        ["GET /api/home"],
-        [
-          "GET /api/library?direction=desc&page=2&pageSize=25&search=Movie+%26+sequel&sort=rating&status=watched",
-        ],
-        ["GET /api/collections/collection-id"],
-        ["GET /api/collections/suggestions?search=Saga%20%26%20sequels"],
-        ["POST /api/roll"],
-        ["POST /api/next"],
-        [
-          "POST /api/movies/movie-id/rate",
-          { phrase: "Custom phrase", score: 4.5 },
-        ],
-        [
-          "POST /api/collections/collection-id/order",
-          { movieIds: ["first", "second"] },
-        ],
-        [
-          "POST /api/movies",
-          {
-            collectionName: "Saga",
-            imdbId: "tt0117509",
-            title: "Movie",
-            tmdbId: 42,
-          },
-        ],
-        ["PATCH /api/movies/movie-id", { imdbId: null, title: "New title" }],
-        ["DELETE /api/movies/movie-id"],
-        ["GET /api/tmdb/search?query=A%20movie%20%26%20sequel"],
-        ["GET /api/tmdb/movies/42"],
-        ["GET /api/tmdb-refresh/run-status"],
-        [
-          "GET /api/tmdb-refresh/overview?dateSearch=&direction=asc&page=1&pageSize=50&search=&sort=state&state=all",
-        ],
-        [
-          "GET /api/tmdb-refresh/items?dateSearch=2026-08-23T18%3A45%3A00.000Z&direction=desc&page=2&pageSize=25&search=Current&sort=fetchedAt&state=current",
-        ],
-        ["POST /api/tmdb-refresh/items/movie%2Fid/refetch"],
-        [
-          "PATCH /api/tmdb-refresh/schedule",
-          { batchSize: 50, intervalMinutes: 360 },
-        ],
-        ["POST /api/tmdb-refresh/run"],
-      ]),
-    );
+    expect(requests).toEqual([
+      ["GET /api/credits"],
+      ["GET /api/auth/me"],
+      ["POST /api/auth/logout"],
+      ["GET /api/home"],
+      [
+        "GET /api/library?direction=desc&page=2&pageSize=25&search=Movie+%26+sequel&sort=rating&status=watched",
+      ],
+      ["GET /api/collections/collection-id"],
+      ["GET /api/collections/suggestions?search=Saga%20%26%20sequels"],
+      ["POST /api/roll"],
+      ["POST /api/next"],
+      [
+        "POST /api/movies/movie-id/rate",
+        { phrase: "Custom phrase", score: 4.5 },
+      ],
+      [
+        "POST /api/collections/collection-id/order",
+        { movieIds: ["first", "second"] },
+      ],
+      [
+        "POST /api/movies",
+        {
+          collectionName: "Saga",
+          imdbId: "tt0117509",
+          title: "Movie",
+          tmdbId: 42,
+        },
+      ],
+      ["PATCH /api/movies/movie-id", { imdbId: null, title: "New title" }],
+      ["DELETE /api/movies/movie-id"],
+      ["GET /api/tmdb/search?query=A%20movie%20%26%20sequel"],
+      ["GET /api/tmdb/movies/42"],
+      ["GET /api/tmdb-refresh/run-status"],
+      [
+        "GET /api/tmdb-refresh/overview?dateSearch=&direction=asc&page=1&pageSize=50&search=&sort=state&state=all",
+      ],
+      [
+        "GET /api/tmdb-refresh/items?dateSearch=2026-08-23T18%3A45%3A00.000Z&direction=desc&page=2&pageSize=25&search=Current&sort=fetchedAt&state=current",
+      ],
+      ["POST /api/tmdb-refresh/items/movie%2Fid/refetch"],
+      [
+        "PATCH /api/tmdb-refresh/schedule",
+        { batchSize: 50, intervalMinutes: 360 },
+      ],
+      ["POST /api/tmdb-refresh/run"],
+    ]);
   });
 
   it("returns parsed JSON and preserves a safe HTTP error status", async () => {
