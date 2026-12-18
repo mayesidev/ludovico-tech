@@ -19,7 +19,7 @@
   "packageRules": [
     {
       "description": "Manage pnpm workspace overrides manually",
-      "matchFileNames": ["pnpm-workspace.yaml"],
+      "matchDepTypes": ["pnpm-workspace.overrides"],
       "enabled": false
     },
     {
