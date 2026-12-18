@@ -13,7 +13,7 @@ importers:
         version: 1.9.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@hono/zod-validator':
         specifier: 0.9.1
-        version: 0.9.1(hono@5.0.2)(zod@4.6.7)
+        version: 0.9.1(hono@5.0.3)(zod@4.6.7)
       '@tanstack/react-table':
         specifier: 9.3.1
         version: 9.3.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -24,8 +24,8 @@ importers:
         specifier: 0.5.2
         version: 0.5.2
       hono:
-        specifier: 5.0.2
-        version: 5.0.2
+        specifier: 5.0.3
+        version: 5.0.3
       lucide-react:
         specifier: 1.91.0
         version: 1.91.0(@types/react@19.3.4)(react@19.3.1)
@@ -2678,8 +2678,8 @@ packages:
   highlight.js@10.7.3:
     resolution: {integrity: sha512-tzcUFauisWKNHaRkN4Wjl/ZA07gENAjFl3J/c480dprkGTg5EQstgaNFqBfUqCq54kZRIEcreTsAgF/m2quD7A==}
 
-  hono@5.0.2:
-    resolution: {integrity: sha512-vaAqPgcBs82Oe037YZbFX8gzufCZ6iUQWuRRbAdOI1Gw2CWXaJ0Ytdi0BAFyiKfMn6t7HimkOWtpldE9ne547w==}
+  hono@5.0.3:
+    resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
     engines: {node: '>=22.12.0'}
 
   hook-std@4.0.0:
@@ -4842,9 +4842,9 @@ snapshots:
       - eslint-plugin-import
       - supports-color
 
-  '@hono/zod-validator@0.9.1(hono@5.0.2)(zod@4.6.7)':
+  '@hono/zod-validator@0.9.1(hono@5.0.3)(zod@4.6.7)':
     dependencies:
-      hono: 5.0.2
+      hono: 5.0.3
       zod: 4.6.7
 
   '@humanfs/core@0.19.2':
@@ -6560,7 +6560,7 @@ snapshots:
 
   highlight.js@10.7.3: {}
 
-  hono@5.0.2: {}
+  hono@5.0.3: {}
 
   hook-std@4.0.0: {}
 
