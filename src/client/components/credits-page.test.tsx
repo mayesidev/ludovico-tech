@@ -13,11 +13,11 @@ describe("credits page", () => {
     expect(
       within(article).getByRole("heading", { level: 1, name: "Credits" }),
     ).toBeVisible();
-    const background = await within(article).findByRole("region", {
+    const background = within(article).getByRole("region", {
       name: "Background",
     });
     expect(
-      within(background).getByText(
+      await within(background).findByText(
         /shared movie watchlist for a group of friends/,
       ),
     ).toBeVisible();
@@ -60,7 +60,7 @@ describe("credits page", () => {
     expect(tmdbNotice).toBeVisible();
   });
 
-  it("shows only the deployment's paragraphs as plain text", async () => {
+  it("shows shared credits immediately and fills in the deployment text when ready", async () => {
     const description = ["Family movie night", "Next up: <em>Jaws</em>"];
     const response = Promise.withResolvers<Response>();
     vi.mocked(fetch).mockReturnValue(response.promise);
@@ -70,14 +70,17 @@ describe("credits page", () => {
     expect(screen.queryByText("Unavailable")).not.toBeInTheDocument();
     expect(screen.queryByText(/group of friends/)).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("region", { name: "Production" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("link", { name: "Ludovico Tech on GitHub" }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "MIT License" })).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "The Movie Database" }),
+    ).toBeVisible();
+    expect(screen.getByText(/This application uses TMDB/)).toBeVisible();
 
+    const background = screen.getByRole("region", { name: "Background" });
     response.resolve(Response.json({ description, version: "v1.4.1" }));
-    const background = await screen.findByRole("region", {
-      name: "Background",
-    });
-    const first = within(background).getByText(description[0]);
+    const first = await within(background).findByText(description[0]);
     const second = within(background).getByText(description[1]);
     expect(first).toBeVisible();
     expect(second).toBeVisible();
