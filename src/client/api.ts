@@ -1,3 +1,5 @@
+import { isCreditsDescription } from "../shared/credits";
+
 export interface Movie {
   id: string;
   title: string;
@@ -264,6 +266,14 @@ const request = async <T>(path: string, options?: RequestInit): Promise<T> => {
   return (await response.json().catch(() => ({}))) as T;
 };
 
+const isCreditsResponse = (value: unknown): value is CreditsResponse =>
+  typeof value === "object" &&
+  value !== null &&
+  "version" in value &&
+  typeof value.version === "string" &&
+  value.version.trim().length > 0 &&
+  (!("description" in value) || isCreditsDescription(value.description));
+
 const tmdbRefreshQueueParameters = (query: TmdbRefreshQueueQuery) =>
   new URLSearchParams({
     dateSearch: query.dateSearch,
@@ -276,7 +286,11 @@ const tmdbRefreshQueueParameters = (query: TmdbRefreshQueueQuery) =>
   });
 
 export const api = {
-  credits: () => request<CreditsResponse>("/api/credits"),
+  credits: async () => {
+    const data = await request<unknown>("/api/credits");
+    if (!isCreditsResponse(data)) throw new Error("Invalid credits response");
+    return data;
+  },
   authMe: () => request<AuthState>("/api/auth/me"),
   logout: () =>
     request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),

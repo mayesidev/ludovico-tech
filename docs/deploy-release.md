@@ -38,7 +38,10 @@ Both profiles use Google sign-in. Never put secrets in the target file.
 
 To customize **Credits → Background**, set `creditsDescription` in the target
 file to an array of one or more nonblank, plain-text paragraphs. Each entry
-appears in order. Omit the field to keep the original Ludovico Tech story.
+appears in order. The serialized JSON array must fit within Cloudflare’s
+[5 KB environment variable limit](https://developers.cloudflare.com/workers/platform/limits/#environment-variables)
+(5,120 UTF-8 bytes, including brackets, quotes, commas, and escape sequences).
+Omit the field to keep the original Ludovico Tech story.
 The text is public. To change it, configure and redeploy that target with
 the same release archive.
 

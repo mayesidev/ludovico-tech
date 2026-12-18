@@ -11,6 +11,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 
+import { isCreditsDescription } from "../../src/shared/credits.ts";
+
+const maxCreditsDescriptionBytes = 5 * 1024;
 const output = ".cloudflare/output/v1";
 export const configFile = `${output}/workers/default/worker.config.json`;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,17 +60,20 @@ export function workerSettings(target: unknown) {
       "Invalid Worker, domain, D1 identity or hosted environment",
     );
 
-  if (
-    creditsDescription !== undefined &&
-    (!Array.isArray(creditsDescription) ||
-      !creditsDescription.length ||
-      creditsDescription.some(
-        (paragraph) => typeof paragraph !== "string" || !paragraph.trim(),
-      ))
-  ) {
-    throw new Error(
-      "creditsDescription must be a nonempty array of nonblank paragraphs",
-    );
+  if (creditsDescription !== undefined) {
+    if (!isCreditsDescription(creditsDescription)) {
+      throw new Error(
+        "creditsDescription must be a nonempty array of nonblank paragraphs",
+      );
+    }
+    if (
+      new TextEncoder().encode(JSON.stringify(creditsDescription)).byteLength >
+      maxCreditsDescriptionBytes
+    ) {
+      throw new Error(
+        `creditsDescription must fit within ${maxCreditsDescriptionBytes} UTF-8 bytes as JSON`,
+      );
+    }
   }
 
   return {

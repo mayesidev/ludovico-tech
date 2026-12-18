@@ -667,6 +667,20 @@ cat ${worker}/worker.config.json
     ]);
   });
 
+  it.each(["é", '"'])(
+    "limits serialized credits to 5,120 UTF-8 bytes including JSON encoding of %j",
+    (character) => {
+      // Each character takes two bytes after serialization, plus four for [""].
+      const paragraph = character.repeat(2558);
+      const configure = (text: string) =>
+        workerSettings({ ...independent, creditsDescription: [text] });
+      expect(() => configure(paragraph)).not.toThrow();
+      expect(() => configure(paragraph + "a")).toThrow(
+        /creditsDescription.*5120/,
+      );
+    },
+  );
+
   it.each([
     { environment: "development" },
     { databaseId: "not-a-uuid" },

@@ -96,5 +96,7 @@ describe("credits page", () => {
 
     expect(screen.getByText("Version")).toBeVisible();
     expect(screen.getByText("Unavailable")).toBeVisible();
+    expect(screen.getByRole("img", { name: "TMDB" })).toBeVisible();
+    expect(screen.getByText(/This application uses TMDB/)).toBeVisible();
   });
 });
