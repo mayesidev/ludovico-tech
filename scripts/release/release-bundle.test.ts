@@ -395,7 +395,7 @@ describe("portable release bundle", () => {
     expect(existsSync(destination)).toBe(false);
   });
 
-  const independentRelease = () => {
+  const unpackIndependentRelease = () => {
     const { archive, bundle, destination, directory, manifest, sha } =
       scaffold();
     bundle("pack", archive);
@@ -431,7 +431,6 @@ cat ${worker}/worker.config.json
           stdio: "pipe",
         },
       );
-    expect(run("configure").trim()).toBe(independent.databaseId);
     const config = join(destination, worker, "worker.config.json");
     return {
       directory,
@@ -443,6 +442,12 @@ cat ${worker}/worker.config.json
       manifest,
       sha,
     };
+  };
+
+  const independentRelease = () => {
+    const release = unpackIndependentRelease();
+    expect(release.run("configure").trim()).toBe(independent.databaseId);
+    return release;
   };
 
   it("passes unchanged Worker modules and assets to cf for maintenance and activation from the archive alone", () => {
@@ -662,17 +667,35 @@ cat ${worker}/worker.config.json
     ]);
   });
 
+  const creditsConfigurator = () => {
+    const { target, run } = unpackIndependentRelease();
+    return (creditsDescription: unknown) => {
+      writeFileSync(
+        target,
+        JSON.stringify({ ...independent, creditsDescription }),
+      );
+      return run("configure").trim();
+    };
+  };
+
   it.each(["é", '"'])(
-    "limits serialized credits to 5,120 UTF-8 bytes including JSON encoding of %j",
+    "accepts a 5,120-byte Credits description with %j and rejects one extra byte",
     (character) => {
-      // Each character takes two bytes after serialization, plus four for [""].
+      const configure = creditsConfigurator();
+      // Each character takes two bytes in JSON, plus four for [""].
       const paragraph = character.repeat(2558);
-      const configure = (text: string) =>
-        workerSettings({ ...independent, creditsDescription: [text] });
-      expect(() => configure(paragraph)).not.toThrow();
-      expect(() => configure(paragraph + "a")).toThrow();
+      expect(() => configure([paragraph + "a"])).toThrow();
+      expect(configure([paragraph])).toBe(independent.databaseId);
     },
   );
+
+  it("requires at least one nonblank paragraph for custom Credits", () => {
+    const configure = creditsConfigurator();
+    for (const invalid of ["one paragraph", [], ["First", "   "], [42]]) {
+      expect(() => configure(invalid)).toThrow();
+    }
+    expect(configure(["First", "Second"])).toBe(independent.databaseId);
+  });
 
   it.each([
     { environment: "development" },
@@ -680,10 +703,6 @@ cat ${worker}/worker.config.json
     { domain: "example.org/path" },
     { worker: "../unsafe" },
     { databaseName: "" },
-    { creditsDescription: "one paragraph" },
-    { creditsDescription: [] },
-    { creditsDescription: ["First", "   "] },
-    { creditsDescription: [42] },
     { env: { AUTH_MODE: "development" } },
   ])("rejects unsafe target overrides %j", (overrides) => {
     expect(() => workerSettings({ ...independent, ...overrides })).toThrow();
