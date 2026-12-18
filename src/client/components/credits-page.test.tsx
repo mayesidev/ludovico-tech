@@ -1,13 +1,12 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { api } from "../api";
 import { CreditsPage } from "./credits-page";
 
 describe("credits page", () => {
   it("presents the project and provider credits", async () => {
-    vi.spyOn(api, "credits").mockResolvedValue({
-      version: "v1.4.1",
-    });
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({ version: "v1.4.1" }),
+    );
     render(<CreditsPage />);
 
     const article = screen.getByRole("article");
@@ -63,13 +62,18 @@ describe("credits page", () => {
 
   it("shows only the deployment's paragraphs as plain text", async () => {
     const description = ["Family movie night", "Next up: <em>Jaws</em>"];
-    vi.spyOn(api, "credits").mockResolvedValue({
-      description,
-      version: "v1.4.1",
-    });
+    const response = Promise.withResolvers<Response>();
+    vi.mocked(fetch).mockReturnValue(response.promise);
 
     render(<CreditsPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading credits");
+    expect(screen.queryByText("Unavailable")).not.toBeInTheDocument();
     expect(screen.queryByText(/group of friends/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Production" }),
+    ).not.toBeInTheDocument();
+
+    response.resolve(Response.json({ description, version: "v1.4.1" }));
     const background = await screen.findByRole("region", {
       name: "Background",
     });
@@ -78,25 +82,50 @@ describe("credits page", () => {
         .getAllByRole("paragraph")
         .map((p) => p.textContent),
     ).toEqual(description);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.getByText("v1.4.1")).toBeVisible();
     expect(screen.getByRole("img", { name: "TMDB" })).toBeVisible();
   });
 
-  it("keeps shared credits available when deployment details cannot be loaded", async () => {
-    const credits = Promise.reject(new Error("Failed to load credits"));
-    const load = vi.spyOn(api, "credits").mockReturnValue(credits);
+  it.each([
+    ["HTTP error", Response.json({ error: "Maintenance" }, { status: 503 })],
+    [
+      "HTML with status 200",
+      new Response("<!doctype html><title>Movie club</title>", {
+        headers: { "Content-Type": "text/html" },
+      }),
+    ],
+    ["null response", Response.json(null)],
+    ["missing version", Response.json({})],
+    ["blank version", Response.json({ version: " " })],
+    ["invalid version", Response.json({ version: 42 })],
+    [
+      "string description",
+      Response.json({ version: "v1", description: "A single string" }),
+    ],
+    ["null description", Response.json({ version: "v1", description: null })],
+    ["empty description", Response.json({ version: "v1", description: [] })],
+    [
+      "blank paragraph",
+      Response.json({ version: "v1", description: ["First", "  "] }),
+    ],
+    [
+      "invalid paragraph",
+      Response.json({ version: "v1", description: ["First", {}] }),
+    ],
+  ])(
+    "keeps shared credits visible without a background for %s",
+    async (_, response) => {
+      vi.mocked(fetch).mockResolvedValueOnce(response);
+      render(<CreditsPage />);
 
-    render(<CreditsPage />);
-    expect(load).toHaveBeenCalledOnce();
-    await act(() => credits.catch(() => undefined));
-
-    expect(
-      screen.queryByRole("region", { name: "Background" }),
-    ).not.toBeInTheDocument();
-
-    expect(screen.getByText("Version")).toBeVisible();
-    expect(screen.getByText("Unavailable")).toBeVisible();
-    expect(screen.getByRole("img", { name: "TMDB" })).toBeVisible();
-    expect(screen.getByText(/This application uses TMDB/)).toBeVisible();
-  });
+      expect(await screen.findByText("Unavailable")).toBeVisible();
+      expect(
+        screen.queryByRole("region", { name: "Background" }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "MIT License" })).toBeVisible();
+      expect(screen.getByRole("img", { name: "TMDB" })).toBeVisible();
+      expect(screen.getByText(/This application uses TMDB/)).toBeVisible();
+    },
+  );
 });

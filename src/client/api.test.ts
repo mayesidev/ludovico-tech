@@ -14,7 +14,7 @@ describe("client API", () => {
       .mockResolvedValueOnce(jsonResponse({ version: "unversioned" }))
       .mockImplementation(() => Promise.resolve(jsonResponse()));
 
-    await expect(api.credits()).resolves.toEqual({ version: "unversioned" });
+    await api.credits();
     await api.authMe();
     await api.logout();
     await api.home();
@@ -124,36 +124,6 @@ describe("client API", () => {
       method: "PATCH",
     });
     expect(fetchMock.mock.calls[21]?.[1]).toMatchObject({ method: "POST" });
-  });
-
-  it("rejects an HTML fallback returned with a successful Credits status", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      new Response("<!doctype html><title>Movie club</title>", {
-        headers: { "Content-Type": "text/html" },
-      }),
-    );
-    await expect(api.credits()).rejects.toThrow();
-  });
-
-  it.each([
-    null,
-    {},
-    { version: " " },
-    { version: 42 },
-    { version: "v1", description: "A single string" },
-    { version: "v1", description: null },
-    { version: "v1", description: [] },
-    { version: "v1", description: ["First", "  "] },
-    { version: "v1", description: ["First", {}] },
-  ])("rejects malformed Credits data %j", async (body) => {
-    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(body));
-    await expect(api.credits()).rejects.toThrow();
-  });
-
-  it("returns valid custom Credits paragraphs", async () => {
-    const credits = { version: "v1", description: ["First", "Second"] };
-    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(credits));
-    await expect(api.credits()).resolves.toEqual(credits);
   });
 
   it("returns parsed JSON and preserves a safe HTTP error status", async () => {

@@ -2,8 +2,14 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { preview } from "vite";
+import {
+  isDeploymentTarget,
+  managedTargets,
+} from "../deploy/managed-config.ts";
 
-const root = process.argv[2];
+const [, , root, target] = process.argv;
+assert(isDeploymentTarget(target), "Expected a managed deployment target");
+const config = managedTargets[target];
 const server = await preview({
   root,
   configFile: false,
@@ -34,8 +40,18 @@ try {
   assert(script, "Missing application entry point");
   const client = await request(script);
   assert.match(client.headers.get("content-type") ?? "", /javascript/);
-  const library = await request("/api/library?page=1&pageSize=25");
-  assert.deepEqual((await library.json<{ movies: unknown[] }>()).movies, []);
+  const credits = await request("/api/credits");
+  const { description } = await credits.json<{ description?: unknown }>();
+  assert.deepEqual(
+    description,
+    "creditsDescription" in config ? config.creditsDescription : undefined,
+    `Credits do not match the ${target} deployment`,
+  );
+
+  if (target === "staging") {
+    const library = await request("/api/library?page=1&pageSize=25");
+    assert.deepEqual((await library.json<{ movies: unknown[] }>()).movies, []);
+  }
 } finally {
   await server.close();
 }
