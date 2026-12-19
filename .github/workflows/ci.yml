@@ -158,8 +158,8 @@ jobs:
             if [[ "$target" == staging ]]; then
               node_modules/.bin/cf d1 migrations apply "$DEPLOYMENT_DATABASE_ID" --local \
                 --persist-to "$RELEASE_DIR/state" --dir "$RELEASE_DIR/migrations"
-              node scripts/ci/smoke-release-worker.ts "$RELEASE_DIR"
             fi
+            node scripts/ci/smoke-release-worker.ts "$RELEASE_DIR" "$target"
             node scripts/deploy/managed-worker.ts deploy "$target" --maintenance --dry-run
             node scripts/deploy/managed-worker.ts deploy "$target" --dry-run
           done

@@ -1,24 +1,35 @@
 import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, type CreditsResponse } from "../api";
 import tmdbLogo from "../assets/tmdb-logo.svg";
 import { Link } from "./ui/link";
 
+const CREDITS_TIMEOUT_MS = 5_000;
+
 export function CreditsPage() {
-  const [version, setVersion] = useState<string | null>(null);
+  const [credits, setCredits] = useState<CreditsResponse | null>();
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setCredits(null);
+    }, CREDITS_TIMEOUT_MS);
+
     void api
-      .health()
-      .then((health) => {
-        if (active) setVersion(health.version);
-      })
-      .catch(() => undefined);
+      .credits(controller.signal)
+      .catch(() => null)
+      .then((data) => {
+        window.clearTimeout(timeout);
+        if (!controller.signal.aborted) setCredits(data);
+      });
     return () => {
-      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
     };
   }, []);
+
+  const loading = credits === undefined;
 
   return (
     <article className="w-full">
@@ -30,37 +41,12 @@ export function CreditsPage() {
         <span aria-hidden="true" className="block h-px w-12 bg-highlight/70" />
       </header>
 
+      {loading && (
+        <p className="sr-only" role="status">
+          Loading credits…
+        </p>
+      )}
       <div className="mx-auto mt-10 max-w-5xl space-y-10 sm:mt-12 sm:space-y-12">
-        <section aria-labelledby="credits-background">
-          <h2
-            className="text-center font-heading text-2xl leading-none font-medium tracking-tight text-text-primary"
-            id="credits-background"
-          >
-            Background
-          </h2>
-          <div className="mt-5 grid gap-5 md:grid-cols-3 md:gap-8">
-            <p className="text-center text-base leading-7 font-normal text-text-secondary">
-              Ludovico Tech is a shared movie watchlist for a group of friends
-              with more recommendations than movie nights. It grew from the
-              group repeatedly asking one friend, “You haven&apos;t seen that?!”
-              into a long-running, RiffTrax-esque pop-culture re-education
-              program.
-            </p>
-            <p className="text-center text-base leading-7 font-normal text-text-secondary">
-              The group maintains the list and randomly chooses what to watch
-              next to keep things fair and interesting. After each movie, that
-              one friend has to rate it with a contextual reference to check it
-              off the list before another can be chosen.
-            </p>
-            <p className="text-center text-base leading-7 font-normal text-text-secondary">
-              The name is a tongue-in-cheek nod to the Ludovico Technique in{" "}
-              <cite>A Clockwork Orange</cite>. After all, while the group tries
-              to make movie nights enjoyable for everyone, that one friend{" "}
-              <em>is</em> still being forced to watch a lot of movies...
-            </p>
-          </div>
-        </section>
-
         <section aria-labelledby="credits-production">
           <h2
             className="text-center font-heading text-2xl leading-none font-medium tracking-tight text-text-primary"
@@ -71,8 +57,15 @@ export function CreditsPage() {
           <dl className="mt-5 grid gap-6 text-center text-base leading-7 font-normal sm:grid-cols-3 sm:gap-10">
             <div>
               <dt className="text-text-muted">Version</dt>
-              <dd className="mt-1 text-text-primary">
-                {version ?? "Unavailable"}
+              <dd aria-busy={loading} className="mt-1 text-text-primary">
+                {loading ? (
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-3 w-16 rounded-sm bg-border-subtle align-middle motion-safe:animate-pulse"
+                  />
+                ) : (
+                  (credits?.version ?? "Unavailable")
+                )}
               </dd>
             </div>
             <div>
@@ -132,7 +125,70 @@ export function CreditsPage() {
             </p>
           </div>
         </section>
+
+        {credits !== null && (
+          <section aria-busy={loading} aria-labelledby="credits-background">
+            <h2
+              className="text-center font-heading text-2xl leading-none font-medium tracking-tight text-text-primary"
+              id="credits-background"
+            >
+              Background
+            </h2>
+            <div className="mt-5 grid gap-5 text-center text-base leading-7 font-normal wrap-anywhere text-text-secondary md:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] md:gap-8 [&>p]:mx-auto [&>p]:max-w-2xl">
+              {loading ? (
+                <DescriptionSkeleton />
+              ) : credits.description ? (
+                credits.description.map((paragraph, index) => (
+                  <p key={`${index}-${paragraph}`}>{paragraph}</p>
+                ))
+              ) : (
+                <DefaultDescription />
+              )}
+            </div>
+          </section>
+        )}
       </div>
     </article>
+  );
+}
+
+function DescriptionSkeleton() {
+  return [1, 2, 3].map((paragraph) => (
+    <div
+      key={paragraph}
+      aria-hidden="true"
+      className="flex flex-col items-center gap-4 py-2 motion-safe:animate-pulse [&>span]:h-3 [&>span]:rounded-sm [&>span]:bg-border-subtle"
+    >
+      <span className="w-11/12" />
+      <span className="w-full sm:hidden md:block" />
+      <span className="hidden w-10/12 md:block" />
+      <span className="hidden w-11/12 md:block" />
+      <span className="w-2/3" />
+    </div>
+  ));
+}
+
+function DefaultDescription() {
+  return (
+    <>
+      <p>
+        Ludovico Tech is a shared movie watchlist for a group of friends with
+        more recommendations than movie nights. It grew from the group
+        repeatedly asking one friend, “You haven&apos;t seen that?!” into a
+        long-running, RiffTrax-esque pop-culture re-education program.
+      </p>
+      <p>
+        The group maintains the list and randomly chooses what to watch next to
+        keep things fair and interesting. After each movie, that one friend has
+        to rate it with a contextual reference to check it off the list before
+        another can be chosen.
+      </p>
+      <p>
+        The name is a tongue-in-cheek nod to the Ludovico Technique in{" "}
+        <cite>A Clockwork Orange</cite>. After all, while the group tries to
+        make movie nights enjoyable for everyone, that one friend <em>is</em>{" "}
+        still being forced to watch a lot of movies...
+      </p>
+    </>
   );
 }
