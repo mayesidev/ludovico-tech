@@ -136,8 +136,8 @@ importers:
         specifier: 10.17.0
         version: 10.17.0(jiti@2.7.0)(supports-color@10.2.2)
       eslint-plugin-jest-dom:
-        specifier: 5.12.2
-        version: 5.12.2(@testing-library/dom@10.4.2)(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))
+        specifier: 5.12.3
+        version: 5.12.3(@testing-library/dom@10.4.2)(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))
       eslint-plugin-react-doctor:
         specifier: 0.9.23
         version: 0.9.23
@@ -2548,8 +2548,8 @@ packages:
       eslint-import-resolver-node:
         optional: true
 
-  eslint-plugin-jest-dom@5.12.2:
-    resolution: {integrity: sha512-W0Fdq7kQ0JAj6zTzT+nNW60VPeznX20v3jRh+XhYlt+qJ1H4DEgEf+vHuqMExXFXqPKYfEg6AOH74VpP8FoeYQ==}
+  eslint-plugin-jest-dom@5.12.3:
+    resolution: {integrity: sha512-jt470J6ldirCcTApyEGRBU0tCukm2XTMpPahVnmMs9jJxJJwmISW7tO13/YgeZetBO/KCsJtBZrDLgBx+Toudg==}
     engines: {node: ^12.22.0 || ^14.17.0 || >=16.0.0, npm: '>=6', yarn: '>=1'}
     peerDependencies:
       '@testing-library/dom': ^8.0.0 || ^9.0.0 || ^10.0.0
@@ -6433,7 +6433,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  eslint-plugin-jest-dom@5.12.2(@testing-library/dom@10.4.2)(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2)):
+  eslint-plugin-jest-dom@5.12.3(@testing-library/dom@10.4.2)(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2)):
     dependencies:
       eslint: 10.17.0(jiti@2.7.0)(supports-color@10.2.2)
       requireindex: 1.2.0
