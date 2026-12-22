@@ -71,7 +71,6 @@ export function CollectionNameField({
       onInputValueChange={(next, { reason }) => {
         if (reason !== "input-change" && reason !== "item-press") return;
         const nextQuery = reason === "item-press" ? "" : next;
-        // A repeated value won't restart the effect, so keep its search active.
         if (nextQuery !== query) {
           requestSequence.current += 1;
           setCollections([]);
