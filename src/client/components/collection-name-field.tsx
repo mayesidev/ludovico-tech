@@ -1,5 +1,5 @@
 import { LoaderCircle } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api } from "../api";
 import {
   Combobox,
@@ -24,41 +24,39 @@ export function CollectionNameField({
   onChange: (value: string) => void;
   value: string;
 }) {
-  const [collections, setCollections] = useState<CollectionSuggestion[]>([]);
   const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
+  const [results, setResults] = useState<CollectionSuggestion[] | null>([]);
   const [suggestionsRequested, setSuggestionsRequested] = useState(false);
-  const requestSequence = useRef(0);
   const inputId = useId();
   const descriptionId = useId();
   const fieldLabel = label ?? "Collection (optional)";
+  const searching = results === null;
+  const collections = results ?? [];
   const suggestionsOpen = suggestionsRequested && collections.length > 0;
 
   useEffect(() => {
-    const search = query.trim();
-    const sequence = ++requestSequence.current;
-    if (!search) return;
+    if (!query) return;
 
+    let cancelled = false;
     const timeout = window.setTimeout(() => {
       void api
-        .collectionSuggestions(search)
-        .then((result) => {
-          if (sequence === requestSequence.current) {
-            setCollections(result.collections);
-          }
-        })
-        .catch(() => {
-          if (sequence === requestSequence.current) setCollections([]);
-        })
-        .finally(() => {
-          if (sequence === requestSequence.current) setSearching(false);
+        .collectionSuggestions(query)
+        .catch(() => ({ collections: [] }))
+        .then(({ collections }) => {
+          if (!cancelled) setResults(collections);
         });
     }, 250);
     return () => {
-      requestSequence.current += 1;
+      cancelled = true;
       window.clearTimeout(timeout);
     };
   }, [query]);
+
+  function updateQuery(nextQuery: string) {
+    if (nextQuery === query) return;
+    setQuery(nextQuery);
+    setResults(nextQuery ? null : []);
+  }
 
   return (
     <Combobox<CollectionSuggestion>
@@ -69,14 +67,9 @@ export function CollectionNameField({
       open={suggestionsOpen}
       onOpenChange={setSuggestionsRequested}
       onInputValueChange={(next, { reason }) => {
-        if (reason !== "input-change" && reason !== "item-press") return;
-        const nextQuery = reason === "item-press" ? "" : next;
-        if (nextQuery !== query) {
-          requestSequence.current += 1;
-          setCollections([]);
-          setSearching(Boolean(nextQuery.trim()));
-          setQuery(nextQuery);
-        }
+        if (reason === "input-change") updateQuery(next.trim());
+        else if (reason === "item-press") updateQuery("");
+        else return;
         onChange(next);
       }}
     >
