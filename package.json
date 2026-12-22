@@ -71,7 +71,7 @@
     "@vitest/eslint-plugin": "1.6.28",
     "babel-plugin-react-compiler": "1.0.0",
     "cf": "1.2.0",
-    "conventional-changelog-conventionalcommits": "10.4.1",
+    "conventional-changelog-conventionalcommits": "10.4.2",
     "csv-parse": "7.0.3",
     "eslint": "10.17.0",
     "eslint-plugin-jest-dom": "5.12.4",
