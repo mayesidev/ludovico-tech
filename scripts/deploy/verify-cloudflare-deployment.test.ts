@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { deploymentWorkers } from "../../test/deployment-workers";
 import probe from "./cloudflare-deployment-probe";
 import {
   createCloudflareReader,
@@ -35,11 +36,11 @@ describe("Cloudflare API credential and diagnostic boundary", () => {
         Response.json({ success: true, result: ["expected"] }),
       );
     const read = createCloudflareReader("a".repeat(32), "test-token", fetcher);
-    expect(await read("/domains?hostname=staging.ludovicotech.com")).toEqual([
+    expect(await read("/domains?hostname=movies.example.com")).toEqual([
       "expected",
     ]);
     expect(fetcher).toHaveBeenCalledWith(
-      `https://api.cloudflare.com/client/v4/accounts/${"a".repeat(32)}/workers/domains?hostname=staging.ludovicotech.com`,
+      `https://api.cloudflare.com/client/v4/accounts/${"a".repeat(32)}/workers/domains?hostname=movies.example.com`,
       expect.objectContaining({
         headers: { Authorization: "Bearer test-token" },
         redirect: "error",
@@ -104,7 +105,7 @@ describe("Cloudflare API credential and diagnostic boundary", () => {
 });
 
 describe("deployment probe Worker", () => {
-  const origin = "https://staging.ludovicotech.com";
+  const origin = "https://movies.example.com";
 
   it.each([
     ["/api/health", 503],
@@ -354,14 +355,14 @@ describe("trusted verifier process", () => {
       JSON.stringify({
         type: "deploy",
         version: 1,
-        worker_name: "ludovico-tech-staging",
+        worker_name: deploymentWorkers.staging.worker,
         version_id: version,
       }),
     );
     expect(
       await expectationFromArguments([
         "maintenance",
-        "https://staging.ludovicotech.com",
+        `https://${deploymentWorkers.staging.domain}`,
         "v13.0.0",
         "a".repeat(40),
         "staging",

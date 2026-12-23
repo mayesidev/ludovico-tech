@@ -7,6 +7,10 @@ export function isDeploymentTarget(name: string): name is DeploymentTarget {
   return Object.hasOwn(identities, name);
 }
 
+export function isValidEnvironmentName(name: string) {
+  return /^[a-z][a-z0-9-]{0,62}$/.test(name);
+}
+
 // Only reviewed keys can select a file. A target file cannot approve its own
 // Worker, database or runtime environment.
 export const targetNames = Object.keys(identities).filter(isDeploymentTarget);
@@ -14,7 +18,7 @@ if (
   !targetNames.length ||
   targetNames.some(
     (name) =>
-      !/^[a-z0-9][a-z0-9-]*$/.test(name) ||
+      !isValidEnvironmentName(name) ||
       ["development", "managed", "list"].includes(name),
   )
 )

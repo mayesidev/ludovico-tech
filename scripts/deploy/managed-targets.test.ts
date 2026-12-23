@@ -15,19 +15,54 @@ import example from "../../docs/target.example.json" with { type: "json" };
 import { portableWorker } from "../../test/deployment-workers";
 import { configFile } from "./deploy-worker";
 
-it("configures an independently named target and rejects an unapproved D1 change", () => {
-  using workspace = mkdtempDisposableSync(join(tmpdir(), "managed-target-"));
-  const root = workspace.path;
-  for (const path of ["scripts/deploy", "scripts/d1", "cloudflare.config.ts"])
+function registerTarget(root: string, name: string) {
+  for (const path of [
+    "scripts/deploy",
+    "scripts/d1",
+    "src/shared/credits.ts",
+    "cloudflare.config.ts",
+  ])
     cpSync(path, join(root, path), { recursive: true });
   symlinkSync(resolve("node_modules"), join(root, "node_modules"), "junction");
   const targets = join(root, "deployments");
   mkdirSync(targets);
+  const { worker, domain, databaseName, databaseId, environment } = example;
   writeFileSync(
     join(targets, "managed.json"),
-    JSON.stringify({ cinema: { ...example, bootstrap: false } }),
+    JSON.stringify({
+      [name]: {
+        worker,
+        domain,
+        databaseName,
+        databaseId,
+        environment,
+        bootstrap: false,
+      },
+    }),
   );
-  const target = join(targets, "cinema.json");
+  return join(targets, `${name}.json`);
+}
+
+it.each(["2026-festival", "a".repeat(64), "development", "managed", "list"])(
+  "rejects the invalid or reserved target name %s before listing targets",
+  (name) => {
+    using workspace = mkdtempDisposableSync(join(tmpdir(), "managed-target-"));
+    registerTarget(workspace.path, name);
+    const result = spawnSync(
+      process.execPath,
+      ["scripts/deploy/validate-cloudflare-config.ts", "--list"],
+      { cwd: workspace.path, encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Invalid managed deployment names");
+    expect(result.stdout).toBe("");
+  },
+);
+
+it("configures an independently named target and rejects an unapproved D1 change", () => {
+  using workspace = mkdtempDisposableSync(join(tmpdir(), "managed-target-"));
+  const root = workspace.path;
+  const target = registerTarget(root, "cinema");
   writeFileSync(target, JSON.stringify(example));
 
   const release = join(root, "release");
@@ -56,7 +91,10 @@ it("configures an independently named target and rejects an unapproved D1 change
   expect(JSON.parse(readFileSync(config, "utf8"))).toMatchObject({
     name: example.worker,
     domains: [example.domain],
-    env: { DB: { name: example.databaseName, id: example.databaseId } },
+    env: {
+      DB: { name: example.databaseName, id: example.databaseId },
+      CREDITS_DESCRIPTION: { type: "json", value: example.creditsDescription },
+    },
   });
 
   writeFileSync(config, original);

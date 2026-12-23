@@ -11,6 +11,7 @@ import {
   d1OperatorScript,
   parseD1OperatorQuery,
 } from "../d1/d1-operator";
+import { isValidEnvironmentName } from "../deploy/managed-targets";
 import { renderSqlChunks, type CatalogImportPlan } from "./catalog-import-lib";
 
 export class ImportOperatorError extends Error {
@@ -63,7 +64,7 @@ export const parseImportOperatorArguments = (
   const environment = values.get("--environment");
   const database = values.get("--database");
   const csvPath = values.get("--csv");
-  if (!environment || !/^[a-z][a-z0-9-]{0,62}$/.test(environment)) {
+  if (!environment || !isValidEnvironmentName(environment)) {
     throw new ImportOperatorError("--environment is missing or invalid");
   }
   const expectedDatabase = configuredD1Database(environment)?.name;

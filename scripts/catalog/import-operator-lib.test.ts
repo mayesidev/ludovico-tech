@@ -1,10 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import production from "../../deployments/production.json" with { type: "json" };
 import { createCatalogDatabase } from "../../test/catalog-database";
-import { deploymentWorkers } from "../../test/deployment-workers";
+import { hostedTargets } from "../../test/deployment-workers";
 import { d1OperatorScript } from "../d1/d1-operator";
-import { workerSettings } from "../deploy/deploy-worker";
 import * as managed from "../deploy/managed-config";
 import { buildCatalogImportPlan, parseCatalogCsv } from "./catalog-import-lib";
 import {
@@ -29,10 +27,11 @@ Private Second,Saga,,,42,${selected}
   );
 };
 
-const productionOptions = (): ImportOperatorOptions => ({
+const [remote, other] = hostedTargets;
+const remoteOptions = (): ImportOperatorOptions => ({
   csvPath: "data/catalog.csv",
-  database: "ludovico-tech-production",
-  environment: "production",
+  database: remote.databaseName,
+  environment: remote.target,
   execute: true,
   persistTo: null,
 });
@@ -51,39 +50,40 @@ describe("catalog import input and target confirmation", () => {
     expect(() =>
       parseImportOperatorArguments([
         "--environment",
-        "production",
+        remote.target,
         "--database",
-        "ludovico-tech-staging",
+        `${remote.databaseName}-wrong`,
         "--csv",
         "data/catalog.csv",
       ]),
-    ).toThrow("Database confirmation must be ludovico-tech-production");
+    ).toThrow(`Database confirmation must be ${remote.databaseName}`);
     expect(() =>
       parseImportOperatorArguments([
         "--environment",
-        "unknown",
+        "managed",
         "--database",
-        "ludovico-tech-unknown",
+        remote.databaseName,
         "--csv",
         "data/catalog.csv",
       ]),
-    ).toThrow("Environment unknown is not configured for catalog imports");
-
-    expect(
-      parseImportOperatorArguments([
-        "--environment",
-        "production-family-bonding",
-        "--database",
-        "ludovico-tech-production-family-bonding",
-        "--csv",
-        "data/catalog.csv",
-      ]),
-    ).toMatchObject({
-      database: "ludovico-tech-production-family-bonding",
-      environment: "production-family-bonding",
-      execute: false,
-    });
+    ).toThrow("Environment managed is not configured for catalog imports");
   });
+
+  it.each(hostedTargets)(
+    "accepts the approved database for $target",
+    ({ target: environment, databaseName }) => {
+      expect(
+        parseImportOperatorArguments([
+          "--environment",
+          environment,
+          "--database",
+          databaseName,
+          "--csv",
+          "data/catalog.csv",
+        ]),
+      ).toMatchObject({ database: databaseName, environment, execute: false });
+    },
+  );
 
   it("requires isolated persistence for local execution", () => {
     expect(() =>
@@ -114,8 +114,7 @@ describe("catalog import execution", () => {
       return Promise.resolve("");
     if (
       args.includes("--local") ||
-      args[args.indexOf("query") + 1] !==
-        deploymentWorkers.production.databaseId ||
+      args[args.indexOf("query") + 1] !== remote.databaseId ||
       args.some((argument) => argument.includes("Private"))
     ) {
       throw new Error("Wrong database target");
@@ -131,23 +130,17 @@ describe("catalog import execution", () => {
   };
 
   it("rejects a swapped DB ID before invoking any command", async () => {
+    const settings = managed.managedSettings(remote.target);
+    settings.env.DB.id = other.databaseId;
     const mock = vi.spyOn(managed, "managedWorker").mockReturnValue({
-      ...managed.managedWorker("production"),
-      ...workerSettings({
-        ...production,
-        databaseId: deploymentWorkers.staging.databaseId,
-      }),
+      ...managed.managedWorker(remote.target),
+      ...settings,
     });
     const command = vi.fn();
     try {
       await expect(
-        executeCatalogImport(
-          createPlan(),
-          productionOptions(),
-          command,
-          vi.fn(),
-        ),
-      ).rejects.toThrow("D1 database ID does not match production");
+        executeCatalogImport(createPlan(), remoteOptions(), command, vi.fn()),
+      ).rejects.toThrow(`D1 database ID does not match ${remote.target}`);
       expect(command).not.toHaveBeenCalled();
     } finally {
       mock.mockRestore();
@@ -156,7 +149,7 @@ describe("catalog import execution", () => {
 
   it("imports into an empty target, removes private files and logs only counts", async () => {
     const log = vi.fn();
-    await executeCatalogImport(createPlan(), productionOptions(), runner, log);
+    await executeCatalogImport(createPlan(), remoteOptions(), runner, log);
     expect(
       database.prepare("SELECT title FROM movies ORDER BY title").all(),
     ).toEqual([{ title: "Private First" }, { title: "Private Second" }]);
@@ -170,7 +163,7 @@ describe("catalog import execution", () => {
 
   it("verifies the selected title and collection, not just row counts", async () => {
     const plan = createPlan(true);
-    await executeCatalogImport(plan, productionOptions(), runner, vi.fn());
+    await executeCatalogImport(plan, remoteOptions(), runner, vi.fn());
     expect(
       database
         .prepare(
@@ -184,7 +177,7 @@ describe("catalog import execution", () => {
   });
 
   it("does not contact the database without --execute", async () => {
-    const options = { ...productionOptions(), execute: false };
+    const options = { ...remoteOptions(), execute: false };
     const runner = vi.fn<CommandRunner>();
     await executeCatalogImport(createPlan(), options, runner, vi.fn());
     expect(runner).not.toHaveBeenCalled();
@@ -199,7 +192,7 @@ describe("catalog import execution", () => {
   ])("refuses to write to an unsafe target: %s", async (setup, message) => {
     database.exec(setup);
     await expect(
-      executeCatalogImport(createPlan(), productionOptions(), runner, vi.fn()),
+      executeCatalogImport(createPlan(), remoteOptions(), runner, vi.fn()),
     ).rejects.toThrow(message);
     expect(files).toHaveLength(0);
   });
@@ -208,7 +201,7 @@ describe("catalog import execution", () => {
     database.exec(`CREATE TRIGGER fail_import BEFORE INSERT ON movies
       BEGIN SELECT RAISE(ABORT, 'private write failure'); END`);
     await expect(
-      executeCatalogImport(createPlan(), productionOptions(), runner, vi.fn()),
+      executeCatalogImport(createPlan(), remoteOptions(), runner, vi.fn()),
     ).rejects.toThrow("do not rerun against this target");
     expect(files.length).toBeGreaterThan(0);
     for (const path of files) expect(existsSync(path)).toBe(false);
@@ -221,7 +214,7 @@ describe("catalog import execution", () => {
       "UPDATE now_showing SET movie_id = (SELECT id FROM movies WHERE title = 'Private First');",
     );
     await expect(
-      executeCatalogImport(plan, productionOptions(), runner, vi.fn()),
+      executeCatalogImport(plan, remoteOptions(), runner, vi.fn()),
     ).rejects.toThrow("Post-import database verification failed; do not rerun");
   });
 
@@ -230,7 +223,7 @@ describe("catalog import execution", () => {
       .fn<CommandRunner>()
       .mockRejectedValue(new Error("private command detail"));
     await expect(
-      executeCatalogImport(createPlan(), productionOptions(), runner, vi.fn()),
+      executeCatalogImport(createPlan(), remoteOptions(), runner, vi.fn()),
     ).rejects.toEqual(
       new ImportOperatorError("Target configuration validation failed"),
     );
