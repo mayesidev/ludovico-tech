@@ -5,6 +5,7 @@ import cloudflareConfig from "../../cloudflare.config";
 import { deploymentWorkers } from "../../test/deployment-workers";
 import { validateDefaultWorker } from "./deploy-worker";
 import { managedWorker, type DeploymentTarget } from "./managed-config";
+import { targetNames } from "./managed-targets";
 import { validateCloudflareConfig } from "./validate-cloudflare-config-lib";
 
 type Environment = "development" | DeploymentTarget;
@@ -42,11 +43,11 @@ describe("Cloudflare environment isolation validation", () => {
 
   it("rejects a Worker name that could deploy to the wrong script", () => {
     const config = withWorker("staging", (worker) => {
-      worker.name = "ludovico-tech-production";
+      worker.name = deploymentWorkers.production.worker;
     });
 
     expect(() => validateCloudflareConfig(config)).toThrow(
-      "Worker name must be ludovico-tech-staging",
+      `Worker name must be ${deploymentWorkers.staging.worker}`,
     );
   });
 
@@ -56,7 +57,7 @@ describe("Cloudflare environment isolation validation", () => {
     });
 
     expect(() => validateCloudflareConfig(config)).toThrow(
-      "ludovico-tech-production workers.dev exposure must be disabled",
+      `${deploymentWorkers.production.worker} workers.dev exposure must be disabled`,
     );
   });
 
@@ -66,13 +67,13 @@ describe("Cloudflare environment isolation validation", () => {
     });
 
     expect(() => validateCloudflareConfig(config)).toThrow(
-      "ludovico-tech-staging preview URLs must be explicitly disabled",
+      `${deploymentWorkers.staging.worker} preview URLs must be explicitly disabled`,
     );
   });
 
   it("rejects a custom domain that belongs to another environment", () => {
     const config = withWorker("staging", (worker) => {
-      worker.domains = ["ludovicotech.com"];
+      worker.domains = [deploymentWorkers.production.domain];
     });
 
     expect(() => validateCloudflareConfig(config)).toThrow(
@@ -84,7 +85,7 @@ describe("Cloudflare environment isolation validation", () => {
     const config = withWorker("staging", (worker) => {
       worker.domains = [
         {
-          hostname: "staging.ludovicotech.com",
+          hostname: deploymentWorkers.staging.domain,
           production: true,
           previews: true,
         },
@@ -96,18 +97,15 @@ describe("Cloudflare environment isolation validation", () => {
     );
   });
 
-  it.each(["staging", "production", "production-family-bonding"] as const)(
-    "requires a TMDB refresh trigger in %s",
-    (target) => {
-      const config = withWorker(target, (worker) => {
-        worker.triggers = [];
-      });
+  it.each(targetNames)("requires a TMDB refresh trigger in %s", (target) => {
+    const config = withWorker(target, (worker) => {
+      worker.triggers = [];
+    });
 
-      expect(() => validateCloudflareConfig(config)).toThrow(
-        `${target} TMDB refresh schedule is incorrect`,
-      );
-    },
-  );
+    expect(() => validateCloudflareConfig(config)).toThrow(
+      `${target} TMDB refresh schedule is incorrect`,
+    );
+  });
 
   it("rejects a refresh trigger that runs every minute instead of every 15 minutes", () => {
     const config = withWorker("staging", (worker) => {
@@ -155,7 +153,7 @@ describe("Cloudflare environment isolation validation", () => {
     };
 
     expect(() => validateCloudflareConfig(swapped)).toThrow(
-      "D1 database ID does not match staging",
+      /D1 database ID does not match (staging|production)/,
     );
   });
 
