@@ -19,8 +19,11 @@ function withWorker(target: Environment, edit: (worker: WorkerConfig) => void) {
 }
 
 describe("Cloudflare environment isolation validation", () => {
-  it("accepts the repository configuration for all deployment targets", () => {
-    expect(() => validateCloudflareConfig()).not.toThrow();
+  it("keeps the development database local with its inert UUID", () => {
+    expect(validateCloudflareConfig().get("development")).toEqual({
+      id: "00000000-0000-4000-8000-000000000001",
+      local: true,
+    });
   });
 
   it.each([undefined, "production"])(

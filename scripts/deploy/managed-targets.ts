@@ -1,5 +1,16 @@
 import identities from "../../deployments/managed.json" with { type: "json" };
 import { workerSettings } from "./deploy-worker.ts";
+import { developmentEnvironment } from "./worker-defaults.ts";
+
+const maxEnvironmentNameLength = 63;
+const environmentNamePattern = /^[a-z][a-z0-9-]*$/;
+const registryFileStem = "managed";
+export const listTargetsOption = "list";
+const reservedTargetNames = new Set<string>([
+  developmentEnvironment,
+  registryFileStem,
+  listTargetsOption,
+]);
 
 export type DeploymentTarget = keyof typeof identities;
 
@@ -8,7 +19,9 @@ export function isDeploymentTarget(name: string): name is DeploymentTarget {
 }
 
 export function isValidEnvironmentName(name: string) {
-  return /^[a-z][a-z0-9-]{0,62}$/.test(name);
+  return (
+    name.length <= maxEnvironmentNameLength && environmentNamePattern.test(name)
+  );
 }
 
 // Only reviewed keys can select a file. A target file cannot approve its own
@@ -17,9 +30,7 @@ export const targetNames = Object.keys(identities).filter(isDeploymentTarget);
 if (
   !targetNames.length ||
   targetNames.some(
-    (name) =>
-      !isValidEnvironmentName(name) ||
-      ["development", "managed", "list"].includes(name),
+    (name) => !isValidEnvironmentName(name) || reservedTargetNames.has(name),
   )
 )
   throw new Error("Invalid managed deployment names");

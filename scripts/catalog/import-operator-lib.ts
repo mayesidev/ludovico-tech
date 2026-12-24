@@ -67,7 +67,8 @@ export const parseImportOperatorArguments = (
   if (!environment || !isValidEnvironmentName(environment)) {
     throw new ImportOperatorError("--environment is missing or invalid");
   }
-  if (!database || !configuredD1Database(environment, database)) {
+  const confirmed = database && configuredD1Database(environment, database);
+  if (!confirmed) {
     throw new ImportOperatorError(
       "Confirm the configured environment and its exact D1 UUID with --database",
     );
@@ -76,19 +77,19 @@ export const parseImportOperatorArguments = (
     throw new ImportOperatorError("--csv is required");
   }
   const persistTo = values.get("--persist-to") ?? null;
-  if (environment === "development" && execute && !persistTo) {
+  if (confirmed.local && execute && !persistTo) {
     throw new ImportOperatorError(
       "Development execution requires an isolated --persist-to directory",
     );
   }
-  if (environment !== "development" && persistTo) {
+  if (!confirmed.local && persistTo) {
     throw new ImportOperatorError(
       "--persist-to is available only for development",
     );
   }
   return {
     csvPath,
-    database,
+    database: confirmed.id,
     environment,
     execute,
     persistTo,
