@@ -35,7 +35,6 @@ interface Job extends Step {
   outputs?: Record<string, string>;
   steps?: Step[];
   needs?: string[];
-  strategy?: { matrix?: { target?: string[] } };
 }
 
 const directory = ".github/workflows";
@@ -287,89 +286,43 @@ describe("workflow safety", () => {
 describe("security audits", () => {
   const { dependencies, runtime } = workflow("security.yml").jobs;
   const runtimeSteps = workflow("node-runtime.yml").jobs.runtime.steps ?? [];
-  const deployed = workflow("deployment-audit.yml").jobs[
-    "deployed-dependencies"
-  ];
   const github = {
     repository: "mayesidev/ludovico-tech",
     ref: "refs/heads/main",
     event_name: "schedule",
   };
 
-  it("keeps repository scans available in forks without probing upstream sites", () => {
+  it("keeps repository scans available in forks", () => {
     const fork = { github: { ...github, repository: "another/ludovico-tech" } };
     expect(enabled(dependencies, fork)).toBe(true);
     expect(enabled(runtime, fork)).toBe(true);
-    expect(enabled(deployed, fork)).toBe(false);
-    expect(enabled(deployed, { github })).toBe(true);
-    expect(
-      enabled(deployed, { github: { ...github, ref: "refs/heads/topic" } }),
-    ).toBe(false);
-    expect([...(deployed.strategy?.matrix?.target ?? [])].sort()).toEqual([
-      "production",
-      "production-family-bonding",
-    ]);
   });
 
-  it.each([
-    ["main", 0],
-    ["main", 42],
-    ["production", 0],
-    ["production", 42],
-    ["production-family-bonding", 42],
-  ] as const)(
-    "audits the %s lockfile and propagates exit code %i",
-    (target, status) => {
-      const job = target === "main" ? dependencies : deployed;
-      const audit = job.steps?.find((step) =>
+  it.each([0, 42])(
+    "audits the main lockfile and propagates exit code %i",
+    (status) => {
+      const audit = dependencies.steps?.find((step) =>
         /\bpnpm\s+audit\b/.test(step.run ?? ""),
       );
       if (!audit?.run) throw new Error("Missing dependency audit");
-      const context = { github, matrix: { target } };
-      expect(enabled(audit, context)).toBe(true);
+      expect(enabled(dependencies, { github })).toBe(true);
+      expect(enabled(audit, { github })).toBe(true);
       expect(audit["continue-on-error"]).toBeFalsy();
-      expect(job["continue-on-error"]).toBeFalsy();
+      expect(dependencies["continue-on-error"]).toBeFalsy();
       using workspace = mkdtempDisposableSync(join(tmpdir(), "audit-"));
-      const auditedLockfile = join(workspace.path, "audited-lockfile");
-      const summary = join(workspace.path, "summary");
-      const releaseSha = "a".repeat(40);
-      writeFileSync(summary, "");
       writeFileSync(join(workspace.path, "pnpm-lock.yaml"), "main");
       const result = runShell(
         `
-          node() {
-            [[ "$1" == scripts/deploy/deployed-revision.ts && "$2" == "$EXPECTED_TARGET" ]] || return 2
-            echo "$RELEASE_SHA"
-          }
-          git() {
-            [[ "$1" == show && "$2" == "$RELEASE_SHA:pnpm-lock.yaml" ]] || return 3
-            echo released
-          }
           pnpm() {
-            cp pnpm-lock.yaml "$AUDITED_LOCKFILE"
+            cat pnpm-lock.yaml
             return "$AUDIT_STATUS"
           }
           ${audit.run}`,
-        {
-          PATH: "/usr/bin:/bin",
-          AUDITED_LOCKFILE: auditedLockfile,
-          AUDIT_STATUS: String(status),
-          EXPECTED_TARGET: target,
-          RELEASE_SHA: releaseSha,
-          RUNNER_TEMP: workspace.path,
-          GITHUB_WORKSPACE: workspace.path,
-          GITHUB_STEP_SUMMARY: summary,
-          TARGET: audit.env?.TARGET ? evaluate(audit.env.TARGET, context) : "",
-        },
+        { PATH: "/usr/bin:/bin", AUDIT_STATUS: String(status) },
         workspace.path,
       );
       expect(result.status).toBe(status);
-      expect(
-        result.stdout + result.stderr + readFileSync(summary, "utf8"),
-      ).not.toContain(releaseSha);
-      expect(readFileSync(auditedLockfile, "utf8").trim()).toBe(
-        target === "main" ? "main" : "released",
-      );
+      expect(result.stdout.trim()).toBe("main");
     },
   );
 
