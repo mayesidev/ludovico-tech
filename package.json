@@ -44,8 +44,8 @@
   "devDependencies": {
     "@actions/expressions": "0.3.62",
     "@babel/core": "8.1.9",
-    "@cloudflare/vite-plugin": "2.2.0",
-    "@cloudflare/vitest-plugin": "1.13.0",
+    "@cloudflare/vite-plugin": "2.2.2",
+    "@cloudflare/vitest-plugin": "1.13.2",
     "@cloudflare/workers-types": "5.20261217.1",
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
