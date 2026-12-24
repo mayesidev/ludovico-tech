@@ -20,7 +20,9 @@ describe("credits page", () => {
       await within(background).findByText(/pick one at random for movie night/),
     ).toBeVisible();
 
-    expect(within(background).getAllByRole("paragraph")).toHaveLength(1);
+    expect(
+      within(background).getByText(/Ludovico Technique in A Clockwork Orange/),
+    ).toBeVisible();
 
     const production = within(article).getByRole("region", {
       name: "Production",

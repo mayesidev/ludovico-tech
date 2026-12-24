@@ -7,6 +7,7 @@ import { Link } from "./ui/link";
 const CREDITS_TIMEOUT_MS = 5_000;
 const DEFAULT_DESCRIPTION = [
   "Ludovico Tech is a shared movie watchlist. Add movies your group wants to see, pick one at random for movie night, and keep a record of what you’ve watched together.",
+  "The name is a nod to the Ludovico Technique in A Clockwork Orange, where Alex is forced to watch films. Here, it’s just your friends saying, “You have to see this!”",
 ];
 
 export function CreditsPage() {
