@@ -681,16 +681,19 @@ cat ${worker}/worker.config.json
     };
   };
 
-  it.each(["é", '"'])(
+  it.each([
+    ["é", '["é"]'],
+    ['"', '["\\""]'],
+    ["<>&\u2028\u2029", '["\\u003c\\u003e\\u0026\\u2028\\u2029"]'],
+  ])(
     "accepts Credits with %j at the Worker variable limit and rejects one extra byte",
-    (character) => {
+    (text, bindingJson) => {
       const configure = creditsConfigurator();
-      const usedBytes = new TextEncoder().encode(
-        JSON.stringify([character]),
-      ).byteLength;
-      const paragraph =
-        character + "a".repeat(maxWorkerVariableBytes - usedBytes);
-      expect(() => configure([paragraph + "a"])).toThrow();
+      const usedBytes = new TextEncoder().encode(bindingJson).byteLength;
+      const paragraph = text + "a".repeat(maxWorkerVariableBytes - usedBytes);
+      expect(() => configure([paragraph + "a"])).toThrow(
+        "creditsDescription must fit within",
+      );
       expect(configure([paragraph])).toBe(independent.databaseId);
     },
   );

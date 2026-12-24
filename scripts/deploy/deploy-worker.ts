@@ -13,6 +13,8 @@ import { isDeepStrictEqual, parseArgs } from "node:util";
 
 import { isCreditsDescription } from "../../src/shared/credits.ts";
 
+// Verified Cloudflare's 5 KB limit by uploading undeployed Worker versions.
+// One byte over the limit returns error 10054.
 // https://developers.cloudflare.com/workers/platform/limits/#environment-variables
 export const maxWorkerVariableBytes = 5_120;
 const output = ".cloudflare/output/v1";
@@ -67,12 +69,18 @@ export function workerSettings(target: unknown) {
         "creditsDescription must be a nonempty array of nonblank paragraphs",
       );
     }
+    // Match the Unicode escapes Cloudflare counts when sizing a JSON binding.
+    const bindingJson = JSON.stringify(creditsDescription)
+      .replaceAll("&", "\\u0026")
+      .replaceAll("<", "\\u003c")
+      .replaceAll(">", "\\u003e")
+      .replaceAll("\u2028", "\\u2028")
+      .replaceAll("\u2029", "\\u2029");
     if (
-      new TextEncoder().encode(JSON.stringify(creditsDescription)).byteLength >
-      maxWorkerVariableBytes
+      new TextEncoder().encode(bindingJson).byteLength > maxWorkerVariableBytes
     ) {
       throw new Error(
-        `creditsDescription must fit within ${maxWorkerVariableBytes} UTF-8 bytes as JSON`,
+        `creditsDescription must fit within ${maxWorkerVariableBytes} UTF-8 bytes as a Cloudflare JSON binding`,
       );
     }
   }
