@@ -87,7 +87,9 @@ describe("credits page", () => {
     expect(first).toBeVisible();
     expect(second).toBeVisible();
     expect(first).toAppearBefore(second);
-    expect(within(background).getAllByRole("paragraph")).toHaveLength(2);
+    expect(within(background).getAllByRole("paragraph")).toHaveLength(
+      description.length,
+    );
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.getByText("v1.4.1")).toBeVisible();
     expect(screen.getByRole("img", { name: "TMDB" })).toBeVisible();
@@ -101,7 +103,7 @@ describe("credits page", () => {
       render(<CreditsPage />);
       expect(screen.getByRole("status")).toHaveTextContent("Loading credits");
 
-      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      await act(() => vi.runOnlyPendingTimersAsync());
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
       expect(screen.getByText("Unavailable")).toBeVisible();
       expect(

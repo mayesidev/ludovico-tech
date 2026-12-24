@@ -16,7 +16,10 @@ import { parseArgs, parseEnv } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCatalogDatabase } from "../../test/catalog-database";
 import { portableWorker } from "../../test/deployment-workers";
-import { workerSettings } from "../deploy/deploy-worker";
+import {
+  maxWorkerVariableBytes,
+  workerSettings,
+} from "../deploy/deploy-worker";
 
 const directories: string[] = [];
 const output = ".cloudflare/output/v1";
@@ -679,11 +682,14 @@ cat ${worker}/worker.config.json
   };
 
   it.each(["é", '"'])(
-    "accepts a 5,120-byte Credits description with %j and rejects one extra byte",
+    "accepts Credits with %j at the Worker variable limit and rejects one extra byte",
     (character) => {
       const configure = creditsConfigurator();
-      // Each character takes two bytes in JSON, plus four for [""].
-      const paragraph = character.repeat(2558);
+      const usedBytes = new TextEncoder().encode(
+        JSON.stringify([character]),
+      ).byteLength;
+      const paragraph =
+        character + "a".repeat(maxWorkerVariableBytes - usedBytes);
       expect(() => configure([paragraph + "a"])).toThrow();
       expect(configure([paragraph])).toBe(independent.databaseId);
     },

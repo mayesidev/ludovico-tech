@@ -13,7 +13,8 @@ import { isDeepStrictEqual, parseArgs } from "node:util";
 
 import { isCreditsDescription } from "../../src/shared/credits.ts";
 
-const maxCreditsDescriptionBytes = 5 * 1024;
+// https://developers.cloudflare.com/workers/platform/limits/#environment-variables
+export const maxWorkerVariableBytes = 5 * 1024;
 const output = ".cloudflare/output/v1";
 export const configFile = `${output}/workers/default/worker.config.json`;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -68,10 +69,10 @@ export function workerSettings(target: unknown) {
     }
     if (
       new TextEncoder().encode(JSON.stringify(creditsDescription)).byteLength >
-      maxCreditsDescriptionBytes
+      maxWorkerVariableBytes
     ) {
       throw new Error(
-        `creditsDescription must fit within ${maxCreditsDescriptionBytes} UTF-8 bytes as JSON`,
+        `creditsDescription must fit within ${maxWorkerVariableBytes} UTF-8 bytes as JSON`,
       );
     }
   }
