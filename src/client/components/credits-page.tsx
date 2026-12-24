@@ -5,6 +5,9 @@ import tmdbLogo from "../assets/tmdb-logo.svg";
 import { Link } from "./ui/link";
 
 const CREDITS_TIMEOUT_MS = 5_000;
+const DEFAULT_DESCRIPTION = [
+  "Ludovico Tech is a shared movie watchlist. Add movies your group wants to see, pick one at random for movie night, and keep a record of what you’ve watched together.",
+];
 
 export function CreditsPage() {
   const [credits, setCredits] = useState<CreditsResponse | null>();
@@ -137,12 +140,12 @@ export function CreditsPage() {
             <div className="mt-5 grid gap-5 text-center text-base leading-7 font-normal wrap-anywhere text-text-secondary md:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] md:gap-8 [&>p]:mx-auto [&>p]:max-w-2xl">
               {loading ? (
                 <DescriptionSkeleton />
-              ) : credits.description ? (
-                credits.description.map((paragraph, index) => (
-                  <p key={`${index}-${paragraph}`}>{paragraph}</p>
-                ))
               ) : (
-                <DefaultDescription />
+                (credits.description ?? DEFAULT_DESCRIPTION).map(
+                  (paragraph, index) => (
+                    <p key={`${index}-${paragraph}`}>{paragraph}</p>
+                  ),
+                )
               )}
             </div>
           </section>
@@ -166,29 +169,4 @@ function DescriptionSkeleton() {
       <span className="w-2/3" />
     </div>
   ));
-}
-
-function DefaultDescription() {
-  return (
-    <>
-      <p>
-        Ludovico Tech is a shared movie watchlist for a group of friends with
-        more recommendations than movie nights. It grew from the group
-        repeatedly asking one friend, “You haven&apos;t seen that?!” into a
-        long-running, RiffTrax-esque pop-culture re-education program.
-      </p>
-      <p>
-        The group maintains the list and randomly chooses what to watch next to
-        keep things fair and interesting. After each movie, that one friend has
-        to rate it with a contextual reference to check it off the list before
-        another can be chosen.
-      </p>
-      <p>
-        The name is a tongue-in-cheek nod to the Ludovico Technique in{" "}
-        <cite>A Clockwork Orange</cite>. After all, while the group tries to
-        make movie nights enjoyable for everyone, that one friend <em>is</em>{" "}
-        still being forced to watch a lot of movies...
-      </p>
-    </>
-  );
 }

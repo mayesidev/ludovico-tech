@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CreditsPage } from "./credits-page";
 
 describe("credits page", () => {
-  it("presents the project and provider credits", async () => {
+  it("shows the default watchlist description and provider credits", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       Response.json({ version: "v1.4.1" }),
     );
@@ -17,10 +17,10 @@ describe("credits page", () => {
       name: "Background",
     });
     expect(
-      await within(background).findByText(
-        /shared movie watchlist for a group of friends/,
-      ),
+      await within(background).findByText(/pick one at random for movie night/),
     ).toBeVisible();
+
+    expect(within(background).getAllByRole("paragraph")).toHaveLength(1);
 
     const production = within(article).getByRole("region", {
       name: "Production",
@@ -68,7 +68,8 @@ describe("credits page", () => {
     render(<CreditsPage />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading credits");
     expect(screen.queryByText("Unavailable")).not.toBeInTheDocument();
-    expect(screen.queryByText(/group of friends/)).not.toBeInTheDocument();
+    const background = screen.getByRole("region", { name: "Background" });
+    expect(within(background).queryByRole("paragraph")).not.toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Ludovico Tech on GitHub" }),
     ).toBeVisible();
@@ -78,14 +79,13 @@ describe("credits page", () => {
     ).toBeVisible();
     expect(screen.getByText(/This application uses TMDB/)).toBeVisible();
 
-    const background = screen.getByRole("region", { name: "Background" });
     response.resolve(Response.json({ description, version: "v1.4.1" }));
     const first = await within(background).findByText(description[0]);
     const second = within(background).getByText(description[1]);
     expect(first).toBeVisible();
     expect(second).toBeVisible();
     expect(first).toAppearBefore(second);
-    expect(screen.queryByText(/group of friends/)).not.toBeInTheDocument();
+    expect(within(background).getAllByRole("paragraph")).toHaveLength(2);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.getByText("v1.4.1")).toBeVisible();
     expect(screen.getByRole("img", { name: "TMDB" })).toBeVisible();

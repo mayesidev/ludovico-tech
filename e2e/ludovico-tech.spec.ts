@@ -74,7 +74,7 @@ test.describe("Ludovico Tech browser workflows", () => {
       });
   });
 
-  test("replaces the original Credits story and keeps long URLs inside each paragraph", async ({
+  test("shows deployment Credits and keeps long URLs inside each paragraph", async ({
     page,
   }) => {
     await page.goto("/credits");

@@ -3,5 +3,10 @@
   "domain": "ludovicotech.com",
   "databaseName": "ludovico-tech-production",
   "databaseId": "a93c4d94-63a6-48fd-8ce0-3e9cc8dd8987",
-  "environment": "production"
+  "environment": "production",
+  "creditsDescription": [
+    "Ludovico Tech is a shared movie watchlist for a group of friends with more recommendations than movie nights. It grew from the group repeatedly asking one friend, “You haven't seen that?!” into a long-running, RiffTrax-esque pop-culture re-education program.",
+    "The group maintains the list and randomly chooses what to watch next to keep things fair and interesting. After each movie, that one friend has to rate it with a contextual reference to check it off the list before another can be chosen.",
+    "The name is a tongue-in-cheek nod to the Ludovico Technique in A Clockwork Orange. After all, while the group tries to make movie nights enjoyable for everyone, that one friend is still being forced to watch a lot of movies..."
+  ]
 }
