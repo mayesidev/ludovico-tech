@@ -14,7 +14,7 @@ import { formatMovieTitle, type PosterImageWidth } from "../lib/utils";
 import type { Navigate, Tab } from "../types";
 import { AppLink } from "./app-link";
 import { Poster } from "./poster";
-import { Alert } from "./ui/alert";
+import { Alert, AlertAction, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 
 interface AppHeaderProps {
@@ -264,16 +264,18 @@ export function ErrorNotice({
       className="fixed top-4 left-1/2 z-[60] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2"
       variant="notice"
     >
-      <span>{message}</span>
-      <Button
-        aria-label="Dismiss Error"
-        labelStyle="plain"
-        onClick={onDismiss}
-        size="bare"
-        variant="plain"
-      >
-        <X size={16} />
-      </Button>
+      <AlertDescription>{message}</AlertDescription>
+      <AlertAction>
+        <Button
+          aria-label="Dismiss Error"
+          labelStyle="plain"
+          onClick={onDismiss}
+          size="bare"
+          variant="plain"
+        >
+          <X size={16} />
+        </Button>
+      </AlertAction>
     </Alert>
   );
 }

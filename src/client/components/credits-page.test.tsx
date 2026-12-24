@@ -71,6 +71,7 @@ describe("credits page", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading credits");
     expect(screen.queryByText("Unavailable")).not.toBeInTheDocument();
     const background = screen.getByRole("region", { name: "Background" });
+    expect(background).toHaveAttribute("aria-busy", "true");
     expect(within(background).queryByRole("paragraph")).not.toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Ludovico Tech on GitHub" }),
@@ -87,6 +88,7 @@ describe("credits page", () => {
     expect(first).toBeVisible();
     expect(second).toBeVisible();
     expect(first).toAppearBefore(second);
+    expect(background).toHaveAttribute("aria-busy", "false");
     expect(within(background).getAllByRole("paragraph")).toHaveLength(
       description.length,
     );
@@ -105,6 +107,8 @@ describe("credits page", () => {
 
       await act(() => vi.runOnlyPendingTimersAsync());
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      const background = screen.getByRole("region", { name: "Background" });
+      expect(within(background).getByRole("alert")).toBeVisible();
       expect(screen.getByText("Unavailable")).toBeVisible();
       expect(
         screen.getByRole("link", { name: "Ludovico Tech on GitHub" }),
@@ -118,9 +122,8 @@ describe("credits page", () => {
         );
         return response.promise;
       });
-      expect(
-        screen.queryByRole("region", { name: "Background" }),
-      ).not.toBeInTheDocument();
+      expect(screen.queryByText("Late story")).not.toBeInTheDocument();
+      expect(within(background).getByRole("alert")).toBeVisible();
       expect(screen.getByText("Unavailable")).toBeVisible();
     } finally {
       vi.useRealTimers();
@@ -154,15 +157,17 @@ describe("credits page", () => {
       Response.json({ version: "v1", description: ["First", {}] }),
     ],
   ])(
-    "keeps shared credits visible without a background for %s",
+    "shows a background error and keeps shared credits visible for %s",
     async (_, response) => {
       vi.mocked(fetch).mockResolvedValueOnce(response);
       render(<CreditsPage />);
 
       expect(await screen.findByText("Unavailable")).toBeVisible();
-      expect(
-        screen.queryByRole("region", { name: "Background" }),
-      ).not.toBeInTheDocument();
+      const background = screen.getByRole("region", { name: "Background" });
+      expect(background).toHaveAttribute("aria-busy", "false");
+      expect(within(background).getByRole("alert")).toHaveTextContent(
+        "Couldn’t load the background and version.",
+      );
       expect(screen.getByRole("link", { name: "MIT License" })).toBeVisible();
       expect(screen.getByRole("img", { name: "TMDB" })).toBeVisible();
       expect(screen.getByText(/This application uses TMDB/)).toBeVisible();

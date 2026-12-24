@@ -20,7 +20,7 @@ import {
 import type { Navigate } from "../types";
 import { AppLink } from "./app-link";
 import { PaginationControls } from "./pagination-controls";
-import { Alert } from "./ui/alert";
+import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { Input } from "./ui/input";
@@ -373,7 +373,11 @@ export function TmdbStatusPage({
         </div>
       </div>
 
-      {error && <Alert className="mb-6">{error}</Alert>}
+      {error && (
+        <Alert className="mb-6" variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
       <RefreshScheduleCard
         clearError={clearError}
         draft={scheduleDraft}

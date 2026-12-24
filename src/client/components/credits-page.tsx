@@ -2,7 +2,9 @@ import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type CreditsResponse } from "../api";
 import tmdbLogo from "../assets/tmdb-logo.svg";
+import { Alert, AlertDescription } from "./ui/alert";
 import { Link } from "./ui/link";
+import { Skeleton } from "./ui/skeleton";
 
 const CREDITS_TIMEOUT_MS = 5_000;
 const DEFAULT_DESCRIPTION = [
@@ -63,10 +65,7 @@ export function CreditsPage() {
               <dt className="text-text-muted">Version</dt>
               <dd aria-busy={loading} className="mt-1 text-text-primary">
                 {loading ? (
-                  <span
-                    aria-hidden="true"
-                    className="inline-block h-3 w-16 rounded-sm bg-border-subtle align-middle motion-safe:animate-pulse"
-                  />
+                  <Skeleton className="inline-block h-3 w-16 align-middle" />
                 ) : (
                   (credits?.version ?? "Unavailable")
                 )}
@@ -130,27 +129,31 @@ export function CreditsPage() {
           </div>
         </section>
 
-        {credits !== null && (
-          <section aria-busy={loading} aria-labelledby="credits-background">
-            <h2
-              className="text-center font-heading text-2xl leading-none font-medium tracking-tight text-text-primary"
-              id="credits-background"
-            >
-              Background
-            </h2>
-            <div className="mt-5 grid gap-5 text-center text-base leading-7 font-normal wrap-anywhere text-text-secondary md:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] md:gap-8 [&>p]:mx-auto [&>p]:max-w-2xl">
-              {loading ? (
-                <DescriptionSkeleton />
-              ) : (
-                (credits.description ?? DEFAULT_DESCRIPTION).map(
-                  (paragraph, index) => (
-                    <p key={`${index}-${paragraph}`}>{paragraph}</p>
-                  ),
-                )
-              )}
-            </div>
-          </section>
-        )}
+        <section aria-busy={loading} aria-labelledby="credits-background">
+          <h2
+            className="text-center font-heading text-2xl leading-none font-medium tracking-tight text-text-primary"
+            id="credits-background"
+          >
+            Background
+          </h2>
+          <div className="mt-5 grid gap-5 text-center text-base leading-7 font-normal wrap-anywhere text-text-secondary md:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] md:gap-8 [&>p]:mx-auto [&>p]:max-w-2xl">
+            {loading ? (
+              <DescriptionSkeleton />
+            ) : credits === null ? (
+              <Alert className="mx-auto max-w-fit" variant="destructive">
+                <AlertDescription>
+                  Couldn’t load the background and version.
+                </AlertDescription>
+              </Alert>
+            ) : (
+              (credits.description ?? DEFAULT_DESCRIPTION).map(
+                (paragraph, index) => (
+                  <p key={`${index}-${paragraph}`}>{paragraph}</p>
+                ),
+              )
+            )}
+          </div>
+        </section>
       </div>
     </article>
   );
@@ -158,16 +161,12 @@ export function CreditsPage() {
 
 function DescriptionSkeleton() {
   return DEFAULT_DESCRIPTION.map((paragraph) => (
-    <div
-      key={paragraph}
-      aria-hidden="true"
-      className="flex flex-col items-center gap-4 py-2 motion-safe:animate-pulse [&>span]:h-3 [&>span]:rounded-sm [&>span]:bg-border-subtle"
-    >
-      <span className="w-11/12" />
-      <span className="w-full sm:hidden md:block" />
-      <span className="hidden w-10/12 md:block" />
-      <span className="hidden w-11/12 md:block" />
-      <span className="w-2/3" />
+    <div key={paragraph} className="flex flex-col items-center gap-4 py-2">
+      <Skeleton className="h-3 w-11/12" />
+      <Skeleton className="h-3 w-full sm:hidden md:block" />
+      <Skeleton className="hidden h-3 w-10/12 md:block" />
+      <Skeleton className="hidden h-3 w-11/12 md:block" />
+      <Skeleton className="h-3 w-2/3" />
     </div>
   ));
 }
