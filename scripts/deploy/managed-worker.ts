@@ -20,16 +20,9 @@ const configuredDatabase = () =>
     readFileSync(join(directory, configFile), "utf8"),
     target,
   );
-if (
-  command === "configure" &&
-  (!args.length || (args.length === 1 && args[0] === "--github-env"))
-) {
+if (command === "configure" && !args.length) {
   configureWorker(directory, settings);
-  const databaseId = configuredDatabase();
-  if (args.length) {
-    console.log(`DEPLOYMENT_DATABASE_ID=${databaseId}`);
-    console.log(`DEPLOYMENT_DATABASE_NAME=${settings.env.DB.name}`);
-  } else console.log(databaseId);
+  console.log(configuredDatabase());
 } else if (command === "deploy" && tag && isReleaseTag(tag)) {
   if (
     sha !== readFileSync(join(directory, "commit"), "utf8").trim() ||

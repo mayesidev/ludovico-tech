@@ -20,7 +20,7 @@ import {
 } from "./collection-name-backfill";
 
 const usage =
-  "Usage: pnpm backfill:collection-names -- --environment <configured-environment> --database <exact-name> [--persist-to <local-directory>] --execute";
+  "Usage: pnpm backfill:collection-names -- --environment <configured-environment> --database <D1-UUID> [--persist-to <local-directory>] --execute";
 // Reads contain at most 1,000 rows, including names that expand during NFKD.
 export const COLLECTION_BACKFILL_MAX_BUFFER = 32 * 1024 * 1024;
 interface Options {
@@ -34,9 +34,9 @@ type CommandRunner = (
 ) => Promise<string>;
 
 const validateTarget = (options: Options) => {
-  const database = configuredD1Database(options.environment);
+  const database = configuredD1Database(options.environment, options.database);
   if (
-    database?.name !== options.database ||
+    !database ||
     (database.local ? !options.persistTo : options.persistTo !== null)
   )
     throw new CollectionNameBackfillError(

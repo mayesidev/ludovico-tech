@@ -67,15 +67,9 @@ export const parseImportOperatorArguments = (
   if (!environment || !isValidEnvironmentName(environment)) {
     throw new ImportOperatorError("--environment is missing or invalid");
   }
-  const expectedDatabase = configuredD1Database(environment)?.name;
-  if (!expectedDatabase) {
+  if (!database || !configuredD1Database(environment, database)) {
     throw new ImportOperatorError(
-      "Environment " + environment + " is not configured for catalog imports",
-    );
-  }
-  if (!database || database !== expectedDatabase) {
-    throw new ImportOperatorError(
-      `Database confirmation must be ${expectedDatabase}`,
+      "Confirm the configured environment and its exact D1 UUID with --database",
     );
   }
   if (!csvPath) {
@@ -237,26 +231,11 @@ export const executeCatalogImport = async (
   log: (message: string) => void,
 ) => {
   if (!options.execute) return;
-  const database = configuredD1Database(options.environment);
-  if (database?.name !== options.database) {
+  const database = configuredD1Database(options.environment, options.database);
+  if (!database) {
     throw new ImportOperatorError("Target configuration validation failed");
   }
   const command = d1OperatorArguments(database, options.persistTo);
-  try {
-    await runner(
-      "pnpm",
-      database.local
-        ? ["config:check"]
-        : [
-            "exec",
-            "tsx",
-            "scripts/deploy/validate-cloudflare-config.ts",
-            "--" + options.environment,
-          ],
-    );
-  } catch {
-    throw new ImportOperatorError("Target configuration validation failed");
-  }
 
   const query = async (sql: string, failure: string) => {
     try {
