@@ -15,7 +15,6 @@ export {
   type DeploymentTarget,
 } from "./managed-targets.ts";
 
-// Keep the inputs checked during validation and used for deployment identical.
 const targets = new Map(
   targetNames.map((target) => {
     const file = new URL(`../../deployments/${target}.json`, import.meta.url);

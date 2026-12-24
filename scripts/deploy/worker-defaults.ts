@@ -1,5 +1,3 @@
-// Shared by the Cloudflare config and deployment tooling without loading the
-// managed registry into the default build or standalone release.
 export const defaultWorkerName = "ludovico-tech";
 export const productionMode = "production";
 export const hostedAuthMode = "google";

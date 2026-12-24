@@ -24,8 +24,6 @@ export function isValidEnvironmentName(name: string) {
   );
 }
 
-// Only reviewed keys can select a file. A target file cannot approve its own
-// Worker, database or runtime environment.
 export const targetNames = Object.keys(identities).filter(isDeploymentTarget);
 if (
   !targetNames.length ||
