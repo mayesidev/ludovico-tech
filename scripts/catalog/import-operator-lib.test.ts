@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { localDatabaseId } from "../../cloudflare.config";
 import { createCatalogDatabase } from "../../test/catalog-database";
 import { hostedTargets } from "../../test/deployment-workers";
 import { d1OperatorScript } from "../d1/d1-operator";
@@ -30,7 +31,7 @@ Private Second,Saga,,,42,${selected}
 const [remote, other] = hostedTargets;
 const remoteOptions = (): ImportOperatorOptions => ({
   csvPath: "data/catalog.csv",
-  database: remote.databaseName,
+  database: remote.databaseId,
   environment: remote.target,
   execute: true,
   persistTo: null,
@@ -46,42 +47,39 @@ describe("catalog import input and target confirmation", () => {
     );
   });
 
-  it("requires the configured database and complete import inputs", () => {
-    expect(() =>
-      parseImportOperatorArguments([
-        "--environment",
-        remote.target,
-        "--database",
-        `${remote.databaseName}-wrong`,
-        "--csv",
-        "data/catalog.csv",
-      ]),
-    ).toThrow(`Database confirmation must be ${remote.databaseName}`);
-    expect(() =>
-      parseImportOperatorArguments([
-        "--environment",
-        "managed",
-        "--database",
-        remote.databaseName,
-        "--csv",
-        "data/catalog.csv",
-      ]),
-    ).toThrow("Environment managed is not configured for catalog imports");
-  });
+  it.each([
+    [remote.target, remote.databaseName],
+    [remote.target, other.databaseId],
+    ["managed", remote.databaseId],
+  ])(
+    "rejects an unconfirmed import into %s using %s",
+    (environment, database) => {
+      expect(() =>
+        parseImportOperatorArguments([
+          "--environment",
+          environment,
+          "--database",
+          database,
+          "--csv",
+          "data/catalog.csv",
+        ]),
+      ).toThrow("exact D1 UUID");
+    },
+  );
 
   it.each(hostedTargets)(
     "accepts the approved database for $target",
-    ({ target: environment, databaseName }) => {
+    ({ target: environment, databaseId }) => {
       expect(
         parseImportOperatorArguments([
           "--environment",
           environment,
           "--database",
-          databaseName,
+          databaseId,
           "--csv",
           "data/catalog.csv",
         ]),
-      ).toMatchObject({ database: databaseName, environment, execute: false });
+      ).toMatchObject({ database: databaseId, environment, execute: false });
     },
   );
 
@@ -91,7 +89,7 @@ describe("catalog import input and target confirmation", () => {
         "--environment",
         "development",
         "--database",
-        "ludovico-tech-development",
+        localDatabaseId,
         "--csv",
         "data/catalog.csv",
         "--execute",
@@ -110,8 +108,6 @@ describe("catalog import execution", () => {
   afterEach(() => database.close());
 
   const runner: CommandRunner = (_executable, args) => {
-    if (args.includes("scripts/deploy/validate-cloudflare-config.ts"))
-      return Promise.resolve("");
     if (
       args.includes("--local") ||
       args[args.indexOf("query") + 1] !== remote.databaseId ||
@@ -132,10 +128,14 @@ describe("catalog import execution", () => {
   it("rejects a swapped DB ID before invoking any command", async () => {
     const settings = managed.managedSettings(remote.target);
     settings.env.DB.id = other.databaseId;
-    const mock = vi.spyOn(managed, "managedWorker").mockReturnValue({
-      ...managed.managedWorker(remote.target),
-      ...settings,
-    });
+    const original = managed.managedWorker;
+    const mock = vi
+      .spyOn(managed, "managedWorker")
+      .mockImplementation((target) =>
+        target === remote.target
+          ? { ...original(target), ...settings }
+          : original(target),
+      );
     const command = vi.fn();
     try {
       await expect(
@@ -145,6 +145,19 @@ describe("catalog import execution", () => {
     } finally {
       mock.mockRestore();
     }
+  });
+
+  it("rechecks the confirmed UUID before execution", async () => {
+    const command = vi.fn();
+    await expect(
+      executeCatalogImport(
+        createPlan(),
+        { ...remoteOptions(), database: other.databaseId },
+        command,
+        vi.fn(),
+      ),
+    ).rejects.toThrow("Target configuration validation failed");
+    expect(command).not.toHaveBeenCalled();
   });
 
   it("imports into an empty target, removes private files and logs only counts", async () => {
@@ -224,8 +237,6 @@ describe("catalog import execution", () => {
       .mockRejectedValue(new Error("private command detail"));
     await expect(
       executeCatalogImport(createPlan(), remoteOptions(), runner, vi.fn()),
-    ).rejects.toEqual(
-      new ImportOperatorError("Target configuration validation failed"),
-    );
+    ).rejects.toEqual(new ImportOperatorError("Migration verification failed"));
   });
 });

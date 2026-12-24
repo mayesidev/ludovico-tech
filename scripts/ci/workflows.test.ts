@@ -604,7 +604,6 @@ describe.each([
     using workspace = mkdtempDisposableSync(join(tmpdir(), "deploy-"));
     const { config, env } = configure(workspace.path);
     expect(env.DEPLOYMENT_DATABASE_ID).toBe(identity.databaseId);
-    expect(env.DEPLOYMENT_DATABASE_NAME).toBe(identity.databaseName);
     expect(JSON.parse(readFileSync(config, "utf8"))).toMatchObject({
       compatibilityDate: "2026-01-15",
       name: identity.worker,
@@ -835,12 +834,12 @@ describe.each([
     const backfill = requiredStep(/\bbackfill:collection-names\b/);
     const [command, ...args] = failedCommandArgs(backfill, "pnpm", {
       RELEASE_DIR: process.cwd(),
-      DEPLOYMENT_DATABASE_NAME: identity.databaseName,
+      DEPLOYMENT_DATABASE_ID: identity.databaseId,
     });
     expect(command).toBe("backfill:collection-names");
     expect(parseCollectionBackfillArguments(args)).toMatchObject({
       environment: target,
-      database: identity.databaseName,
+      database: identity.databaseId,
     });
   });
 

@@ -16,7 +16,7 @@ const DEPLOYED_SECRETS = [
   "GOOGLE_REDIRECT_URI",
 ];
 
-export function validatedD1Database(
+function validatedD1Database(
   worker: WorkerConfig,
   target: "development" | DeploymentTarget,
 ) {
@@ -53,14 +53,14 @@ export function validatedD1Database(
   } else if (database.id !== expected.databaseId) {
     throw new Error(`D1 database ID does not match ${target}`);
   }
-  return { id: database.id, name: database.name, local };
+  return { id: database.id, local };
 }
 
 function validateEnvironment(
   worker: WorkerConfig,
   target: "development" | DeploymentTarget,
   expectedDomain?: string,
-): string {
+) {
   const workerName =
     target === "development"
       ? "ludovico-tech-development"
@@ -133,14 +133,14 @@ function validateEnvironment(
     throw new Error(`${target} secret allowlist is incorrect`);
   }
 
-  return validatedD1Database(worker, target).id;
+  return validatedD1Database(worker, target);
 }
 
 export function validateCloudflareConfig(
   config: (
     target: "development" | DeploymentTarget,
   ) => WorkerConfig = managedWorker,
-): void {
+) {
   validateDefaultWorker(
     cloudflareConfig({ mode: undefined, isPreview: false }).worker,
   );
@@ -149,9 +149,9 @@ export function validateCloudflareConfig(
   );
 
   const localWorker = config("development");
-  const databaseIds = new Set([
-    validateEnvironment(localWorker, "development"),
-  ]);
+  const local = validateEnvironment(localWorker, "development");
+  const databases = new Map([["development", local]]);
+  const databaseIds = new Set([local.id.toLowerCase()]);
 
   const workers = new Set([localWorker.name]);
   const domains = new Set<string>();
@@ -164,12 +164,15 @@ export function validateCloudflareConfig(
       );
     workers.add(worker);
     domains.add(domain);
-    const databaseId = validateEnvironment(config(target), target, domain);
-    if (databaseIds.has(databaseId.toLowerCase())) {
+    const database = validateEnvironment(config(target), target, domain);
+    const databaseId = database.id.toLowerCase();
+    if (databaseIds.has(databaseId)) {
       throw new Error(
         "Development and every deployment target must use distinct D1 IDs",
       );
     }
-    databaseIds.add(databaseId.toLowerCase());
+    databaseIds.add(databaseId);
+    databases.set(target, database);
   }
+  return databases;
 }

@@ -33,7 +33,7 @@ Select Node.js using [`.node-version`](.node-version) and pnpm using the
 ```sh
 pnpm install
 pnpm exec cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local
-pnpm backfill:collection-names -- --environment development --database ludovico-tech-development --persist-to .cloudflare/state --execute
+pnpm backfill:collection-names -- --environment development --database 00000000-0000-4000-8000-000000000001 --persist-to .cloudflare/state --execute
 pnpm dev
 ```
 
@@ -57,6 +57,10 @@ verified Worker package in GitHub Actions. Source-only releases cannot be
 deployed. When replacing a managed database, verify its name and UUID in
 Cloudflare before updating both the target JSON and
 [`deployments/managed.json`](deployments/managed.json).
+
+For catalog imports and collection name backfills, `--database` requires the
+exact D1 UUID. Check the target's `databaseId` against Cloudflare before
+running either command on a remote database.
 
 If publication fails after tagging, rerun the failed **Release** job while
 the original CI artifact is available. Leave the tag and draft in place.
