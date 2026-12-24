@@ -14,7 +14,7 @@ import { isDeepStrictEqual, parseArgs } from "node:util";
 import { isCreditsDescription } from "../../src/shared/credits.ts";
 
 // https://developers.cloudflare.com/workers/platform/limits/#environment-variables
-export const maxWorkerVariableBytes = 5 * 1024;
+export const maxWorkerVariableBytes = 5_120;
 const output = ".cloudflare/output/v1";
 export const configFile = `${output}/workers/default/worker.config.json`;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
