@@ -9,9 +9,12 @@ const jsonResponse = (body: unknown = {}, status = 200) =>
 
 describe("client API", () => {
   it("uses the stable routes and request bodies", async () => {
-    const fetchMock = vi.mocked(fetch).mockResolvedValue(jsonResponse());
+    const fetchMock = vi
+      .mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse({ version: "unversioned" }))
+      .mockImplementation(() => Promise.resolve(jsonResponse()));
 
-    await api.health();
+    await api.credits();
     await api.authMe();
     await api.logout();
     await api.home();
@@ -65,62 +68,60 @@ describe("client API", () => {
     });
     await api.runTmdbRefresh();
 
-    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
-      "/api/health",
-      "/api/auth/me",
-      "/api/auth/logout",
-      "/api/home",
-      "/api/library?direction=desc&page=2&pageSize=25&search=Movie+%26+sequel&sort=rating&status=watched",
-      "/api/collections/collection-id",
-      "/api/collections/suggestions?search=Saga%20%26%20sequels",
-      "/api/roll",
-      "/api/next",
-      "/api/movies/movie-id/rate",
-      "/api/collections/collection-id/order",
-      "/api/movies",
-      "/api/movies/movie-id",
-      "/api/movies/movie-id",
-      "/api/tmdb/search?query=A%20movie%20%26%20sequel",
-      "/api/tmdb/movies/42",
-      "/api/tmdb-refresh/run-status",
-      "/api/tmdb-refresh/overview?dateSearch=&direction=asc&page=1&pageSize=50&search=&sort=state&state=all",
-      "/api/tmdb-refresh/items?dateSearch=2026-08-23T18%3A45%3A00.000Z&direction=desc&page=2&pageSize=25&search=Current&sort=fetchedAt&state=current",
-      "/api/tmdb-refresh/items/movie%2Fid/refetch",
-      "/api/tmdb-refresh/schedule",
-      "/api/tmdb-refresh/run",
+    const requests = fetchMock.mock.calls.map(([url, options]) => {
+      const { method = "GET", body } = options ?? {};
+      const route = `${method} ${url instanceof Request ? url.url : url}`;
+      return typeof body === "string"
+        ? [route, JSON.parse(body) as unknown]
+        : [route];
+    });
+    expect(requests).toEqual([
+      ["GET /api/credits"],
+      ["GET /api/auth/me"],
+      ["POST /api/auth/logout"],
+      ["GET /api/home"],
+      [
+        "GET /api/library?direction=desc&page=2&pageSize=25&search=Movie+%26+sequel&sort=rating&status=watched",
+      ],
+      ["GET /api/collections/collection-id"],
+      ["GET /api/collections/suggestions?search=Saga%20%26%20sequels"],
+      ["POST /api/roll"],
+      ["POST /api/next"],
+      [
+        "POST /api/movies/movie-id/rate",
+        { phrase: "Custom phrase", score: 4.5 },
+      ],
+      [
+        "POST /api/collections/collection-id/order",
+        { movieIds: ["first", "second"] },
+      ],
+      [
+        "POST /api/movies",
+        {
+          collectionName: "Saga",
+          imdbId: "tt0117509",
+          title: "Movie",
+          tmdbId: 42,
+        },
+      ],
+      ["PATCH /api/movies/movie-id", { imdbId: null, title: "New title" }],
+      ["DELETE /api/movies/movie-id"],
+      ["GET /api/tmdb/search?query=A%20movie%20%26%20sequel"],
+      ["GET /api/tmdb/movies/42"],
+      ["GET /api/tmdb-refresh/run-status"],
+      [
+        "GET /api/tmdb-refresh/overview?dateSearch=&direction=asc&page=1&pageSize=50&search=&sort=state&state=all",
+      ],
+      [
+        "GET /api/tmdb-refresh/items?dateSearch=2026-08-23T18%3A45%3A00.000Z&direction=desc&page=2&pageSize=25&search=Current&sort=fetchedAt&state=current",
+      ],
+      ["POST /api/tmdb-refresh/items/movie%2Fid/refetch"],
+      [
+        "PATCH /api/tmdb-refresh/schedule",
+        { batchSize: 50, intervalMinutes: 360 },
+      ],
+      ["POST /api/tmdb-refresh/run"],
     ]);
-    expect(fetchMock.mock.calls[9]?.[1]?.method).toBe("POST");
-    const ratingBody = fetchMock.mock.calls[9]?.[1]?.body;
-    if (typeof ratingBody !== "string")
-      throw new Error("Expected a JSON request body");
-    expect(JSON.parse(ratingBody)).toEqual({
-      phrase: "Custom phrase",
-      score: 4.5,
-    });
-    expect(fetchMock.mock.calls[10]?.[1]).toMatchObject({
-      body: JSON.stringify({ movieIds: ["first", "second"] }),
-      method: "POST",
-    });
-    expect(fetchMock.mock.calls[11]?.[1]).toMatchObject({
-      body: JSON.stringify({
-        collectionName: "Saga",
-        imdbId: "tt0117509",
-        title: "Movie",
-        tmdbId: 42,
-      }),
-      method: "POST",
-    });
-    expect(fetchMock.mock.calls[12]?.[1]).toMatchObject({
-      body: JSON.stringify({ imdbId: null, title: "New title" }),
-      method: "PATCH",
-    });
-    expect(fetchMock.mock.calls[13]?.[1]).toMatchObject({ method: "DELETE" });
-    expect(fetchMock.mock.calls[19]?.[1]).toMatchObject({ method: "POST" });
-    expect(fetchMock.mock.calls[20]?.[1]).toMatchObject({
-      body: JSON.stringify({ batchSize: 50, intervalMinutes: 360 }),
-      method: "PATCH",
-    });
-    expect(fetchMock.mock.calls[21]?.[1]).toMatchObject({ method: "POST" });
   });
 
   it("returns parsed JSON and preserves a safe HTTP error status", async () => {

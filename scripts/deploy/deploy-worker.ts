@@ -11,6 +11,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 
+import { isCreditsDescription } from "../../src/shared/credits.ts";
+
+// Verified Cloudflare's 5 KB limit by uploading undeployed Worker versions.
+// One byte over the limit returns error 10054.
+// https://developers.cloudflare.com/workers/platform/limits/#environment-variables
+export const maxWorkerVariableBytes = 5_120;
 const output = ".cloudflare/output/v1";
 export const configFile = `${output}/workers/default/worker.config.json`;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -23,6 +29,7 @@ export function workerSettings(target: unknown) {
     "databaseName",
     "databaseId",
     "environment",
+    "creditsDescription",
   ];
   if (
     !target ||
@@ -30,10 +37,16 @@ export function workerSettings(target: unknown) {
     Object.keys(target).some((key) => !fields.includes(key))
   )
     throw new Error(
-      "Expected worker, domain, databaseName, databaseId and environment",
+      "Expected worker, domain, databaseName, databaseId, environment and optional creditsDescription",
     );
-  const { worker, domain, databaseName, databaseId, environment } =
-    target as Record<string, unknown>;
+  const {
+    worker,
+    domain,
+    databaseName,
+    databaseId,
+    environment,
+    creditsDescription,
+  } = target as Record<string, unknown>;
   if (
     typeof worker !== "string" ||
     !/^[a-z0-9][a-z0-9-]{0,62}$/.test(worker) ||
@@ -50,6 +63,28 @@ export function workerSettings(target: unknown) {
       "Invalid Worker, domain, D1 identity or hosted environment",
     );
 
+  if (creditsDescription !== undefined) {
+    if (!isCreditsDescription(creditsDescription)) {
+      throw new Error(
+        "creditsDescription must be a nonempty array of nonblank paragraphs",
+      );
+    }
+    // Match the Unicode escapes Cloudflare counts when sizing a JSON binding.
+    const bindingJson = JSON.stringify(creditsDescription)
+      .replaceAll("&", "\\u0026")
+      .replaceAll("<", "\\u003c")
+      .replaceAll(">", "\\u003e")
+      .replaceAll("\u2028", "\\u2028")
+      .replaceAll("\u2029", "\\u2029");
+    if (
+      new TextEncoder().encode(bindingJson).byteLength > maxWorkerVariableBytes
+    ) {
+      throw new Error(
+        `creditsDescription must fit within ${maxWorkerVariableBytes} UTF-8 bytes as a Cloudflare JSON binding`,
+      );
+    }
+  }
+
   return {
     name: worker,
     domains: [domain],
@@ -60,6 +95,9 @@ export function workerSettings(target: unknown) {
       DB: { type: "d1", name: databaseName, id: databaseId },
       APP_ENV: { type: "text", value: environment },
       AUTH_MODE: { type: "text", value: "google" },
+      ...(creditsDescription && {
+        CREDITS_DESCRIPTION: { type: "json", value: creditsDescription },
+      }),
       TMDB_READ_ACCESS_TOKEN: { type: "secret" },
       GOOGLE_CLIENT_ID: { type: "secret" },
       GOOGLE_CLIENT_SECRET: { type: "secret" },

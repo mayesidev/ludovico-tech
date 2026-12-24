@@ -3,5 +3,8 @@
   "domain": "familybonding.ludovicotech.com",
   "databaseName": "ludovico-tech-production-family-bonding",
   "databaseId": "254e9677-810f-412c-b941-1052ca80cb50",
-  "environment": "production"
+  "environment": "production",
+  "creditsDescription": [
+    "Inspired by long family holiday weeks with Spike TV's \"007 Days of Christmas\" marathons on in the background, a close group of friends get together between Thanksgiving and New Year's for some \"family Bond-ing\" time. The watch-order of the movies is chosen at random, and a few \"legally distinct\" Bonds are included to keep it interesting."
+  ]
 }

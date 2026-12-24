@@ -16,7 +16,10 @@ import { parseArgs, parseEnv } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCatalogDatabase } from "../../test/catalog-database";
 import { portableWorker } from "../../test/deployment-workers";
-import { workerSettings } from "../deploy/deploy-worker";
+import {
+  maxWorkerVariableBytes,
+  workerSettings,
+} from "../deploy/deploy-worker";
 
 const directories: string[] = [];
 const output = ".cloudflare/output/v1";
@@ -395,7 +398,7 @@ describe("portable release bundle", () => {
     expect(existsSync(destination)).toBe(false);
   });
 
-  const independentRelease = () => {
+  const unpackIndependentRelease = () => {
     const { archive, bundle, destination, directory, manifest, sha } =
       scaffold();
     bundle("pack", archive);
@@ -431,7 +434,6 @@ cat ${worker}/worker.config.json
           stdio: "pipe",
         },
       );
-    expect(run("configure").trim()).toBe(independent.databaseId);
     const config = join(destination, worker, "worker.config.json");
     return {
       directory,
@@ -443,6 +445,12 @@ cat ${worker}/worker.config.json
       manifest,
       sha,
     };
+  };
+
+  const independentRelease = () => {
+    const release = unpackIndependentRelease();
+    expect(release.run("configure").trim()).toBe(independent.databaseId);
+    return release;
   };
 
   it("passes unchanged Worker modules and assets to cf for maintenance and activation from the archive alone", () => {
@@ -660,6 +668,42 @@ cat ${worker}/worker.config.json
       file,
       "--dry-run",
     ]);
+  });
+
+  const creditsConfigurator = () => {
+    const { target, run } = unpackIndependentRelease();
+    return (creditsDescription: unknown) => {
+      writeFileSync(
+        target,
+        JSON.stringify({ ...independent, creditsDescription }),
+      );
+      return run("configure").trim();
+    };
+  };
+
+  it.each([
+    ["é", '["é"]'],
+    ['"', '["\\""]'],
+    ["<>&\u2028\u2029", '["\\u003c\\u003e\\u0026\\u2028\\u2029"]'],
+  ])(
+    "accepts Credits with %j at the Worker variable limit and rejects one extra byte",
+    (text, bindingJson) => {
+      const configure = creditsConfigurator();
+      const usedBytes = new TextEncoder().encode(bindingJson).byteLength;
+      const paragraph = text + "a".repeat(maxWorkerVariableBytes - usedBytes);
+      expect(() => configure([paragraph + "a"])).toThrow(
+        "creditsDescription must fit within",
+      );
+      expect(configure([paragraph])).toBe(independent.databaseId);
+    },
+  );
+
+  it("requires at least one nonblank paragraph for custom Credits", () => {
+    const configure = creditsConfigurator();
+    for (const invalid of ["one paragraph", [], ["First", "   "], [42]]) {
+      expect(() => configure(invalid)).toThrow();
+    }
+    expect(configure(["First", "Second"])).toBe(independent.databaseId);
   });
 
   it.each([

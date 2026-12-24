@@ -1,4 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
+import { creditsDescription } from "./credits";
 import { expect, test } from "./fixtures";
 
 const anonymousAuth = { user: null, authenticated: false, local: false };
@@ -71,6 +72,30 @@ test.describe("Ludovico Tech browser workflows", () => {
         icon.src = link.href;
         await icon.decode();
       });
+  });
+
+  test("shows deployment Credits and keeps long URLs inside each paragraph", async ({
+    page,
+  }) => {
+    await page.goto("/credits");
+    const background = page.getByRole("region", { name: "Background" });
+    const paragraphs = background.getByRole("paragraph");
+    await expect(paragraphs).toHaveText(creditsDescription);
+
+    for (const width of [375, 820, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      const fits = await paragraphs.evaluateAll((items) =>
+        items.every((item) => {
+          const { left, right } = item.getBoundingClientRect();
+          return (
+            left >= 0 &&
+            right <= window.innerWidth &&
+            item.scrollWidth <= item.clientWidth
+          );
+        }),
+      );
+      expect.soft(fits, `Credits paragraphs at ${width}px`).toBe(true);
+    }
   });
 
   test("dismisses an add conflict and retries without losing the title", async ({

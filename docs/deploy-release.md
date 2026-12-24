@@ -36,8 +36,13 @@ and UUID. The database and Worker names can differ. `environment` is the
 runtime security profile (`production` or `staging`), not a deployment name.
 Both profiles use Google sign-in. Never put secrets in the target file.
 
-Use a fresh extraction for each target. Before proceeding, compare the printed
-UUID and the dry-run bindings with the intended database in Cloudflare.
+To customize the public **Credits → Background** section, set
+`creditsDescription` to a list of plain-text paragraphs. Omit it to use the
+default watchlist description.
+
+Run `configure` on a fresh copy of the release. Before proceeding, compare
+the printed UUID and the dry-run bindings with the intended database in
+Cloudflare.
 
 ```sh
 database_id=$(node deploy-worker.mjs configure ../target.json)

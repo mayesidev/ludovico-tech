@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { bindings } from "cf/config";
 import { defineConfig } from "vite";
+import { creditsDescription } from "./e2e/credits";
 
 export default defineConfig(() => {
   const e2eStateDirectory = process.env.E2E_STATE_DIR;
@@ -29,6 +30,7 @@ export default defineConfig(() => {
                   ...config.worker,
                   env: {
                     ...env,
+                    CREDITS_DESCRIPTION: bindings.json(creditsDescription),
                     E2E_NETWORK_DISABLED: bindings.secret(),
                   },
                 },
