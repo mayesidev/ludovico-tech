@@ -2,6 +2,13 @@ import { readFileSync } from "node:fs";
 import cloudflareConfig from "../../cloudflare.config.ts";
 import { workerSettings } from "./deploy-worker.ts";
 import { targetNames, type DeploymentTarget } from "./managed-targets.ts";
+import {
+  developmentEnvironment,
+  developmentTarget,
+  productionMode,
+} from "./worker-defaults.ts";
+
+export type Environment = typeof developmentEnvironment | DeploymentTarget;
 
 export {
   isDeploymentTarget,
@@ -20,11 +27,12 @@ export function managedSettings(target: DeploymentTarget) {
   return workerSettings(targets.get(target));
 }
 
-export function managedWorker(target: "development" | DeploymentTarget) {
-  if (target === "development")
-    return cloudflareConfig({ mode: "dev", isPreview: false }).worker;
+export function managedWorker(target: Environment) {
+  if (target === developmentEnvironment)
+    return cloudflareConfig({ mode: developmentTarget.mode, isPreview: false })
+      .worker;
   return {
-    ...cloudflareConfig({ mode: "production", isPreview: false }).worker,
+    ...cloudflareConfig({ mode: productionMode, isPreview: false }).worker,
     ...managedSettings(target),
   };
 }

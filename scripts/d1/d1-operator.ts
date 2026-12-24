@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { validateCloudflareConfig } from "../deploy/validate-cloudflare-config-lib.ts";
+import { developmentTarget } from "../deploy/worker-defaults.ts";
 
 export const configuredD1Database = (
   environment: string,
@@ -32,7 +33,7 @@ export const d1OperatorArguments = (
       database.id,
       "--local",
       "--mode",
-      "dev",
+      developmentTarget.mode,
       "--persist-to",
       resolve(persistTo),
     ];

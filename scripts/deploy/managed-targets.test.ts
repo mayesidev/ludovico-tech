@@ -13,6 +13,16 @@ import { expect, it } from "vitest";
 import example from "../../docs/target.example.json" with { type: "json" };
 import { portableWorker } from "../../test/deployment-workers";
 import { configFile } from "./deploy-worker";
+import { isValidEnvironmentName } from "./managed-targets";
+
+it("allows 1 to 63 characters in an environment name starting with a lowercase letter", () => {
+  expect(isValidEnvironmentName("a")).toBe(true);
+  expect(isValidEnvironmentName("movie-club-2")).toBe(true);
+  expect(isValidEnvironmentName("a".repeat(63))).toBe(true);
+  expect(isValidEnvironmentName("a".repeat(64))).toBe(false);
+  for (const name of ["", "1club", "-club", "Club", "movie_club", "movie.club"])
+    expect(isValidEnvironmentName(name)).toBe(false);
+});
 
 function registerTarget(root: string, name: string) {
   for (const path of [
