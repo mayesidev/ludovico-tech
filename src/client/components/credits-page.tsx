@@ -53,6 +53,32 @@ export function CreditsPage() {
         </p>
       )}
       <div className="mx-auto mt-10 max-w-5xl space-y-10 sm:mt-12 sm:space-y-12">
+        <section aria-busy={loading} aria-labelledby="credits-background">
+          <h2
+            className="text-center font-heading text-2xl leading-none font-medium tracking-tight text-text-primary"
+            id="credits-background"
+          >
+            Background
+          </h2>
+          <div className="mt-5 grid gap-5 text-center text-base leading-7 font-normal wrap-anywhere text-text-secondary md:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] md:gap-8 [&>p]:mx-auto [&>p]:max-w-2xl">
+            {loading ? (
+              <DescriptionSkeleton />
+            ) : credits === null ? (
+              <Alert className="mx-auto max-w-fit" variant="destructive">
+                <AlertDescription>
+                  Couldn’t load the background and version.
+                </AlertDescription>
+              </Alert>
+            ) : (
+              (credits.description ?? DEFAULT_DESCRIPTION).map(
+                (paragraph, index) => (
+                  <p key={`${index}-${paragraph}`}>{paragraph}</p>
+                ),
+              )
+            )}
+          </div>
+        </section>
+
         <section aria-labelledby="credits-production">
           <h2
             className="text-center font-heading text-2xl leading-none font-medium tracking-tight text-text-primary"
@@ -126,32 +152,6 @@ export function CreditsPage() {
               This application uses TMDB and the TMDB APIs but is not endorsed,
               certified, or otherwise approved by TMDB.
             </p>
-          </div>
-        </section>
-
-        <section aria-busy={loading} aria-labelledby="credits-background">
-          <h2
-            className="text-center font-heading text-2xl leading-none font-medium tracking-tight text-text-primary"
-            id="credits-background"
-          >
-            Background
-          </h2>
-          <div className="mt-5 grid gap-5 text-center text-base leading-7 font-normal wrap-anywhere text-text-secondary md:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] md:gap-8 [&>p]:mx-auto [&>p]:max-w-2xl">
-            {loading ? (
-              <DescriptionSkeleton />
-            ) : credits === null ? (
-              <Alert className="mx-auto max-w-fit" variant="destructive">
-                <AlertDescription>
-                  Couldn’t load the background and version.
-                </AlertDescription>
-              </Alert>
-            ) : (
-              (credits.description ?? DEFAULT_DESCRIPTION).map(
-                (paragraph, index) => (
-                  <p key={`${index}-${paragraph}`}>{paragraph}</p>
-                ),
-              )
-            )}
           </div>
         </section>
       </div>
