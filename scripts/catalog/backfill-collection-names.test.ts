@@ -14,8 +14,10 @@ import { describe, expect, it, vi } from "vitest";
 import { localDatabaseId } from "../../cloudflare.config";
 import { normalizeCollectionName } from "../../src/shared/normalize-collection-name";
 import { createCatalogDatabase } from "../../test/catalog-database";
-import { deploymentWorkers } from "../../test/deployment-workers";
+import { hostedTargets } from "../../test/deployment-workers";
 import { d1OperatorScript } from "../d1/d1-operator";
+import * as managed from "../deploy/managed-config";
+import * as targets from "../deploy/managed-targets";
 import {
   COLLECTION_BACKFILL_MAX_BUFFER,
   parseCollectionBackfillArguments,
@@ -32,17 +34,18 @@ const options = () =>
     "--environment",
     "development",
     "--database",
-    "ludovico-tech-development",
+    localDatabaseId,
     "--persist-to",
     "data/synthetic-backfill",
     "--execute",
   ]);
+const [remote, other] = hostedTargets;
 const remoteOptions = () =>
   parseCollectionBackfillArguments([
     "--environment",
-    "staging",
+    remote.target,
     "--database",
-    "ludovico-tech-staging",
+    remote.databaseId,
     "--execute",
   ]);
 const successfulWrite = JSON.stringify([{ success: true, results: [] }]);
@@ -70,13 +73,43 @@ const queryOutput = (database: DatabaseSync, args: string[]) => {
 };
 
 describe("collection backfill operator boundary", () => {
+  it("rejects a duplicate UUID even when both target files match the registry", async () => {
+    const selected = remoteOptions();
+    const runner = vi.fn();
+    const originalTarget = targets.deploymentTarget;
+    const originalWorker = managed.managedWorker;
+    const duplicate = remote.databaseId.toUpperCase();
+    const settings = managed.managedSettings(other.target);
+    settings.env.DB.id = duplicate;
+    const registry = vi
+      .spyOn(targets, "deploymentTarget")
+      .mockImplementation((name) =>
+        name === other.target
+          ? { ...originalTarget(name), databaseId: duplicate }
+          : originalTarget(name),
+      );
+    const worker = vi
+      .spyOn(managed, "managedWorker")
+      .mockImplementation((name) =>
+        name === other.target
+          ? { ...originalWorker(name), ...settings }
+          : originalWorker(name),
+      );
+    try {
+      await expect(runCollectionNameBackfill(selected, runner)).rejects.toThrow(
+        "distinct D1 IDs",
+      );
+      expect(runner).not.toHaveBeenCalled();
+    } finally {
+      registry.mockRestore();
+      worker.mockRestore();
+    }
+  });
+
   it("stops before reading D1 when the release selected a different database", async () => {
     const selected = remoteOptions();
     const runner = vi.fn();
-    vi.stubEnv(
-      "DEPLOYMENT_DATABASE_ID",
-      deploymentWorkers.production.databaseId,
-    );
+    vi.stubEnv("DEPLOYMENT_DATABASE_ID", other.databaseId);
     try {
       await expect(runCollectionNameBackfill(selected, runner)).rejects.toThrow(
         "D1 operator database does not match the release build",
@@ -113,28 +146,41 @@ describe("collection backfill operator boundary", () => {
   it("requires an explicit matching target and isolated local persistence", () => {
     expect(options()).toMatchObject({
       environment: "development",
-      database: "ludovico-tech-development",
+      database: localDatabaseId,
     });
     for (const args of [
       [],
-      ["--environment", "production", "--database", "wrong", "--execute"],
+      [
+        "--environment",
+        remote.target,
+        "--database",
+        remote.databaseName,
+        "--execute",
+      ],
+      [
+        "--environment",
+        remote.target,
+        "--database",
+        other.databaseId,
+        "--execute",
+      ],
       [
         "--environment",
         "development",
         "--database",
-        "ludovico-tech-development",
+        localDatabaseId,
         "--execute",
       ],
       [
         "--environment",
-        "production",
+        remote.target,
         "--database",
-        "ludovico-tech-production",
+        remote.databaseId,
         "--persist-to",
         "data/test",
         "--execute",
       ],
-      ["--environment", "production", "--database", "ludovico-tech-production"],
+      ["--environment", remote.target, "--database", remote.databaseId],
     ])
       expect(() => parseCollectionBackfillArguments(args)).toThrow("Usage:");
   });
@@ -176,7 +222,7 @@ describe("collection backfill operator boundary", () => {
           expect(positionals).toEqual(
             local
               ? ["d1", "raw", localDatabaseId]
-              : ["d1", "query", deploymentWorkers.staging.databaseId],
+              : ["d1", "query", remote.databaseId],
           );
           expect(values.local).toBe(local);
           expect(values.mode).toBe(local ? "dev" : undefined);

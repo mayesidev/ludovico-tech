@@ -11,6 +11,7 @@ import {
   d1OperatorScript,
   parseD1OperatorQuery,
 } from "../d1/d1-operator";
+import { isValidEnvironmentName } from "../deploy/managed-targets";
 import { renderSqlChunks, type CatalogImportPlan } from "./catalog-import-lib";
 
 export class ImportOperatorError extends Error {
@@ -63,37 +64,32 @@ export const parseImportOperatorArguments = (
   const environment = values.get("--environment");
   const database = values.get("--database");
   const csvPath = values.get("--csv");
-  if (!environment || !/^[a-z][a-z0-9-]{0,62}$/.test(environment)) {
+  if (!environment || !isValidEnvironmentName(environment)) {
     throw new ImportOperatorError("--environment is missing or invalid");
   }
-  const expectedDatabase = configuredD1Database(environment)?.name;
-  if (!expectedDatabase) {
+  const confirmed = database && configuredD1Database(environment, database);
+  if (!confirmed) {
     throw new ImportOperatorError(
-      "Environment " + environment + " is not configured for catalog imports",
-    );
-  }
-  if (!database || database !== expectedDatabase) {
-    throw new ImportOperatorError(
-      `Database confirmation must be ${expectedDatabase}`,
+      "Confirm the configured environment and its exact D1 UUID with --database",
     );
   }
   if (!csvPath) {
     throw new ImportOperatorError("--csv is required");
   }
   const persistTo = values.get("--persist-to") ?? null;
-  if (environment === "development" && execute && !persistTo) {
+  if (confirmed.local && execute && !persistTo) {
     throw new ImportOperatorError(
       "Development execution requires an isolated --persist-to directory",
     );
   }
-  if (environment !== "development" && persistTo) {
+  if (!confirmed.local && persistTo) {
     throw new ImportOperatorError(
       "--persist-to is available only for development",
     );
   }
   return {
     csvPath,
-    database,
+    database: confirmed.id,
     environment,
     execute,
     persistTo,
@@ -236,26 +232,11 @@ export const executeCatalogImport = async (
   log: (message: string) => void,
 ) => {
   if (!options.execute) return;
-  const database = configuredD1Database(options.environment);
-  if (database?.name !== options.database) {
+  const database = configuredD1Database(options.environment, options.database);
+  if (!database) {
     throw new ImportOperatorError("Target configuration validation failed");
   }
   const command = d1OperatorArguments(database, options.persistTo);
-  try {
-    await runner(
-      "pnpm",
-      database.local
-        ? ["config:check"]
-        : [
-            "exec",
-            "tsx",
-            "scripts/deploy/validate-cloudflare-config.ts",
-            "--" + options.environment,
-          ],
-    );
-  } catch {
-    throw new ImportOperatorError("Target configuration validation failed");
-  }
 
   const query = async (sql: string, failure: string) => {
     try {

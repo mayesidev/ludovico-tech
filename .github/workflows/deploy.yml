@@ -195,7 +195,7 @@ jobs:
           if [ -f "$RELEASE_DIR/migrations/0029_collection_name_backfill.sql" ]; then
             pnpm backfill:collection-names -- \
               --environment production \
-              --database ludovico-tech-production --execute
+              --database "$DEPLOYMENT_DATABASE_ID" --execute
           fi
 
       - name: Confirm production refresh remains idle

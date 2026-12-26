@@ -10,8 +10,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
-
 import { isCreditsDescription } from "../../src/shared/credits.ts";
+import {
+  defaultWorkerName,
+  hostedAuthMode,
+  refreshSchedule,
+} from "./worker-defaults.ts";
 
 // Verified Cloudflare's 5 KB limit by uploading undeployed Worker versions.
 // One byte over the limit returns error 10054.
@@ -19,8 +23,12 @@ import { isCreditsDescription } from "../../src/shared/credits.ts";
 export const maxWorkerVariableBytes = 5_120;
 const output = ".cloudflare/output/v1";
 export const configFile = `${output}/workers/default/worker.config.json`;
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const hostname = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+export const databaseIdPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const workerNamePattern = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const databaseNamePattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
+const hostnamePattern =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 export function workerSettings(target: unknown) {
   const fields = [
@@ -49,14 +57,14 @@ export function workerSettings(target: unknown) {
   } = target as Record<string, unknown>;
   if (
     typeof worker !== "string" ||
-    !/^[a-z0-9][a-z0-9-]{0,62}$/.test(worker) ||
+    !workerNamePattern.test(worker) ||
     typeof domain !== "string" ||
     domain.length > 253 ||
-    !hostname.test(domain) ||
+    !hostnamePattern.test(domain) ||
     typeof databaseName !== "string" ||
-    !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(databaseName) ||
+    !databaseNamePattern.test(databaseName) ||
     typeof databaseId !== "string" ||
-    !uuid.test(databaseId) ||
+    !databaseIdPattern.test(databaseId) ||
     (environment !== "staging" && environment !== "production")
   )
     throw new Error(
@@ -88,13 +96,13 @@ export function workerSettings(target: unknown) {
   return {
     name: worker,
     domains: [domain],
-    triggers: [{ type: "scheduled", schedule: "*/15 * * * *" }],
+    triggers: [{ type: "scheduled", schedule: refreshSchedule }],
     env: {
       ASSETS: { type: "assets" },
       CF_VERSION_METADATA: { type: "version-metadata" },
       DB: { type: "d1", name: databaseName, id: databaseId },
       APP_ENV: { type: "text", value: environment },
-      AUTH_MODE: { type: "text", value: "google" },
+      AUTH_MODE: { type: "text", value: hostedAuthMode },
       ...(creditsDescription && {
         CREDITS_DESCRIPTION: { type: "json", value: creditsDescription },
       }),
@@ -136,7 +144,7 @@ export function validateWorker(
 }
 
 export function validateDefaultWorker(worker: WorkerConfig): void {
-  validateWorker(worker, "ludovico-tech");
+  validateWorker(worker, defaultWorkerName);
   if (
     worker.domains?.length ||
     worker.triggers?.length ||

@@ -1,6 +1,12 @@
 import { bindings, defineConfig, type WorkerConfig } from "cf/config";
+import {
+  defaultWorkerName,
+  developmentEnvironment,
+  developmentTarget,
+  productionMode,
+} from "./scripts/deploy/worker-defaults.ts";
 
-export const localDatabaseId = "00000000-0000-4000-8000-000000000001";
+export const localDatabaseId = developmentTarget.databaseId;
 
 const worker = {
   compatibilityDate: "2026-08-03",
@@ -15,19 +21,19 @@ const worker = {
 } satisfies Omit<WorkerConfig, "name">;
 
 export default defineConfig(({ mode }) => {
-  if (mode === "dev") {
+  if (mode === developmentTarget.mode) {
     return {
       worker: {
         ...worker,
-        name: "ludovico-tech-development",
+        name: developmentTarget.worker,
         env: {
           ASSETS: bindings.assets(),
           CF_VERSION_METADATA: bindings.versionMetadata(),
           TMDB_READ_ACCESS_TOKEN: bindings.secret(),
-          APP_ENV: bindings.text("development"),
-          AUTH_MODE: bindings.text("development"),
+          APP_ENV: bindings.text(developmentEnvironment),
+          AUTH_MODE: bindings.text(developmentEnvironment),
           DB: bindings.d1({
-            name: "ludovico-tech-development",
+            name: developmentTarget.databaseName,
             id: localDatabaseId,
           }),
         },
@@ -35,11 +41,11 @@ export default defineConfig(({ mode }) => {
     };
   }
 
-  if (mode === "production" || mode === undefined) {
+  if (mode === productionMode || mode === undefined) {
     return {
       worker: {
         ...worker,
-        name: "ludovico-tech",
+        name: defaultWorkerName,
         env: { ASSETS: bindings.assets() },
       },
     };

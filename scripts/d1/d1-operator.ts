@@ -2,13 +2,15 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { isDeploymentTarget, managedWorker } from "../deploy/managed-config.ts";
-import { validatedD1Database } from "../deploy/validate-cloudflare-config-lib.ts";
+import { validateCloudflareConfig } from "../deploy/validate-cloudflare-config-lib.ts";
+import { developmentTarget } from "../deploy/worker-defaults.ts";
 
-export const configuredD1Database = (environment: string) => {
-  if (environment !== "development" && !isDeploymentTarget(environment))
-    return undefined;
-  const database = validatedD1Database(managedWorker(environment), environment);
+export const configuredD1Database = (
+  environment: string,
+  confirmedId: string,
+) => {
+  const database = validateCloudflareConfig().get(environment);
+  if (database?.id !== confirmedId) return undefined;
   const deploymentId = process.env.DEPLOYMENT_DATABASE_ID;
   if (deploymentId !== undefined && deploymentId !== database.id) {
     throw new Error("D1 operator database does not match the release build");
@@ -31,7 +33,7 @@ export const d1OperatorArguments = (
       database.id,
       "--local",
       "--mode",
-      "dev",
+      developmentTarget.mode,
       "--persist-to",
       resolve(persistTo),
     ];

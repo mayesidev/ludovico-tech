@@ -40,6 +40,7 @@ interface Job extends Step {
 const directory = ".github/workflows";
 const workflow = (file: string) =>
   load(readFileSync(`${directory}/${file}`, "utf8")) as {
+    on: { workflow_dispatch?: { inputs?: Record<string, unknown> } };
     jobs: Record<string, Job>;
   };
 
@@ -519,13 +520,26 @@ describe.each([
   ["deploy.yml", "production"],
   ["deploy-production-family-bonding.yml", "production-family-bonding"],
 ] as const)("%s cutover safety", (file, target) => {
-  const { deploy } = workflow(file).jobs;
+  const {
+    on,
+    jobs: { deploy },
+  } = workflow(file);
   const steps = deploy.steps ?? [];
-  const worker = deploymentWorkers[target];
-  const modes =
-    target === "production-family-bonding"
-      ? ["prepare", "activate", "deploy"]
-      : [undefined];
+  const identity = deploymentWorkers[target];
+  const modes = identity.bootstrap
+    ? ["prepare", "activate", "deploy"]
+    : [undefined];
+
+  it("matches the approved bootstrap policy to the workflow inputs", () => {
+    const mode = on.workflow_dispatch?.inputs?.mode;
+    const bootstrapInput: unknown = expect.objectContaining({
+      type: "choice",
+      required: true,
+      options: modes,
+    });
+    expect(mode).toEqual(identity.bootstrap ? bootstrapInput : undefined);
+  });
+
   const requiredStep = (command: RegExp, occurrence = 0) => {
     const step = steps.filter(
       (step): step is Step & { run: string } =>
@@ -589,15 +603,15 @@ describe.each([
   it("uses the configured package's database and migrations throughout cutover", () => {
     using workspace = mkdtempDisposableSync(join(tmpdir(), "deploy-"));
     const { config, env } = configure(workspace.path);
-    expect(env.DEPLOYMENT_DATABASE_ID).toBe(worker.databaseId);
+    expect(env.DEPLOYMENT_DATABASE_ID).toBe(identity.databaseId);
     expect(JSON.parse(readFileSync(config, "utf8"))).toMatchObject({
       compatibilityDate: "2026-01-15",
-      name: worker.name,
-      domains: [worker.domain],
+      name: identity.worker,
+      domains: [identity.domain],
       env: {
-        DB: { id: worker.databaseId, name: worker.name },
+        DB: { id: identity.databaseId, name: identity.databaseName },
         AUTH_MODE: { value: "google" },
-        APP_ENV: { value: target === "staging" ? "staging" : "production" },
+        APP_ENV: { value: identity.environment },
       },
       triggers: [{ type: "scheduled", schedule: "*/15 * * * *" }],
     });
@@ -616,7 +630,7 @@ describe.each([
         "check-migration-compatibility",
         migrations,
         target,
-        worker.databaseId,
+        identity.databaseId,
         ...(mode ? [mode] : []),
       ]);
     }
@@ -626,7 +640,7 @@ describe.each([
       "d1",
       "migrations",
       "apply",
-      worker.databaseId,
+      identity.databaseId,
       "--dir",
       migrations,
     ]);
@@ -652,7 +666,7 @@ describe.each([
     expect(query).toEqual([
       "d1",
       "query",
-      worker.databaseId,
+      identity.databaseId,
       "--sql",
       expect.any(String),
     ]);
@@ -674,7 +688,7 @@ describe.each([
     writeFileSync(
       config,
       configured.replace(
-        worker.databaseId,
+        identity.databaseId,
         deploymentWorkers[other].databaseId,
       ),
     );
@@ -756,19 +770,19 @@ describe.each([
     expect(steps.indexOf(idle)).toBeLessThan(steps.indexOf(migrate));
   });
 
-  if (target === "production-family-bonding") {
+  if (identity.bootstrap) {
     it("disables refresh only on an idle schedule during preparation", () => {
       const disable = requiredStep(/UPDATE tmdb_refresh_schedule/);
       for (const mode of modes) {
         expect(enabled(disable, { inputs: { mode } })).toBe(mode === "prepare");
       }
       const args = failedCommandArgs(disable, "node_modules/.bin/cf", {
-        DEPLOYMENT_DATABASE_ID: worker.databaseId,
+        DEPLOYMENT_DATABASE_ID: identity.databaseId,
       });
       expect(args).toEqual([
         "d1",
         "query",
-        worker.databaseId,
+        identity.databaseId,
         "--sql",
         expect.any(String),
       ]);
@@ -820,9 +834,13 @@ describe.each([
     const backfill = requiredStep(/\bbackfill:collection-names\b/);
     const [command, ...args] = failedCommandArgs(backfill, "pnpm", {
       RELEASE_DIR: process.cwd(),
+      DEPLOYMENT_DATABASE_ID: identity.databaseId,
     });
     expect(command).toBe("backfill:collection-names");
-    expect(parseCollectionBackfillArguments(args).environment).toBe(target);
+    expect(parseCollectionBackfillArguments(args)).toMatchObject({
+      environment: target,
+      database: identity.databaseId,
+    });
   });
 
   it("restores and verifies maintenance on failure after entering maintenance", () => {

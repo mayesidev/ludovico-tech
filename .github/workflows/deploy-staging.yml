@@ -261,7 +261,7 @@ jobs:
           if [ -f "$RELEASE_DIR/migrations/0029_collection_name_backfill.sql" ]; then
             pnpm backfill:collection-names -- \
               --environment staging \
-              --database ludovico-tech-staging --execute
+              --database "$DEPLOYMENT_DATABASE_ID" --execute
           fi
 
       - name: Deploy exact release commit

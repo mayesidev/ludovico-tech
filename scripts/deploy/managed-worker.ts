@@ -1,12 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import {
-  configFile,
-  configureWorker,
-  deployWorker,
-  workerSettings,
-} from "./deploy-worker.ts";
-import { isDeploymentTarget, managedTargets } from "./managed-config.ts";
+import { configFile, configureWorker, deployWorker } from "./deploy-worker.ts";
+import { isDeploymentTarget, managedSettings } from "./managed-config.ts";
 import { deploymentDatabaseId, isReleaseTag } from "./release-gates.ts";
 import { validateCloudflareConfig } from "./validate-cloudflare-config-lib.ts";
 
@@ -19,7 +14,7 @@ const {
 if (!directory || !isDeploymentTarget(target))
   throw new Error("Invalid managed deployment target");
 validateCloudflareConfig();
-const settings = workerSettings(managedTargets[target]);
+const settings = managedSettings(target);
 const configuredDatabase = () =>
   deploymentDatabaseId(
     readFileSync(join(directory, configFile), "utf8"),

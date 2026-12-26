@@ -1,17 +1,20 @@
 import type { WorkerConfig } from "cf/config";
 import cloudflareConfig from "../../cloudflare.config.ts";
-import { validateDefaultWorker, validateWorker } from "./deploy-worker.ts";
 import {
-  isDeploymentTarget,
-  managedTargets,
-  managedWorker,
-  type DeploymentTarget,
-} from "./managed-config.ts";
-import { deploymentTarget } from "./release-gates.ts";
+  databaseIdPattern,
+  validateDefaultWorker,
+  validateWorker,
+} from "./deploy-worker.ts";
+import { managedWorker, type Environment } from "./managed-config.ts";
+import { deploymentTarget, targetNames } from "./managed-targets.ts";
+import {
+  developmentEnvironment,
+  developmentTarget,
+  hostedAuthMode,
+  productionMode,
+  refreshSchedule,
+} from "./worker-defaults.ts";
 
-const DEVELOPMENT_DATABASE_ID = "00000000-0000-4000-8000-000000000001";
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEVELOPMENT_SECRETS = ["TMDB_READ_ACCESS_TOKEN"];
 const DEPLOYED_SECRETS = [
   ...DEVELOPMENT_SECRETS,
@@ -21,14 +24,15 @@ const DEPLOYED_SECRETS = [
   "GOOGLE_REDIRECT_URI",
 ];
 
-export function validatedD1Database(
+type ExpectedTarget =
+  typeof developmentTarget | ReturnType<typeof deploymentTarget>;
+
+function validatedD1Database(
   worker: WorkerConfig,
-  target: "development" | DeploymentTarget,
+  target: Environment,
+  expected: ExpectedTarget,
 ) {
-  const local = target === "development";
-  const workerName = local
-    ? "ludovico-tech-development"
-    : deploymentTarget(target).worker;
+  const local = target === developmentEnvironment;
   const database = worker.env?.DB;
   const d1Bindings = Object.values(worker.env ?? {}).filter(
     (binding) => binding && binding.type === "d1",
@@ -36,45 +40,44 @@ export function validatedD1Database(
   if (!database || database.type !== "d1" || d1Bindings.length !== 1) {
     throw new Error(`${target} must define exactly one DB binding`);
   }
-  if (worker.name !== workerName || database.name !== workerName) {
-    throw new Error(`${target} D1 name must be ${workerName}`);
+  if (
+    worker.name !== expected.worker ||
+    database.name !== expected.databaseName
+  ) {
+    throw new Error(
+      `${target} Worker or D1 name does not match the approved target`,
+    );
   }
-  if (!database.id || !UUID_PATTERN.test(database.id)) {
+  if (!database.id || !databaseIdPattern.test(database.id)) {
     throw new Error(`${target} D1 ID must be a UUID`);
   }
   if (local) {
-    if (database.id !== DEVELOPMENT_DATABASE_ID || database.dev?.remote) {
+    if (database.id !== expected.databaseId || database.dev?.remote) {
       throw new Error("Development must use the inert local-only D1 ID");
     }
-  } else if (database.id !== deploymentTarget(target).databaseId) {
+  } else if (database.id !== expected.databaseId) {
     throw new Error(`D1 database ID does not match ${target}`);
   }
-  return { id: database.id, name: database.name, local };
+  return { id: database.id, local };
 }
 
 function validateEnvironment(
   worker: WorkerConfig,
-  target: "development" | DeploymentTarget,
+  target: Environment,
+  expected: ExpectedTarget,
   expectedDomain?: string,
-): string {
-  const workerName =
-    target === "development"
-      ? "ludovico-tech-development"
-      : deploymentTarget(target).worker;
-  validateWorker(worker, workerName);
+) {
+  const development = target === developmentEnvironment;
+  validateWorker(worker, expected.worker);
 
-  const development = target === "development";
   const { APP_ENV, AUTH_MODE, CF_VERSION_METADATA } = worker.env ?? {};
-  const appEnvironment = development
-    ? "development"
-    : deploymentTarget(target).runtimeEnvironment;
   if (
     !APP_ENV ||
     APP_ENV.type !== "text" ||
-    APP_ENV.value !== appEnvironment ||
+    APP_ENV.value !== expected.runtimeEnvironment ||
     !AUTH_MODE ||
     AUTH_MODE.type !== "text" ||
-    AUTH_MODE.value !== (development ? "development" : "google")
+    AUTH_MODE.value !== (development ? developmentEnvironment : hostedAuthMode)
   ) {
     throw new Error(`${target} runtime variables are not fail-closed`);
   }
@@ -102,7 +105,7 @@ function validateEnvironment(
       ? workerTriggers.length !== 0
       : workerTriggers.length !== 1 ||
         trigger?.type !== "scheduled" ||
-        trigger.schedule !== "*/15 * * * *"
+        trigger.schedule !== refreshSchedule
   ) {
     throw new Error(`${target} TMDB refresh schedule is incorrect`);
   }
@@ -129,34 +132,56 @@ function validateEnvironment(
     throw new Error(`${target} secret allowlist is incorrect`);
   }
 
-  return validatedD1Database(worker, target).id;
+  return validatedD1Database(worker, target, expected);
 }
 
 export function validateCloudflareConfig(
-  config: (
-    target: "development" | DeploymentTarget,
-  ) => WorkerConfig = managedWorker,
-): void {
+  config: (target: Environment) => WorkerConfig = managedWorker,
+) {
   validateDefaultWorker(
     cloudflareConfig({ mode: undefined, isPreview: false }).worker,
   );
   validateDefaultWorker(
-    cloudflareConfig({ mode: "production", isPreview: false }).worker,
+    cloudflareConfig({ mode: productionMode, isPreview: false }).worker,
   );
 
-  const localWorker = config("development");
-  const databaseIds = new Set([
-    validateEnvironment(localWorker, "development"),
+  const localWorker = config(developmentEnvironment);
+  const local = validateEnvironment(
+    localWorker,
+    developmentEnvironment,
+    developmentTarget,
+  );
+  const databases = new Map<string, typeof local>([
+    [developmentEnvironment, local],
   ]);
+  const databaseIds = new Set([local.id.toLowerCase()]);
 
-  for (const target of Object.keys(managedTargets).filter(isDeploymentTarget)) {
-    const domain = new URL(deploymentTarget(target).origin).hostname;
-    const databaseId = validateEnvironment(config(target), target, domain);
+  const workers = new Set([localWorker.name]);
+  const domains = new Set<string>();
+  for (const target of targetNames) {
+    const expected = deploymentTarget(target);
+    const { worker, origin } = expected;
+    const domain = new URL(origin).hostname;
+    if (workers.has(worker) || domains.has(domain))
+      throw new Error(
+        "Deployment targets must use distinct Workers and domains",
+      );
+    workers.add(worker);
+    domains.add(domain);
+    const database = validateEnvironment(
+      config(target),
+      target,
+      expected,
+      domain,
+    );
+    const databaseId = database.id.toLowerCase();
     if (databaseIds.has(databaseId)) {
       throw new Error(
         "Development and every deployment target must use distinct D1 IDs",
       );
     }
     databaseIds.add(databaseId);
+    databases.set(target, database);
   }
+  return databases;
 }

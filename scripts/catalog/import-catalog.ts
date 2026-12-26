@@ -25,7 +25,7 @@ const runCommand: CommandRunner = (executable, arguments_) =>
   });
 
 const usage =
-  "Usage: pnpm import:catalog -- --environment <configured-environment> --database <exact-name> --csv <catalog.csv> [--persist-to <directory>] [--execute]";
+  "Usage: pnpm import:catalog -- --environment <configured-environment> --database <D1-UUID> --csv <catalog.csv> [--persist-to <directory>] [--execute]";
 
 const readCsv = (path: string) => {
   try {

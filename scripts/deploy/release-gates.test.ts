@@ -24,6 +24,9 @@ import {
 
 vi.mock("node:child_process", () => ({ execFileSync: vi.fn() }));
 
+const stagingOrigin = `https://${deploymentWorkers.staging.domain}`;
+const familyOrigin = `https://${deploymentWorkers["production-family-bonding"].domain}`;
+
 describe("release input validation", () => {
   it("accepts only exact stable semantic-release tags", () => {
     expect(isReleaseTag("v0.2.3")).toBe(true);
@@ -43,12 +46,12 @@ describe("release input validation", () => {
   it("requires the exact HTTPS origin for the deployment environment", () => {
     expect(
       validateDeploymentTarget(
-        "https://staging.ludovicotech.com",
+        stagingOrigin,
         "v1.2.3",
         "a".repeat(40),
         "staging",
       ).origin,
-    ).toBe("https://staging.ludovicotech.com");
+    ).toBe(stagingOrigin);
     for (const baseUrl of [
       "http://movies.example.test",
       "https://user@movies.example.test",
@@ -60,7 +63,7 @@ describe("release input validation", () => {
     }
     expect(() =>
       validateDeploymentTarget(
-        "https://ludovico-tech-staging.mayesidev.workers.dev",
+        "https://unapproved.example.workers.dev",
         "v1.2.3",
         "a".repeat(40),
         "staging",
@@ -68,12 +71,12 @@ describe("release input validation", () => {
     ).toThrow("does not match");
     expect(
       validateDeploymentTarget(
-        "https://familybonding.ludovicotech.com",
+        familyOrigin,
         "v1.2.3",
         "a".repeat(40),
         "production-family-bonding",
       ).origin,
-    ).toBe("https://familybonding.ludovicotech.com");
+    ).toBe(familyOrigin);
   });
 
   it("wires strict tag, target, and migration CLI commands", async () => {
@@ -86,7 +89,7 @@ describe("release input validation", () => {
     await expect(
       runReleaseGate([
         "validate-target",
-        "https://staging.ludovicotech.com",
+        stagingOrigin,
         "v1.2.3",
         "a".repeat(40),
         "staging",
@@ -148,7 +151,7 @@ describe("release migration gate", () => {
 });
 
 describe("deployment database selection", () => {
-  const { name: worker, databaseId: id } = deploymentWorkers.staging;
+  const { worker, databaseName, databaseId: id } = deploymentWorkers.staging;
   const buildConfig = (
     name: string,
     databaseName: string,
@@ -161,13 +164,13 @@ describe("deployment database selection", () => {
 
   it.each(Object.entries(deploymentWorkers))(
     "accepts only the configured database for %s",
-    (target, { name, databaseId }) => {
-      const valid = buildConfig(name, name, databaseId);
+    (target, { worker, databaseId, databaseName }) => {
+      const valid = buildConfig(worker, databaseName, databaseId);
       expect(deploymentDatabaseId(valid, target)).toBe(databaseId);
       const other = target === "production" ? "staging" : "production";
       const swapped = buildConfig(
-        name,
-        name,
+        worker,
+        databaseName,
         deploymentWorkers[other].databaseId,
       );
       expect(() => deploymentDatabaseId(swapped, target)).toThrow(
@@ -177,8 +180,8 @@ describe("deployment database selection", () => {
   );
 
   it.each([
-    ["Worker", deploymentWorkers.production.name, worker],
-    ["database", worker, deploymentWorkers.production.name],
+    ["Worker", deploymentWorkers.production.worker, databaseName],
+    ["database", worker, `${databaseName}-wrong`],
   ])(
     "rejects a mismatched %s name even with the correct D1 ID",
     (_, name, databaseName) => {
@@ -191,13 +194,13 @@ describe("deployment database selection", () => {
 
   it("rejects unknown IDs and missing or ambiguous D1 bindings", () => {
     for (const config of [
-      buildConfig(worker, worker, "bad-id"),
-      buildConfig(worker, worker, "6e577a86-176d-4121-b2cc-d05dd42813ad"),
+      buildConfig(worker, databaseName, "bad-id"),
+      buildConfig(worker, databaseName, "6e577a86-176d-4121-b2cc-d05dd42813ad"),
       JSON.stringify({ name: worker, env: {} }),
       JSON.stringify({
         name: worker,
         env: {
-          DB: { type: "d1", name: worker, id },
+          DB: { type: "d1", name: databaseName, id },
           EXTRA: { type: "d1", id: deploymentWorkers.production.databaseId },
         },
       }),
@@ -455,7 +458,7 @@ describe("Family Bonding bootstrap gate", () => {
 });
 
 describe("deployed release verification", () => {
-  const baseUrl = "https://staging.ludovicotech.com";
+  const baseUrl = stagingOrigin;
   const releaseTag = "v1.2.3";
   const gitSha = "b".repeat(40);
 
@@ -597,14 +600,14 @@ describe("deployed release verification", () => {
         baseUrl,
         releaseTag,
         gitSha,
-        "preview",
+        "development",
         1,
       ),
     ).rejects.toThrow("Deployment target is invalid");
   });
 
   it("verifies Family Bonding as a distinct target with production runtime metadata", async () => {
-    const baseUrl = "https://familybonding.ludovicotech.com";
+    const baseUrl = familyOrigin;
     const fetcher = vi
       .fn()
       .mockResolvedValueOnce(
@@ -636,7 +639,7 @@ describe("deployed release verification", () => {
 });
 
 describe("maintenance release verification", () => {
-  const baseUrl = "https://ludovicotech.com";
+  const baseUrl = `https://${deploymentWorkers.production.domain}`;
   const releaseTag = "v5.0.3";
   const gitSha = "d".repeat(40);
 
