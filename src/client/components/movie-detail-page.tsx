@@ -1,7 +1,12 @@
 import { ArrowLeft, ExternalLink, Pencil, Trash2 } from "lucide-react";
 import { imdbTitleUrl } from "../../shared/imdb";
 import type { Movie, MovieDetail } from "../api";
-import { formatDate, formatMovieTitle, formatRuntime } from "../lib/utils";
+import {
+  formatDate,
+  formatMovieTitle,
+  formatRating,
+  formatRuntime,
+} from "../lib/utils";
 import type { ReturnTarget } from "../types";
 import { AppLink } from "./app-link";
 import { AuditDetails } from "./audit-details";
@@ -64,7 +69,6 @@ export function MovieDetailPage({
     );
   }
 
-  const watched = movie.rating_score !== null;
   const title = formatMovieTitle(movie.title, movie.version);
 
   return (
@@ -88,17 +92,12 @@ export function MovieDetailPage({
             <h1 className="font-heading text-5xl leading-display-tight font-medium tracking-display-tight wrap-anywhere text-ivory sm:text-6xl">
               {title}
             </h1>
-            {watched && movie.rating_phrase !== null && (
+            {movie.rating_score !== null && movie.rating_phrase !== null && (
               <div
                 aria-label={`Rating: ${movie.rating_score} ${movie.rating_phrase}`}
-                className="rating-surface flex min-w-0 items-baseline gap-3 border px-4 py-3 wrap-anywhere lg:max-w-64 lg:justify-self-end"
+                className="rating-surface min-w-0 border px-4 py-3 text-lg font-semibold wrap-anywhere text-highlight-soft lg:max-w-64 lg:justify-self-end"
               >
-                <span className="text-2xl font-semibold text-highlight-soft">
-                  {movie.rating_score}
-                </span>
-                <span className="min-w-0 text-sm text-text-primary italic">
-                  {movie.rating_phrase}
-                </span>
+                {formatRating(movie.rating_score, movie.rating_phrase)}
               </div>
             )}
           </div>

@@ -256,7 +256,7 @@ describe("movie library", () => {
       />,
     );
 
-    expect(await screen.findByText("0 · Zero elements")).toBeVisible();
+    expect(await screen.findByText("0 Zero elements")).toBeVisible();
     const table = screen.getByRole("table");
     expect(
       within(table).getByRole("columnheader", { name: "Actions" }),

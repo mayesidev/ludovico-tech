@@ -145,7 +145,7 @@ describe("collection details", () => {
     expect(links).toEqual(["Library", "First Movie", "Second Movie"]);
     expect(screen.getByText("Unwatched")).toBeVisible();
     expect(screen.getByText("Watched")).toBeVisible();
-    expect(screen.getByText("4 · A sequel phrase")).toBeVisible();
+    expect(screen.getByText("4 A sequel phrase")).toBeVisible();
     expect(
       screen.getByRole("heading", { level: 2, name: "Collection Order" }),
     ).toBeVisible();

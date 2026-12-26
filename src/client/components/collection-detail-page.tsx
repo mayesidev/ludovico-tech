@@ -5,7 +5,7 @@ import {
   MAX_COLLECTION_TITLES,
 } from "../../shared/collection-limits";
 import { api, type AuditAttribution, type Movie } from "../api";
-import { cn, formatMovieTitle } from "../lib/utils";
+import { cn, formatMovieTitle, formatRating } from "../lib/utils";
 import type { Navigate, ReturnTarget, RunAction } from "../types";
 import { AppLink } from "./app-link";
 import { AuditDetails } from "./audit-details";
@@ -174,9 +174,9 @@ export function CollectionDetailPage({
                   >
                     {title}
                   </AppLink>
-                  {watched && movie.rating_phrase && (
-                    <p className="mt-1 truncate text-xs text-text-muted">
-                      {movie.rating_score} · {movie.rating_phrase}
+                  {movie.rating_score !== null && movie.rating_phrase && (
+                    <p className="mt-1 text-xs wrap-anywhere text-text-muted">
+                      {formatRating(movie.rating_score, movie.rating_phrase)}
                     </p>
                   )}
                 </div>
