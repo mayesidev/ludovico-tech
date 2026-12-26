@@ -1,7 +1,13 @@
 import { ArrowDown, LoaderCircle, RotateCw } from "lucide-react";
 import { useId, useState, type CSSProperties } from "react";
 import { api, type HomeMovie, type NowShowing } from "../api";
-import { cn, formatDate, formatMovieTitle, formatRuntime } from "../lib/utils";
+import {
+  cn,
+  formatDate,
+  formatMovieTitle,
+  formatRating,
+  formatRuntime,
+} from "../lib/utils";
 import type { Navigate, RunAction } from "../types";
 import { AppLink } from "./app-link";
 import { AuditDetails } from "./audit-details";
@@ -87,14 +93,12 @@ export function HomePage({
             {nowShowing?.rating_score != null && (
               <div
                 aria-label={`Rating: ${nowShowing.rating_score} ${nowShowing.rating_phrase ?? ""}`}
-                className="rating-surface mt-6 flex w-full max-w-sm items-baseline gap-4 border px-5 py-4 wrap-anywhere max-sm:mx-auto"
+                className="rating-surface mt-6 w-full max-w-sm border px-5 py-4 text-lg font-semibold wrap-anywhere text-highlight-soft max-sm:mx-auto"
               >
-                <strong className="text-2xl font-semibold text-highlight-soft">
-                  {nowShowing.rating_score}
-                </strong>
-                <span className="text-sm text-text-primary italic">
-                  {nowShowing.rating_phrase}
-                </span>
+                {formatRating(
+                  nowShowing.rating_score,
+                  nowShowing.rating_phrase,
+                )}
               </div>
             )}
 
@@ -433,7 +437,7 @@ function HistoryCard({
             </h3>
             {movie.rating_score !== null && (
               <p className="mt-3 text-sm leading-5 text-highlight-soft">
-                {movie.rating_score} · {movie.rating_phrase}
+                {formatRating(movie.rating_score, movie.rating_phrase)}
               </p>
             )}
           </div>

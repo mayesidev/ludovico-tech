@@ -155,7 +155,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     await page.getByRole("slider", { name: "Rating" }).fill("4.5");
     await page
       .getByRole("textbox", { name: "Custom rating phrase (required)" })
-      .fill("A browser-tested classic");
+      .fill("movie tickets");
     await page.getByRole("button", { name: "Rate It", exact: true }).click();
 
     const watchedMovie = page
@@ -163,8 +163,11 @@ test.describe("Ludovico Tech browser workflows", () => {
       .getByRole("link", { name: "View details for Browser Test Feature" });
     await expect(watchedMovie).toBeVisible();
     await page.reload();
-    await expect(watchedMovie).toContainText("4.5 · A browser-tested classic");
+    await expect(watchedMovie).toContainText("4.5 movie tickets");
     await watchedMovie.click();
+    await expect(
+      page.getByText("4.5 movie tickets", { exact: true }),
+    ).toBeVisible();
     await expect(page).toHaveURL(/\/movies\/[^?]+\?from=now-showing$/);
     await page.getByRole("link", { name: "Return to Now Showing" }).click();
     await expect(page).toHaveURL(/\/$/);

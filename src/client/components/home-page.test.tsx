@@ -247,7 +247,7 @@ describe("home workflows", () => {
       roll,
     });
 
-    expect(screen.getByText("Worth continuing")).toBeVisible();
+    expect(screen.getByText("4 Worth continuing")).toBeVisible();
 
     await user.click(
       screen.getByRole("button", { name: "Continue Collection" }),
@@ -342,7 +342,7 @@ describe("home workflows", () => {
         name: "No poster available for Rated Movie",
       }),
     ).toBeVisible();
-    expect(screen.getByText("4 · A real rating")).toBeVisible();
+    expect(screen.getByText("4 A real rating")).toBeVisible();
     expect(screen.queryByText("4/5")).not.toBeInTheDocument();
     const detailsLink = screen.getByRole("link", {
       name: "View details for Rated Movie",

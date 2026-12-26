@@ -182,8 +182,7 @@ describe("movie details", () => {
     const rating = screen.getByLabelText("Rating: 5 There is no spoon");
     expect(heading).toBeVisible();
     expect(rating).toBeVisible();
-    expect(within(rating).getByText("5")).toBeVisible();
-    expect(within(rating).getByText("There is no spoon")).toBeVisible();
+    expect(rating).toHaveTextContent("5 There is no spoon");
     expect(screen.queryByText("Watched")).not.toBeInTheDocument();
     expect(screen.queryByText("Unwatched")).not.toBeInTheDocument();
     expect(screen.getByText("Mar 31, 1999")).toBeVisible();

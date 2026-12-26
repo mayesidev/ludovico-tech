@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatDate,
   formatMovieTitle,
+  formatRating,
   formatRuntime,
   posterUrl,
 } from "./utils";
@@ -22,6 +23,11 @@ describe("movie display helpers", () => {
 
   it("formats ISO dates for the UI", () => {
     expect(formatDate("2020-01-02")).toBe("Jan 2, 2020");
+  });
+
+  it("keeps the score with the first word of a rating", () => {
+    expect(formatRating(3.5, "movie tickets")).toBe("3.5\u00a0movie tickets");
+    expect(formatRating(0, null)).toBe("0");
   });
 
   it("formats runtimes without empty units", () => {

@@ -46,6 +46,10 @@ export const formatMovieTitle = (
   version: string | null | undefined,
 ) => (title && version ? `${title} (${version})` : (title ?? ""));
 
+// Keep the score with the first word when a rating wraps.
+export const formatRating = (score: number, phrase: string | null) =>
+  phrase ? `${score}\u00a0${phrase}` : String(score);
+
 export type PosterImageWidth = 342 | 500;
 
 export const posterUrl = (

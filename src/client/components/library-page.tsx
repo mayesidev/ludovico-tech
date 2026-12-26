@@ -7,7 +7,7 @@ import {
   type LibraryResponse,
   type Movie,
 } from "../api";
-import { formatDate, formatMovieTitle } from "../lib/utils";
+import { formatDate, formatMovieTitle, formatRating } from "../lib/utils";
 import type { Navigate } from "../types";
 import { AppLink } from "./app-link";
 import { PaginationControls } from "./pagination-controls";
@@ -231,7 +231,7 @@ export function LibraryPage({
                   <TableCell variant="wrap">
                     {movie.rating_score !== null ? (
                       <span className="text-highlight-soft">
-                        {movie.rating_score} · {movie.rating_phrase}
+                        {formatRating(movie.rating_score, movie.rating_phrase)}
                       </span>
                     ) : null}
                   </TableCell>
