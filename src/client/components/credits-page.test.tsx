@@ -52,6 +52,8 @@ describe("credits page", () => {
     const movieData = within(article).getByRole("region", {
       name: "Movie Data",
     });
+    expect(background).toAppearBefore(production);
+    expect(background).toAppearBefore(movieData);
     expect(
       within(movieData).getByRole("link", { name: "The Movie Database" }),
     ).toHaveAttribute("href", "https://www.themoviedb.org/");
@@ -71,6 +73,7 @@ describe("credits page", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading credits");
     expect(screen.queryByText("Unavailable")).not.toBeInTheDocument();
     const background = screen.getByRole("region", { name: "Background" });
+    expect(screen.getAllByRole("region")[0]).toBe(background);
     expect(background).toHaveAttribute("aria-busy", "true");
     expect(within(background).queryByRole("paragraph")).not.toBeInTheDocument();
     expect(
