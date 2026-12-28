@@ -1,15 +1,15 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { preview } from "vite";
-import {
-  isDeploymentTarget,
-  managedTargets,
-} from "../deploy/managed-config.ts";
 
-const [, , root, target] = process.argv;
-assert(isDeploymentTarget(target), "Expected a managed deployment target");
-const config = managedTargets[target];
+const [, , root, targetFile, checkLibrary] = process.argv;
+assert(root && targetFile, "Expected a release directory and target JSON file");
+assert(checkLibrary === undefined || checkLibrary === "--check-library");
+const config = JSON.parse(readFileSync(targetFile, "utf8")) as {
+  creditsDescription?: unknown;
+};
 const server = await preview({
   root,
   configFile: false,
@@ -44,11 +44,11 @@ try {
   const { description } = await credits.json<{ description?: unknown }>();
   assert.deepEqual(
     description,
-    "creditsDescription" in config ? config.creditsDescription : undefined,
-    `Credits do not match the ${target} deployment`,
+    config.creditsDescription,
+    `Credits do not match ${targetFile}`,
   );
 
-  if (target === "staging") {
+  if (checkLibrary) {
     const library = await request("/api/library?page=1&pageSize=25");
     assert.deepEqual((await library.json<{ movies: unknown[] }>()).movies, []);
   }

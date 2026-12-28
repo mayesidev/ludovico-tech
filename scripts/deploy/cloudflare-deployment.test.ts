@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { deploymentWorkers } from "../../test/deployment-workers";
+import { hostedTargets } from "../../test/deployment-workers";
 import {
   assertCloudflareDeployment,
   deploymentVersion,
@@ -13,27 +13,8 @@ import {
 const versionId = "11111111-2222-4333-8444-555555555555";
 const otherVersionId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const gitSha = "a".repeat(40);
-const targets = [
-  {
-    target: "staging",
-    baseUrl: "https://staging.ludovicotech.com",
-    worker: "ludovico-tech-staging",
-    runtime: "staging",
-  },
-  {
-    target: "production",
-    baseUrl: "https://ludovicotech.com",
-    worker: "ludovico-tech-production",
-    runtime: "production",
-  },
-  {
-    target: "production-family-bonding",
-    baseUrl: "https://familybonding.ludovicotech.com",
-    worker: "ludovico-tech-production-family-bonding",
-    runtime: "production",
-  },
-] as const;
-const scenarios = targets.flatMap((target) =>
+const [primary, otherTarget] = hostedTargets;
+const scenarios = hostedTargets.flatMap((target) =>
   (["maintenance", "active"] as const).map((phase) => ({ ...target, phase })),
 );
 type Scenario = (typeof scenarios)[number];
@@ -52,7 +33,7 @@ const expectation = (
 const fixture = (scenario: Scenario = scenarios[0]) => {
   const expected = expectation(scenario);
   const domain = {
-    hostname: new URL(scenario.baseUrl).hostname,
+    hostname: scenario.domain,
     service: scenario.worker,
     environment: "production",
     enabled: true,
@@ -67,9 +48,9 @@ const fixture = (scenario: Scenario = scenarios[0]) => {
         {
           name: "DB",
           type: "d1",
-          database_id: deploymentWorkers[scenario.target].databaseId,
+          database_id: scenario.databaseId,
         },
-        { name: "APP_ENV", type: "plain_text", text: scenario.runtime },
+        { name: "APP_ENV", type: "plain_text", text: scenario.environment },
         { name: "APP_VERSION", type: "plain_text", text: "v13.0.0" },
         { name: "GIT_SHA", type: "plain_text", text: gitSha },
         {
@@ -104,7 +85,7 @@ const fixture = (scenario: Scenario = scenarios[0]) => {
           Response.json(
             path === "/api/health"
               ? {
-                  environment: scenario.runtime,
+                  environment: scenario.environment,
                   maintenance: true,
                   ok: false,
                   version: "v13.0.0",
@@ -121,7 +102,7 @@ const fixture = (scenario: Scenario = scenarios[0]) => {
         Response.json(
           path === "/api/health"
             ? {
-                environment: scenario.runtime,
+                environment: scenario.environment,
                 ok: true,
                 version: "v13.0.0",
               }
@@ -160,10 +141,10 @@ describe("authenticated deployment inputs", () => {
   });
 
   it.each([
-    { baseUrl: "https://ludovicotech.com" },
-    { baseUrl: "https://staging.ludovicotech.com/api/health" },
-    { baseUrl: "https://secret@staging.ludovicotech.com" },
-    { target: "preview" },
+    { baseUrl: otherTarget.baseUrl },
+    { baseUrl: `${primary.baseUrl}/api/health` },
+    { baseUrl: `https://secret@${primary.domain}` },
+    { target: "development" },
     { phase: "prepare" },
     { releaseTag: "v13.0.0-preview" },
     { gitSha: "main" },
@@ -178,7 +159,7 @@ describe("authenticated deployment inputs", () => {
     ).toThrow(verificationErrors.input);
   });
 
-  it.each(targets)(
+  it.each(hostedTargets)(
     "reads one exact upload identity for $target",
     ({ target, worker }) => {
       const source = [
@@ -199,7 +180,7 @@ describe("authenticated deployment inputs", () => {
     const valid = {
       type: "deploy",
       version: 1,
-      worker_name: "ludovico-tech-staging",
+      worker_name: primary.worker,
       version_id: versionId,
     };
     for (const source of [
@@ -208,19 +189,19 @@ describe("authenticated deployment inputs", () => {
       "null",
       "[]",
       "{}",
-      JSON.stringify({ ...valid, worker_name: "ludovico-tech-production" }),
+      JSON.stringify({ ...valid, worker_name: otherTarget.worker }),
       JSON.stringify({ ...valid, version: 2 }),
       JSON.stringify({ ...valid, version_id: "latest" }),
       `${JSON.stringify(valid)}\n${JSON.stringify(valid)}`,
       `${JSON.stringify(valid)}\ninvalid JSON`,
     ]) {
-      expect(() => deploymentVersion(source, "staging")).toThrow(
+      expect(() => deploymentVersion(source, primary.target)).toThrow(
         verificationErrors.record,
       );
     }
-    expect(() => deploymentVersion(JSON.stringify(valid), "preview")).toThrow(
-      verificationErrors.record,
-    );
+    expect(() =>
+      deploymentVersion(JSON.stringify(valid), "development"),
+    ).toThrow(verificationErrors.record);
   });
 });
 
@@ -238,7 +219,7 @@ describe("Cloudflare deployment identity and allocation", () => {
     },
   );
 
-  it.each([null, [], [{ hostname: "staging.ludovicotech.com" }], [null]])(
+  it.each([null, [], [{ hostname: primary.domain }], [null]])(
     "rejects absent or malformed domain mappings: %j",
     async (domains) => {
       const f = fixture();
@@ -251,8 +232,8 @@ describe("Cloudflare deployment identity and allocation", () => {
   );
 
   it.each([
-    { hostname: "familybonding.ludovicotech.com" },
-    { service: "ludovico-tech-production" },
+    { hostname: otherTarget.domain },
+    { service: otherTarget.worker },
     { environment: "staging" },
     { enabled: false },
     { enabled: undefined },
@@ -318,9 +299,10 @@ describe("Cloudflare deployment identity and allocation", () => {
     "rejects a swapped database before probing $target $phase",
     async (scenario) => {
       const check = fixture(scenario);
-      const other = scenario.target === "production" ? "staging" : "production";
       check.version.resources.bindings[0].database_id =
-        deploymentWorkers[other].databaseId;
+        scenario.target === primary.target
+          ? otherTarget.databaseId
+          : primary.databaseId;
       await expect(check.verify(2)).rejects.toThrow(
         verificationErrors.database,
       );
@@ -337,7 +319,7 @@ describe("Cloudflare deployment identity and allocation", () => {
       [{ ...database, name: "OTHER" }],
       [{ ...database, type: "plain_text" }],
       [{ ...database, database_id: undefined }],
-      [{ ...database, id: deploymentWorkers.production.databaseId }],
+      [{ ...database, id: otherTarget.databaseId }],
       [database, { ...database, name: "OTHER" }],
       [database, { name: "DB", type: "plain_text" }],
     ]) {

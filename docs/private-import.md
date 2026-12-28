@@ -38,7 +38,7 @@ pnpm exec cf d1 migrations apply 00000000-0000-4000-8000-000000000001 \
   --local --mode dev --persist-to "$import_state"
 pnpm import:catalog -- \
   --environment development \
-  --database ludovico-tech-development \
+  --database 00000000-0000-4000-8000-000000000001 \
   --csv data/catalog.csv \
   --persist-to "$import_state"
 ```
@@ -50,9 +50,9 @@ the same shell so it uses the prepared database.
 ## Import into a deployed environment
 
 Use the [managed target](../deployments/) filename without `.json` for
-`--environment` and its `databaseName` for `--database`. Multiple deployments
-can share the same `environment` security profile. Omit `--persist-to` for
-remote targets.
+`--environment`. Verify its `databaseId` against the intended D1 database in
+Cloudflare and pass that UUID to `--database`. Multiple deployments can share
+the same `environment` security profile. Omit `--persist-to` for remote targets.
 
 After review, an operator can add `--execute` against an empty target with the
 same migrations as the checkout. Keep CSV processing out of CI and deployment
