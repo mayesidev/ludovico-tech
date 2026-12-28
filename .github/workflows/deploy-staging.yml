@@ -152,7 +152,7 @@ jobs:
 
       - name: Configure the packaged Worker and select D1
         run: |
-          database_id="$(node scripts/deploy/managed-worker.ts configure staging)"
+          database_id="$(node scripts/deploy/managed-worker.ts configure staging --backfill-by-uuid)"
           printf 'DEPLOYMENT_DATABASE_ID=%s\n' "$database_id" >> "$GITHUB_ENV"
 
       - name: Prepare staging deployment secrets

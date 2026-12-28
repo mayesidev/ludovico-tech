@@ -15,9 +15,8 @@ import { localDatabaseId } from "../../cloudflare.config";
 import { normalizeCollectionName } from "../../src/shared/normalize-collection-name";
 import { createCatalogDatabase } from "../../test/catalog-database";
 import { hostedTargets } from "../../test/deployment-workers";
+import { withDuplicateD1Id } from "../../test/duplicate-d1";
 import { d1OperatorScript } from "../d1/d1-operator";
-import * as managed from "../deploy/managed-config";
-import * as targets from "../deploy/managed-targets";
 import {
   COLLECTION_BACKFILL_MAX_BUFFER,
   parseCollectionBackfillArguments,
@@ -76,34 +75,12 @@ describe("collection backfill operator boundary", () => {
   it("rejects a duplicate UUID even when both target files match the registry", async () => {
     const selected = remoteOptions();
     const runner = vi.fn();
-    const originalTarget = targets.deploymentTarget;
-    const originalWorker = managed.managedWorker;
-    const duplicate = remote.databaseId.toUpperCase();
-    const settings = managed.managedSettings(other.target);
-    settings.env.DB.id = duplicate;
-    const registry = vi
-      .spyOn(targets, "deploymentTarget")
-      .mockImplementation((name) =>
-        name === other.target
-          ? { ...originalTarget(name), databaseId: duplicate }
-          : originalTarget(name),
-      );
-    const worker = vi
-      .spyOn(managed, "managedWorker")
-      .mockImplementation((name) =>
-        name === other.target
-          ? { ...originalWorker(name), ...settings }
-          : originalWorker(name),
-      );
-    try {
+    await withDuplicateD1Id(other.target, remote.databaseId, async () => {
       await expect(runCollectionNameBackfill(selected, runner)).rejects.toThrow(
         "distinct D1 IDs",
       );
       expect(runner).not.toHaveBeenCalled();
-    } finally {
-      registry.mockRestore();
-      worker.mockRestore();
-    }
+    });
   });
 
   it("stops before reading D1 when the release selected a different database", async () => {

@@ -73,6 +73,10 @@ Automatic staging only deploys the highest published stable version.
 To deploy an older compatible package deliberately, run **Deploy Staging**
 manually and specify its tag.
 
+GitHub reruns reuse the original workflow. If a deployment stops because
+the workflow predates UUID backfills, start a new deployment from `main`
+with the same release tag and mode.
+
 To load an existing library into an empty deployment, follow the
 [catalog import runbook](docs/private-import.md).
 

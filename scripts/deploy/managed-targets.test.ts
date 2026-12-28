@@ -24,7 +24,10 @@ it("allows 1 to 63 characters in an environment name starting with a lowercase l
     expect(isValidEnvironmentName(name)).toBe(false);
 });
 
-function registerTarget(root: string, name: string) {
+const { worker, domain, databaseName, databaseId, environment } = example;
+const identity = { worker, domain, databaseName, databaseId, environment };
+
+function registerTarget(root: string, name: string, entry = identity) {
   for (const path of [
     "scripts/deploy",
     "scripts/d1",
@@ -35,21 +38,19 @@ function registerTarget(root: string, name: string) {
   symlinkSync(resolve("node_modules"), join(root, "node_modules"), "junction");
   const targets = join(root, "deployments");
   mkdirSync(targets);
-  const { worker, domain, databaseName, databaseId, environment } = example;
   writeFileSync(
     join(targets, "managed.json"),
-    JSON.stringify({
-      [name]: {
-        worker,
-        domain,
-        databaseName,
-        databaseId,
-        environment,
-        bootstrap: false,
-      },
-    }),
+    JSON.stringify({ [name]: { ...entry, bootstrap: false } }),
   );
   return join(targets, `${name}.json`);
+}
+
+function listTargets(cwd: string) {
+  return spawnSync(
+    process.execPath,
+    ["scripts/deploy/validate-cloudflare-config.ts", "--list"],
+    { cwd, encoding: "utf8" },
+  );
 }
 
 it.each(["2026-festival", "a".repeat(64), "development", "managed", "list"])(
@@ -57,16 +58,24 @@ it.each(["2026-festival", "a".repeat(64), "development", "managed", "list"])(
   (name) => {
     using workspace = mkdtempDisposableSync(join(tmpdir(), "managed-target-"));
     registerTarget(workspace.path, name);
-    const result = spawnSync(
-      process.execPath,
-      ["scripts/deploy/validate-cloudflare-config.ts", "--list"],
-      { cwd: workspace.path, encoding: "utf8" },
-    );
+    const result = listTargets(workspace.path);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("Invalid managed deployment names");
     expect(result.stdout).toBe("");
   },
 );
+
+it("directs registry Credits settings to the individual target file", () => {
+  using workspace = mkdtempDisposableSync(join(tmpdir(), "managed-target-"));
+  const target = registerTarget(workspace.path, "cinema", example);
+  writeFileSync(target, JSON.stringify(identity));
+  const result = listTargets(workspace.path);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(
+    "Set creditsDescription in deployments/cinema.json",
+  );
+  expect(result.stdout).toBe("");
+});
 
 it("configures an independently named target and rejects an unapproved D1 change", () => {
   using workspace = mkdtempDisposableSync(join(tmpdir(), "managed-target-"));
@@ -82,7 +91,12 @@ it("configures an independently named target and rejects an unapproved D1 change
   const configure = () =>
     spawnSync(
       process.execPath,
-      ["scripts/deploy/managed-worker.ts", "configure", "cinema"],
+      [
+        "scripts/deploy/managed-worker.ts",
+        "configure",
+        "cinema",
+        "--backfill-by-uuid",
+      ],
       { cwd: root, encoding: "utf8", env: { RELEASE_DIR: release } },
     );
 

@@ -81,7 +81,7 @@ jobs:
 
       - name: Configure the packaged Worker and select D1
         run: |
-          database_id="$(node scripts/deploy/managed-worker.ts configure production-family-bonding)"
+          database_id="$(node scripts/deploy/managed-worker.ts configure production-family-bonding --backfill-by-uuid)"
           printf 'DEPLOYMENT_DATABASE_ID=%s\n' "$database_id" >> "$GITHUB_ENV"
 
       - name: Prepare Family Bonding deployment secrets

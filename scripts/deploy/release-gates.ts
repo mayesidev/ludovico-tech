@@ -445,12 +445,14 @@ export const runReleaseGate = async (args: string[]) => {
         : values.length !== 3
     )
       return usage();
-    if (databaseId !== expected.databaseId) {
+    const { configuredD1Database } = await import("../d1/d1-operator.ts");
+    const database = configuredD1Database(target, databaseId);
+    if (!database) {
       throw new Error(`D1 database ID does not match ${target}`);
     }
     checkReleaseMigrationCompatibility(
       migrationNames(directory),
-      databaseId,
+      database.id,
       mode ?? "deploy",
     );
     return;

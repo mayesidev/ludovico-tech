@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createCatalogDatabase } from "../../test/catalog-database";
 import { deploymentWorkers } from "../../test/deployment-workers";
+import { withDuplicateD1Id } from "../../test/duplicate-d1";
 import {
   assertReleaseMigrationsApplied,
   assertTmdbRefreshIdle,
@@ -268,6 +269,17 @@ describe("migration preflight CLI", () => {
     });
     return checkCompatibility(target, ...modes);
   };
+
+  it("rejects duplicate UUIDs in direct preflight before querying D1", async () => {
+    await withDuplicateD1Id(
+      "production",
+      deploymentWorkers.staging.databaseId,
+      async () => {
+        await expect(checkCompatibility()).rejects.toThrow("distinct D1 IDs");
+        expect(cf).not.toHaveBeenCalled();
+      },
+    );
+  });
 
   it("rejects another target's ID before querying D1", async () => {
     await expect(

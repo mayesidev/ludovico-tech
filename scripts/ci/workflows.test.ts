@@ -580,11 +580,30 @@ describe.each([
     );
   };
 
-  const configure = (directory: string) => {
+  const preparePackage = (directory: string) => {
     const output = join(directory, ".cloudflare/output/v1/workers/default");
     mkdirSync(output, { recursive: true });
     const config = join(output, "worker.config.json");
     writeFileSync(config, JSON.stringify(portableWorker()));
+    return config;
+  };
+
+  it("stops reruns of name-based workflows before changing the package", () => {
+    using workspace = mkdtempDisposableSync(join(tmpdir(), "deploy-"));
+    const config = preparePackage(workspace.path);
+    const result = spawnSync(
+      process.execPath,
+      ["scripts/deploy/managed-worker.ts", "configure", target],
+      { encoding: "utf8", env: { RELEASE_DIR: workspace.path } },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Start a new deployment from main");
+    expect(result.stdout).toBe("");
+    expect(JSON.parse(readFileSync(config, "utf8"))).toEqual(portableWorker());
+  });
+
+  const configure = (directory: string) => {
+    const config = preparePackage(directory);
     const selection = requiredStep(/managed-worker\.ts configure/);
     const envFile = join(directory, "github-env");
     const selected = runShell(selection.run, {

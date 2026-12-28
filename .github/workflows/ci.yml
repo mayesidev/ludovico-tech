@@ -154,7 +154,7 @@ jobs:
             export RELEASE_DIR="$RUNNER_TEMP/verify-$target"
             bash scripts/release/release-bundle.sh unpack \
               "$RUNNER_TEMP/ludovico-tech-worker.tar.gz" "$RELEASE_DIR" "$RELEASE_SHA"
-            DEPLOYMENT_DATABASE_ID=$(node scripts/deploy/managed-worker.ts configure "$target")
+            DEPLOYMENT_DATABASE_ID=$(node scripts/deploy/managed-worker.ts configure "$target" --backfill-by-uuid)
             export DEPLOYMENT_DATABASE_ID
             node scripts/ci/smoke-release-worker.ts "$RELEASE_DIR" "deployments/$target.json"
             node scripts/deploy/managed-worker.ts deploy "$target" --maintenance --dry-run

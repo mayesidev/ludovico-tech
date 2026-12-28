@@ -5,6 +5,7 @@ import { isDeploymentTarget, managedSettings } from "./managed-config.ts";
 import { deploymentDatabaseId, isReleaseTag } from "./release-gates.ts";
 import { validateCloudflareConfig } from "./validate-cloudflare-config-lib.ts";
 
+const uuidBackfillOption = "--backfill-by-uuid";
 const [command, target, ...args] = process.argv.slice(2);
 const {
   RELEASE_DIR: directory,
@@ -20,7 +21,11 @@ const configuredDatabase = () =>
     readFileSync(join(directory, configFile), "utf8"),
     target,
   );
-if (command === "configure" && !args.length) {
+if (command === "configure") {
+  if (args.length !== 1 || args[0] !== uuidBackfillOption)
+    throw new Error(
+      `Deployment workflows must support ${uuidBackfillOption}. Start a new deployment from main with the same release tag.`,
+    );
   configureWorker(directory, settings);
   console.log(configuredDatabase());
 } else if (command === "deploy" && tag && isReleaseTag(tag)) {

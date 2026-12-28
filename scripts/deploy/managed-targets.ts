@@ -39,6 +39,10 @@ export function deploymentTarget(name: string) {
   const { bootstrap, ...identity } = identities[name];
   if (typeof bootstrap !== "boolean")
     throw new Error("Invalid deployment bootstrap policy");
+  if (Object.hasOwn(identity, "creditsDescription"))
+    throw new Error(
+      `Set creditsDescription in deployments/${name}.json instead of the managed registry`,
+    );
   workerSettings(identity);
   return {
     worker: identity.worker,
