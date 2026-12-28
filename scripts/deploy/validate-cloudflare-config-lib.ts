@@ -8,6 +8,7 @@ import {
 import { managedWorker, type Environment } from "./managed-config.ts";
 import { deploymentTarget, targetNames } from "./managed-targets.ts";
 import {
+  defaultWorkerName,
   developmentEnvironment,
   developmentTarget,
   hostedAuthMode,
@@ -156,7 +157,7 @@ export function validateCloudflareConfig(
   ]);
   const databaseIds = new Set([local.id.toLowerCase()]);
 
-  const workers = new Set([localWorker.name]);
+  const workers = new Set([defaultWorkerName, localWorker.name]);
   const domains = new Set<string>();
   for (const target of targetNames) {
     const expected = deploymentTarget(target);

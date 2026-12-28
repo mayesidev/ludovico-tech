@@ -14,6 +14,7 @@ import example from "../../docs/target.example.json" with { type: "json" };
 import { portableWorker } from "../../test/deployment-workers";
 import { configFile } from "./deploy-worker";
 import { isValidEnvironmentName } from "./managed-targets";
+import { defaultWorkerName, developmentTarget } from "./worker-defaults";
 
 it("allows 1 to 63 characters in an environment name starting with a lowercase letter", () => {
   expect(isValidEnvironmentName("a")).toBe(true);
@@ -61,6 +62,20 @@ it.each(["2026-festival", "a".repeat(64), "development", "managed", "list"])(
     const result = listTargets(workspace.path);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("Invalid managed deployment names");
+    expect(result.stdout).toBe("");
+  },
+);
+
+it.each([defaultWorkerName, developmentTarget.worker])(
+  "rejects a managed target that reuses the reserved Worker name %s",
+  (name) => {
+    using workspace = mkdtempDisposableSync(join(tmpdir(), "managed-target-"));
+    const entry = { ...identity, worker: name };
+    const target = registerTarget(workspace.path, "cinema", entry);
+    writeFileSync(target, JSON.stringify(entry));
+    const result = listTargets(workspace.path);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("distinct Workers and domains");
     expect(result.stdout).toBe("");
   },
 );
