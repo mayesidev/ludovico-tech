@@ -10,6 +10,7 @@ import {
   assertD1OperatorWrite,
   cfOperatorBin,
   configuredD1Database,
+  D1ConfigurationError,
   d1OperatorArguments,
   d1OperatorScript,
   parseD1OperatorQuery,
@@ -20,7 +21,7 @@ import {
 } from "./collection-name-backfill";
 
 const usage =
-  "Usage: pnpm backfill:collection-names -- --environment <configured-environment> --database <exact-name> [--persist-to <local-directory>] --execute";
+  "Usage: pnpm backfill:collection-names -- --environment <configured-environment> --database <D1-UUID> [--persist-to <local-directory>] --execute";
 // Reads contain at most 1,000 rows, including names that expand during NFKD.
 export const COLLECTION_BACKFILL_MAX_BUFFER = 32 * 1024 * 1024;
 interface Options {
@@ -34,9 +35,9 @@ type CommandRunner = (
 ) => Promise<string>;
 
 const validateTarget = (options: Options) => {
-  const database = configuredD1Database(options.environment);
+  const database = configuredD1Database(options.environment, options.database);
   if (
-    database?.name !== options.database ||
+    !database ||
     (database.local ? !options.persistTo : options.persistTo !== null)
   )
     throw new CollectionNameBackfillError(
@@ -75,7 +76,8 @@ export const parseCollectionBackfillArguments = (
     const options = { environment, database, persistTo };
     validateTarget(options);
     return options;
-  } catch {
+  } catch (error) {
+    if (error instanceof D1ConfigurationError) throw error;
     throw new CollectionNameBackfillError(usage);
   }
 };
@@ -193,11 +195,14 @@ if (
     );
   };
   main().catch((error: unknown) => {
-    console.error(
-      error instanceof CollectionNameBackfillError
-        ? error.message
-        : "Collection name backfill failed; keep maintenance enabled",
-    );
+    if (error instanceof D1ConfigurationError)
+      console.error(error.operatorMessage);
+    else if (error instanceof CollectionNameBackfillError)
+      console.error(error.message);
+    else
+      console.error(
+        "Collection name backfill failed; keep maintenance enabled",
+      );
     process.exitCode = 1;
   });
 }

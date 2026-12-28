@@ -1,7 +1,13 @@
-import { isDeploymentTarget } from "./managed-config";
-import { validateCloudflareConfig } from "./validate-cloudflare-config-lib";
+import {
+  isDeploymentTarget,
+  listTargetsOption,
+  targetNames,
+} from "./managed-targets.ts";
+import { validateCloudflareConfig } from "./validate-cloudflare-config-lib.ts";
 
-for (const argument of process.argv.slice(2)) {
+const args = process.argv.slice(2);
+const list = args.length === 1 && args[0] === `--${listTargetsOption}`;
+for (const argument of list ? [] : args) {
   const target = argument.startsWith("--") ? argument.slice(2) : "";
   if (!isDeploymentTarget(target)) {
     throw new Error(`Unknown deployment target ${argument}`);
@@ -10,4 +16,8 @@ for (const argument of process.argv.slice(2)) {
 
 validateCloudflareConfig();
 
-console.log("Cloudflare Worker and D1 environment configuration is isolated");
+console.log(
+  list
+    ? targetNames.join("\n")
+    : "Cloudflare Worker and D1 environment configuration is isolated",
+);

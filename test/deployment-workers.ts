@@ -1,7 +1,13 @@
-import {
-  managedTargets,
-  type DeploymentTarget,
-} from "../scripts/deploy/managed-config";
+import deploymentWorkers from "../deployments/managed.json" with { type: "json" };
+import { targetNames } from "../scripts/deploy/managed-targets";
+
+export { deploymentWorkers };
+
+export const hostedTargets = targetNames.map((target) => ({
+  target,
+  ...deploymentWorkers[target],
+  baseUrl: `https://${deploymentWorkers[target].domain}`,
+}));
 
 export const portableWorker = () => ({
   name: "ludovico-tech",
@@ -19,18 +25,3 @@ export const portableWorker = () => ({
     modules: { "additional.wasm": "compiled-wasm" },
   },
 });
-
-const hostedWorker = (target: DeploymentTarget) => {
-  const { worker, databaseId, domain } = managedTargets[target];
-  return {
-    name: worker,
-    databaseId,
-    domain,
-  };
-};
-
-export const deploymentWorkers = {
-  staging: hostedWorker("staging"),
-  production: hostedWorker("production"),
-  "production-family-bonding": hostedWorker("production-family-bonding"),
-};
