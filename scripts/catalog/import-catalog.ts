@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { COLLECTION_LIMIT_MESSAGE } from "../../src/shared/collection-limits";
+import { D1ConfigurationError } from "../d1/d1-operator";
 import { buildCatalogImportPlan, parseCatalogCsv } from "./catalog-import-lib";
 import {
   executeCatalogImport,
@@ -62,6 +63,13 @@ const main = async () => {
 };
 
 main().catch((error: unknown) => {
-  console.error(error instanceof ImportOperatorError ? error.message : usage);
-  process.exitCode = error instanceof ImportOperatorError ? 1 : 2;
+  if (error instanceof D1ConfigurationError)
+    console.error(error.operatorMessage);
+  else if (error instanceof ImportOperatorError) console.error(error.message);
+  else {
+    console.error(usage);
+    process.exitCode = 2;
+    return;
+  }
+  process.exitCode = 1;
 });

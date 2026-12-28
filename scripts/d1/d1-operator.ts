@@ -5,11 +5,29 @@ import { z } from "zod";
 import { validateCloudflareConfig } from "../deploy/validate-cloudflare-config-lib.ts";
 import { developmentTarget } from "../deploy/worker-defaults.ts";
 
+export class D1ConfigurationError extends Error {
+  readonly operatorMessage =
+    "Target configuration validation failed. Run pnpm config:check for details.";
+}
+
+function validatedDatabases() {
+  try {
+    return validateCloudflareConfig();
+  } catch (cause) {
+    throw new D1ConfigurationError(
+      cause instanceof Error
+        ? cause.message
+        : "Target configuration validation failed",
+      { cause },
+    );
+  }
+}
+
 export const configuredD1Database = (
   environment: string,
   confirmedId: string,
 ) => {
-  const database = validateCloudflareConfig().get(environment);
+  const database = validatedDatabases().get(environment);
   if (database?.id !== confirmedId) return undefined;
   const deploymentId = process.env.DEPLOYMENT_DATABASE_ID;
   if (deploymentId !== undefined && deploymentId !== database.id) {
