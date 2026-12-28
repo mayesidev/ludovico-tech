@@ -1,4 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
+import type { MovieDetail } from "../src/client/api";
 import { creditsDescription } from "./credits";
 import { expect, test } from "./fixtures";
 
@@ -16,14 +17,34 @@ async function seedMovie(
     data: { title, ...fields },
   });
   await expect(created).toBeOK();
+  const { movie } = (await created.json()) as { movie: MovieDetail };
   if (score !== undefined) {
-    const { movie } = (await created.json()) as { movie: { id: string } };
     await expect(
       await request.post(`/api/movies/${movie.id}/rate`, {
         data: { score, phrase: "tickets" },
       }),
     ).toBeOK();
   }
+  return movie;
+}
+
+async function seedCollection(request: APIRequestContext) {
+  const collectionName = "Browser Saga";
+  const first = await seedMovie(request, "Browser Chapter One", {
+    collectionName,
+  });
+  const second = await seedMovie(request, "Browser Chapter Two", {
+    collectionName,
+  });
+  return { collectionName, first, second };
+}
+
+async function rateMovie(page: Page, score: string, phrase: string) {
+  await page.getByRole("slider", { name: "Rating" }).fill(score);
+  await page
+    .getByRole("textbox", { name: "Custom rating phrase (required)" })
+    .fill(phrase);
+  await page.getByRole("button", { name: "Rate It", exact: true }).click();
 }
 
 async function rollMovie(
@@ -152,11 +173,7 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(
       page.getByRole("button", { name: "Rate It", exact: true }),
     ).toBeInViewport({ ratio: 1 });
-    await page.getByRole("slider", { name: "Rating" }).fill("4.5");
-    await page
-      .getByRole("textbox", { name: "Custom rating phrase (required)" })
-      .fill("movie tickets");
-    await page.getByRole("button", { name: "Rate It", exact: true }).click();
+    await rateMovie(page, "4.5", "movie tickets");
 
     const watchedMovie = page
       .getByRole("region", { name: "Previously Shown" })
@@ -173,13 +190,10 @@ test.describe("Ludovico Tech browser workflows", () => {
     await expect(page).toHaveURL(/\/$/);
   });
 
-  test("orders and continues a collection, then rerolls with reduced motion", async ({
-    browserName,
+  test("adds a movie to an existing collection selected from suggestions", async ({
     page,
     request,
   }) => {
-    test.slow(browserName === "webkit");
-
     const collectionName = "Browser Saga";
     await seedMovie(request, "Browser Chapter One", { collectionName });
     await page.goto("/");
@@ -194,49 +208,74 @@ test.describe("Ludovico Tech browser workflows", () => {
     await page.getByRole("option", { name: collectionName }).click();
     await expect(collection).toHaveValue(collectionName);
     await page.getByRole("button", { name: "Add Movie", exact: true }).click();
-    await expect(
-      page.getByRole("link", { name: collectionName }),
-    ).toBeVisible();
-    await seedMovie(request, "Browser Chapter Three", { collectionName });
-    await page.getByRole("link", { name: "Now Showing" }).click();
+    await page.getByRole("link", { name: collectionName }).click();
+    const members = page.getByRole("region", { name: "Collection Order" });
+    await expect(members.getByRole("link")).toHaveText([
+      "Browser Chapter One",
+      "Browser Chapter Two",
+    ]);
+  });
 
-    await rollMovie(page, "Browser Chapter One");
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Browser Chapter One" }),
-    ).toBeVisible();
+  test("saving a new collection order updates Now Showing and survives reload", async ({
+    page,
+    request,
+  }) => {
+    const { collectionName, first, second } = await seedCollection(request);
+    await expect(await request.post("/api/roll")).toBeOK();
+    await page.goto("/");
+    const title = page.getByRole("heading", { level: 1 });
+    await expect(title).toHaveText(first.title);
     await page.getByRole("link", { name: collectionName }).click();
     await expect(page).toHaveURL(/\/collections\//);
-    await page.reload();
-    await page
-      .getByRole("button", { name: "Move Browser Chapter Two Up" })
-      .click();
+    await page.getByRole("button", { name: `Move ${second.title} Up` }).click();
     await page.getByRole("button", { name: "Save Order" }).click();
     await expect(page.getByRole("status")).toHaveText("Order saved.");
+
+    await page.reload();
+    const members = page.getByRole("region", { name: "Collection Order" });
+    await expect(members.getByRole("link")).toHaveText([
+      second.title,
+      first.title,
+    ]);
     await page.getByRole("link", { name: "Return to Now Showing" }).click();
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Browser Chapter Two" }),
-    ).toBeVisible();
+    await expect(title).toHaveText(second.title);
+  });
 
-    await page.getByRole("slider", { name: "Rating" }).fill("4");
-    await page
-      .getByRole("textbox", { name: "Custom rating phrase (required)" })
-      .fill("The second one goes first");
-    await page.getByRole("button", { name: "Rate It" }).click();
+  test("Continue Collection follows the saved order after rating a movie", async ({
+    page,
+    request,
+  }) => {
+    const { collectionName, first, second } = await seedCollection(request);
+    const third = await seedMovie(request, "Browser Chapter Three", {
+      collectionName,
+    });
+    await expect(
+      await request.post(`/api/collections/${first.collection_id}/order`, {
+        data: { movieIds: [first.id, third.id, second.id] },
+      }),
+    ).toBeOK();
+    await expect(await request.post("/api/roll")).toBeOK();
+    await page.goto("/");
+    const title = page.getByRole("heading", { level: 1 });
+    await expect(title).toHaveText(first.title);
+    await rateMovie(page, "4", "On to the next chapter");
     await page.getByRole("button", { name: "Continue Collection" }).click();
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Browser Chapter One" }),
-    ).toBeVisible();
+    await expect(title).toHaveText(third.title);
+  });
 
-    await page.getByRole("slider", { name: "Rating" }).fill("3.5");
-    await page
-      .getByRole("textbox", { name: "Custom rating phrase (required)" })
-      .fill("Back to chapter one");
-    await page.getByRole("button", { name: "Rate It" }).click();
+  test("rerolls after a rating without animating the reveal when motion is reduced", async ({
+    page,
+    request,
+  }) => {
+    const { first, second } = await seedCollection(request);
+    await expect(await request.post("/api/roll")).toBeOK();
+    await page.goto("/");
+    const title = page.getByRole("heading", { level: 1 });
+    await expect(title).toHaveText(first.title);
+    await rateMovie(page, "3.5", "Back to chapter one");
 
-    await rollMovie(page, "Browser Chapter Three", { reducedMotion: true });
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Browser Chapter Three" }),
-    ).toBeVisible();
+    await rollMovie(page, second.title, { reducedMotion: true });
+    await expect(title).toHaveText(second.title);
   });
 
   test("edits a movie and collection from its details page", async ({
