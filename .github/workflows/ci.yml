@@ -211,7 +211,7 @@ jobs:
   browser:
     needs: paths
     if: needs.paths.outputs.full == 'true'
-    runs-on: ${{ matrix.browser == 'webkit' && 'xcode-27' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.browser == 'webkit' && 'macos-26-intel' || 'ubuntu-latest' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
