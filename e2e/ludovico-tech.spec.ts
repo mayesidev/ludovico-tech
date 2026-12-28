@@ -174,9 +174,12 @@ test.describe("Ludovico Tech browser workflows", () => {
   });
 
   test("orders and continues a collection, then rerolls with reduced motion", async ({
+    browserName,
     page,
     request,
   }) => {
+    test.slow(browserName === "webkit");
+
     const collectionName = "Browser Saga";
     await seedMovie(request, "Browser Chapter One", { collectionName });
     await page.goto("/");
