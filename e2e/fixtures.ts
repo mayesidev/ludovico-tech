@@ -60,6 +60,7 @@ export const test = base.extend<
         });
         const server = await createServer({
           mode: "dev",
+          experimental: { bundledDev: true },
           cacheDir: join(workerDirectory, "vite-cache"),
           logLevel: "error",
           server: { host: "127.0.0.1", port: 0, ws: false },

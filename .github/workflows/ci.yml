@@ -211,7 +211,7 @@ jobs:
   browser:
     needs: paths
     if: needs.paths.outputs.full == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.browser == 'webkit' && 'macos-26-intel' || 'ubuntu-latest' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -239,7 +239,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Install Playwright browser
-        run: pnpm exec playwright install --with-deps --only-shell "$PLAYWRIGHT_PROJECT"
+        run: pnpm exec playwright install --only-shell "$PLAYWRIGHT_PROJECT"
 
       - name: Run browser end-to-end tests
         id: browser-tests
