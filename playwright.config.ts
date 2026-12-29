@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
+  globalSetup: "./e2e/setup.ts",
   testDir: "./e2e",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
@@ -14,11 +15,6 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
-    {
-      name: "webkit",
-      // Concurrent WebKit startups on macOS CI can consume most of a test's timeout.
-      workers: process.env.CI ? 1 : undefined,
-      use: { ...devices["Desktop Safari"] },
-    },
+    { name: "webkit", use: { ...devices["Desktop Safari"] } },
   ],
 });

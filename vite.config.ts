@@ -4,10 +4,10 @@ import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { bindings } from "cf/config";
 import { defineConfig } from "vite";
-import { creditsDescription } from "./e2e/credits";
+import { creditsDescription } from "./e2e/credits.ts";
 
 export default defineConfig(() => {
-  const e2eStateDirectory = process.env.E2E_STATE_DIR;
+  const e2eBuild = process.env.E2E_BUILD_DIR;
 
   return {
     plugins: [
@@ -18,7 +18,7 @@ export default defineConfig(() => {
       }),
       tailwindcss(),
       cloudflare({
-        config: e2eStateDirectory
+        config: e2eBuild
           ? (config) => {
               if (!config.worker)
                 throw new Error("Missing E2E Worker configuration");
@@ -37,8 +37,8 @@ export default defineConfig(() => {
               };
             }
           : undefined,
-        inspectorPort: e2eStateDirectory || process.env.CI ? false : undefined,
-        persistState: e2eStateDirectory ? { path: e2eStateDirectory } : true,
+        inspectorPort: e2eBuild || process.env.CI ? false : undefined,
+        persistState: true,
         remoteBindings: false,
         types: { includeRuntime: false },
       }),
