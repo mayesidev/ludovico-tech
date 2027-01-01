@@ -928,9 +928,10 @@ describe("IMDb references", () => {
     expect((await create("Reused IMDb Movie", "TT0117509")).status).toBe(201);
   });
 
-  it("rejects non-IMDb hosts and non-title paths", async () => {
+  it("rejects blank IMDb references, non-IMDb hosts and non-title paths", async () => {
     const session = await authenticated();
     for (const imdbId of [
+      "   ",
       "https://example.com/title/tt0117509/",
       "https://www.imdb.com/name/tt0117509/",
     ]) {

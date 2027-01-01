@@ -4,18 +4,8 @@ import { parseImdbId } from "../shared/imdb";
 
 const imdbId = z
   .string()
-  .trim()
-  .transform((value, context) => {
-    const parsed = parseImdbId(value);
-    if (parsed === null || parsed === undefined) {
-      context.addIssue({
-        code: "custom",
-        message: "Use an IMDb ID or IMDb title URL",
-      });
-      return z.NEVER;
-    }
-    return parsed;
-  })
+  .transform(parseImdbId)
+  .refine((id) => typeof id === "string", "Use an IMDb ID or IMDb title URL")
   .optional()
   .nullable();
 
