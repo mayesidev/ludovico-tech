@@ -249,7 +249,7 @@ function FeatureActions({
     );
   }
   if (movieId && !isWatched) {
-    return <RatingForm busy={busy} movieId={movieId} run={run} />;
+    return <RatingForm key={movieId} busy={busy} movieId={movieId} run={run} />;
   }
 
   const canContinue =

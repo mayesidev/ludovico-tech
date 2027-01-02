@@ -603,6 +603,54 @@ describe("active route responses", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("clears a shared rating draft when a conflict reveals a different movie", async () => {
+    arrange(authenticated);
+    window.history.replaceState(null, "", "/");
+    const ready = {
+      ...currentNowShowing,
+      status: "ready" as const,
+      rating_score: null,
+      rating_phrase: null,
+      watched_at: null,
+    };
+    const home = {
+      hasNextCollectionMovie: false,
+      posterReelMovies: [],
+      watchedMovies: [],
+    };
+    vi.mocked(api.home)
+      .mockResolvedValueOnce({ ...home, nowShowing: ready })
+      .mockResolvedValue({
+        ...home,
+        nowShowing: { ...ready, movie_id: "next-id", title: "Next Movie" },
+      });
+    const submit = vi
+      .spyOn(api, "rate")
+      .mockRejectedValue(
+        new ApiError("The shared rating is already final", 409),
+      );
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByText("Rating", { exact: true }));
+    await user.keyboard("{ArrowRight}");
+    const name = "Custom rating phrase (required)";
+    await user.type(screen.getByRole("textbox", { name }), "First movie");
+    await user.click(screen.getByRole("button", { name: "Rate It" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Next Movie" }),
+    ).toBeVisible();
+    expect(screen.getByRole("slider", { name: "Rating" })).toHaveValue("2.5");
+    expect(screen.getByRole("textbox", { name })).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Rate It" }));
+    expect(submit).toHaveBeenCalledExactlyOnceWith(
+      "current-id",
+      3,
+      "First movie",
+    );
+  });
+
   it("shows the saved personal rating after a conflict and hides attributed ratings on sign-out", async () => {
     arrange(authenticated);
     const watched = {
