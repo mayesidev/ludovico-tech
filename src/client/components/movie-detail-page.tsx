@@ -7,14 +7,17 @@ import {
   formatRating,
   formatRuntime,
 } from "../lib/utils";
-import type { ReturnTarget } from "../types";
+import type { ReturnTarget, RunAction } from "../types";
 import { AppLink } from "./app-link";
 import { AuditDetails } from "./audit-details";
 import { Poster } from "./poster";
+import { RatingForm } from "./rating-form";
 import { Button } from "./ui/button";
 import { Link } from "./ui/link";
 
 interface MovieDetailPageProps {
+  busy?: boolean;
+  run?: RunAction;
   canMutate?: boolean;
   movie: MovieDetail | null;
   onDelete?: (movie: Movie) => void;
@@ -24,6 +27,8 @@ interface MovieDetailPageProps {
 }
 
 export function MovieDetailPage({
+  busy = false,
+  run,
   canMutate = false,
   movie,
   onDelete,
@@ -101,6 +106,59 @@ export function MovieDetailPage({
               </div>
             )}
           </div>
+
+          {canMutate &&
+            movie.rating_score !== null &&
+            movie.personalRatings && (
+              <section
+                aria-labelledby="personal-ratings"
+                className="border-b border-border-subtle py-5"
+              >
+                <h2
+                  id="personal-ratings"
+                  className="font-heading text-2xl font-medium text-ivory"
+                >
+                  Personal ratings
+                </h2>
+                {movie.personalRatings.length > 0 && (
+                  <ul className="mt-2 divide-y divide-border-subtle">
+                    {movie.personalRatings.map((rating) => (
+                      <li
+                        key={rating.id}
+                        className="flex flex-wrap justify-between gap-x-5 gap-y-1 py-2 wrap-anywhere"
+                      >
+                        <span className="text-text-secondary">
+                          {rating.by}
+                          {rating.mine && " (you)"}
+                        </span>
+                        <span className="font-semibold text-highlight-soft">
+                          {formatRating(
+                            rating.score,
+                            rating.phrase ?? movie.rating_phrase,
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {run &&
+                  !movie.personalRatings.some((rating) => rating.mine) && (
+                    <>
+                      <p className="mt-2 text-sm text-billing">
+                        Your rating is final. Leave the phrase blank to use the
+                        shared phrase.
+                      </p>
+                      <RatingForm
+                        key={movie.id}
+                        busy={busy}
+                        movieId={movie.id}
+                        personal
+                        run={run}
+                      />
+                    </>
+                  )}
+              </section>
+            )}
 
           <MovieMetadata
             movie={movie}

@@ -236,6 +236,34 @@ describe("movie library", () => {
     );
   });
 
+  it("keeps My Rating separate from shared scores and hides it after sign-out", async () => {
+    const page = response();
+    page.movies = [
+      { ...movies[1], my_rating_score: 0, my_rating_phrase: "Personal" },
+      {
+        ...movies[1],
+        id: "other",
+        title: "Other Movie",
+        my_rating_score: null,
+      },
+    ];
+    vi.spyOn(api, "library").mockResolvedValue(page);
+    const props = { onEdit: vi.fn(), onNavigate: vi.fn(), reloadToken: 0 };
+    const { rerender } = render(<LibraryPage {...props} canMutate />);
+    expect(await screen.findByText("0 Personal")).toBeVisible();
+    const headers = screen.getAllByRole("columnheader");
+    const column = headers.indexOf(
+      screen.getByRole("columnheader", { name: "My Rating" }),
+    );
+    const other = screen.getByRole("row", { name: /Other Movie/ });
+    expect(within(other).getAllByRole("cell")[column]).toBeEmptyDOMElement();
+    rerender(<LibraryPage {...props} canMutate={false} />);
+    expect(screen.queryByText("0 Personal")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("columnheader", { name: "My Rating" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("keeps zero ratings visible and sends edits for the selected row", async () => {
     const zeroRatedMovie = {
       ...movies[1],

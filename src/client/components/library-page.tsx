@@ -177,11 +177,12 @@ export function LibraryPage({
       <Card aria-busy={refreshing} className="overflow-hidden">
         <Table>
           <colgroup>
-            <col className="w-[220px]" />
-            <col className="w-[150px]" />
+            <col className="w-1/5" />
+            <col />
             <col className="w-[110px]" />
             <col className="w-[130px]" />
-            <col className="w-[150px]" />
+            <col />
+            {canMutate && <col />}
             <col className="w-[170px]" />
             {canMutate && <col className="w-[120px]" />}
           </colgroup>
@@ -192,6 +193,7 @@ export function LibraryPage({
               {sortHeader("Release", "releaseDate")}
               {sortHeader("Date Added", "addedAt")}
               {sortHeader("Rating", "rating")}
+              {canMutate && <TableHead divided>My Rating</TableHead>}
               <TableHead divided>Links</TableHead>
               {canMutate && <TableHead>Actions</TableHead>}
             </TableRow>
@@ -235,6 +237,21 @@ export function LibraryPage({
                       </span>
                     ) : null}
                   </TableCell>
+                  {canMutate && (
+                    <TableCell variant="wrap" data-column="my-rating">
+                      {movie.my_rating_score != null && (
+                        <>
+                          <span className="hidden">My Rating </span>
+                          <span className="text-highlight-soft">
+                            {formatRating(
+                              movie.my_rating_score,
+                              movie.my_rating_phrase ?? movie.rating_phrase,
+                            )}
+                          </span>
+                        </>
+                      )}
+                    </TableCell>
+                  )}
                   <TableCell data-column="links">
                     <MovieLinks movie={movie} />
                   </TableCell>
@@ -255,7 +272,7 @@ export function LibraryPage({
             })}
             {!refreshing && movies.length === 0 && (
               <TableRow>
-                <TableCell variant="empty" colSpan={canMutate ? 7 : 6}>
+                <TableCell variant="empty" colSpan={canMutate ? 8 : 6}>
                   No movies match this search.
                 </TableCell>
               </TableRow>

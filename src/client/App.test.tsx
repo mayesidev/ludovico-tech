@@ -603,6 +603,62 @@ describe("active route responses", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("shows the saved personal rating after a conflict and hides attributed ratings on sign-out", async () => {
+    arrange(authenticated);
+    const watched = {
+      ...movieDetail,
+      rating_score: 0,
+      rating_phrase: "Shared",
+      personalRatings: [
+        { id: 1, by: "Alex", score: 4, phrase: "Tickets", mine: false },
+      ],
+    };
+    vi.mocked(api.movie)
+      .mockResolvedValueOnce({ movie: watched })
+      .mockResolvedValue({
+        movie: {
+          ...watched,
+          personalRatings: [
+            ...watched.personalRatings,
+            { id: 2, by: "Invited User", score: 0, phrase: null, mine: true },
+          ],
+        },
+      });
+    const submit = vi
+      .spyOn(api, "ratePersonally")
+      .mockRejectedValue(
+        new ApiError("Your personal rating is already final", 409),
+      );
+    vi.spyOn(api, "logout").mockResolvedValue({ ok: true });
+    window.history.replaceState(null, "", "/movies/movie-id");
+    const user = userEvent.setup();
+    render(<App />);
+    const ratings = await screen.findByRole("region", {
+      name: "Personal ratings",
+    });
+    expect(within(ratings).getByText("4 Tickets")).toBeVisible();
+    const input = within(ratings).getByRole("textbox", {
+      name: "Custom rating phrase (optional)",
+    });
+    expect(input).toHaveAttribute("maxlength", "120");
+    await user.type(input, "  Popcorn  ");
+    await user.click(
+      within(ratings).getByRole("button", { name: "Save My Rating" }),
+    );
+    expect(submit).toHaveBeenCalledWith(movie.id, 2.5, "Popcorn");
+    expect(
+      await screen.findByText("Your personal rating is already final"),
+    ).toBeVisible();
+    expect(within(ratings).getByText("0 Shared")).toBeVisible();
+    expect(within(ratings).queryByRole("slider")).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Sign Out Invited User" }),
+    );
+    expect(ratings).not.toBeInTheDocument();
+    expect(screen.getByText("0 Shared")).toBeVisible();
+  });
+
   it("clears a current movie error when a mutation refresh confirms it is missing", async () => {
     arrange(authenticated);
     const rating =

@@ -101,7 +101,7 @@ export const movieFrom = `
   LEFT JOIN ratings ON ratings.movie_id = movies.id
 `;
 
-export const movieSelect = `
+const movieColumns = `
   SELECT movies.id, movies.title, movies.added_at,
     movie_tmdb_data.release_date,
     movie_tmdb_data.poster_path,
@@ -116,7 +116,17 @@ export const movieSelect = `
     collection_memberships.collection_id, collection_memberships.position AS collection_position,
     ratings.score AS rating_score, ratings.phrase AS rating_phrase,
     ratings.watched_at
+`;
+
+export const movieSelect = `${movieColumns} ${movieFrom}`;
+
+export const memberLibrarySelect = `
+  ${movieColumns},
+    personal_ratings.score AS my_rating_score,
+    personal_ratings.phrase AS my_rating_phrase
   ${movieFrom}
+  LEFT JOIN personal_ratings ON personal_ratings.movie_id = movies.id
+    AND personal_ratings.user_id = ?
 `;
 
 export const getMovie = async (env: AppEnv["Bindings"], id: string) =>
@@ -225,10 +235,44 @@ const getMovieAudit = async (env: AppEnv["Bindings"], id: string) => {
   };
 };
 
+const getPersonalRatings = async (
+  env: AppEnv["Bindings"],
+  movieId: string,
+  userId: string,
+) => {
+  const { results } = await env.DB.prepare(
+    `SELECT personal_ratings.id, personal_ratings.score, personal_ratings.phrase,
+            personal_ratings.user_id, users.display_name
+     FROM personal_ratings
+     LEFT JOIN users ON users.id = personal_ratings.user_id
+     WHERE personal_ratings.movie_id = ?
+     ORDER BY personal_ratings.id`,
+  )
+    .bind(movieId)
+    .all<{
+      id: number;
+      score: number;
+      phrase: string | null;
+      user_id: string;
+      display_name: string | null;
+    }>();
+
+  return results.map(({ user_id, display_name, ...rating }) => ({
+    ...rating,
+    mine: user_id === userId,
+    // OAuth may have used the email address as the display name.
+    by: attributionDisplayName(
+      user_id,
+      display_name?.includes("@") ? null : display_name,
+      null,
+    ),
+  }));
+};
+
 export const getMovieDetail = async (
   env: AppEnv["Bindings"],
   id: string,
-  includeAudit = false,
+  userId?: string,
 ) => {
   const movie = await getMovie(env, id);
   if (!movie) {
@@ -237,7 +281,10 @@ export const getMovieDetail = async (
   return {
     ...movie,
     ...(await getMovieCredits(env, id)),
-    ...(includeAudit ? { audit: await getMovieAudit(env, id) } : {}),
+    ...(userId ? { audit: await getMovieAudit(env, id) } : {}),
+    ...(userId && movie.rating_score !== null
+      ? { personalRatings: await getPersonalRatings(env, id, userId) }
+      : {}),
   };
 };
 

@@ -1,5 +1,5 @@
 import { ArrowDown, LoaderCircle, RotateCw } from "lucide-react";
-import { useId, useState, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import { api, type HomeMovie, type NowShowing } from "../api";
 import {
   cn,
@@ -12,12 +12,10 @@ import type { Navigate, RunAction } from "../types";
 import { AppLink } from "./app-link";
 import { AuditDetails } from "./audit-details";
 import { Poster } from "./poster";
-import { RatingSlider } from "./rating-slider";
+import { RatingForm } from "./rating-form";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
-import { Input } from "./ui/input";
-import { Label } from "./ui/label";
 
 interface HomePageProps {
   nowShowing: NowShowing | null;
@@ -311,74 +309,6 @@ function FeatureAudit({ audit }: { audit: NonNullable<NowShowing["audit"]> }) {
           : []),
       ]}
     />
-  );
-}
-
-function RatingForm({
-  busy,
-  movieId,
-  run,
-}: {
-  busy: boolean;
-  movieId: string;
-  run: RunAction;
-}) {
-  const [score, setScore] = useState(2.5);
-  const [phrase, setPhrase] = useState("");
-  const [attempted, setAttempted] = useState(false);
-  const phraseId = useId();
-  const phraseErrorId = useId();
-  const phraseMissing = attempted && !phrase.trim();
-
-  return (
-    <form
-      className="rating-surface mt-5 grid w-full border sm:mt-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        setAttempted(true);
-        if (!phrase.trim()) return;
-        void run(
-          () => api.rate(movieId, score, phrase.trim()),
-          () => {
-            setAttempted(false);
-            setScore(2.5);
-            setPhrase("");
-          },
-        );
-      }}
-    >
-      <div className="px-5 pt-4 pb-2 lg:pb-4">
-        <RatingSlider disabled={busy} onChange={setScore} value={score} />
-      </div>
-      <div className="flex min-w-0 flex-col justify-center px-5 pb-4 lg:pt-4 lg:pl-0">
-        <Label className="sr-only" htmlFor={phraseId}>
-          Custom rating phrase (required)
-        </Label>
-        <Input
-          aria-describedby={phraseMissing ? phraseErrorId : undefined}
-          aria-invalid={phraseMissing}
-          id={phraseId}
-          value={phrase}
-          onChange={(event) => setPhrase(event.target.value)}
-          placeholder="whats?"
-          maxLength={120}
-          required
-        />
-        {phraseMissing && (
-          <p
-            className="mt-2 text-sm text-danger"
-            id={phraseErrorId}
-            role="alert"
-          >
-            Add the custom rating phrase.
-          </p>
-        )}
-      </div>
-      <Button variant="rating" type="submit" disabled={busy}>
-        Rate It
-      </Button>
-    </form>
   );
 }
 

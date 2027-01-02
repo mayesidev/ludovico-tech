@@ -12,6 +12,7 @@ import {
   getPosterReelMovies,
   getWatchedHistory,
   hasRemainingCollectionMovie,
+  memberLibrarySelect,
   movieSelect,
 } from "../db";
 import type { AppEnv } from "../env";
@@ -22,6 +23,7 @@ import {
   libraryQueryInput,
   movieEditInput,
   movieInput,
+  personalRatingInput,
   ratingInput,
 } from "../schemas";
 import { literalSubstringSearch, sqliteSearchText } from "../sqlite-search";
@@ -205,9 +207,27 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
       ${needsRatings ? "LEFT JOIN ratings ON ratings.movie_id = movies.id" : ""}`;
     const directTitlePage =
       !input.search && input.status === "all" && input.sort === "title";
+    const user = await getAuthenticatedUser(c.env, c.req.raw);
+    if (user) {
+      c.header("Cache-Control", "private, no-store");
+    }
+    const select = user ? memberLibrarySelect : movieSelect;
+    const pageBindings = [
+      ...bindings,
+      input.pageSize,
+      (page - 1) * input.pageSize,
+    ];
+    // The member join precedes LIMIT only on the direct title page.
+    if (user) {
+      if (directTitlePage) {
+        pageBindings.unshift(user.id);
+      } else {
+        pageBindings.push(user.id);
+      }
+    }
     const result = await c.env.DB.prepare(
       directTitlePage
-        ? `${movieSelect}
+        ? `${select}
            ORDER BY movies.title COLLATE NOCASE ${direction}, movies.id ASC
            LIMIT ? OFFSET ?`
         : `WITH page AS MATERIALIZED (
@@ -217,11 +237,11 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
              ORDER BY ${nullsLast}${sortExpression} ${direction}, movies.id ASC
              LIMIT ? OFFSET ?
            )
-           ${movieSelect}
+           ${select}
            WHERE movies.id IN (SELECT id FROM page)
            ORDER BY ${nullsLast}${sortExpression} ${direction}, movies.id ASC`,
     )
-      .bind(...bindings, input.pageSize, (page - 1) * input.pageSize)
+      .bind(...pageBindings)
       .all<MovieRow>();
     return c.json({
       movies: result.results,
@@ -377,7 +397,10 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
 
   app.get("/movies/:id", async (c) => {
     const user = await getAuthenticatedUser(c.env, c.req.raw);
-    const movie = await getMovieDetail(c.env, c.req.param("id"), Boolean(user));
+    if (user) {
+      c.header("Cache-Control", "private, no-store");
+    }
+    const movie = await getMovieDetail(c.env, c.req.param("id"), user?.id);
     return movie
       ? c.json({ movie })
       : c.json({ error: "Movie not found" }, 404);
@@ -507,7 +530,7 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
       }
       throw error;
     }
-    return c.json({ movie: await getMovieDetail(c.env, id, true) }, 201);
+    return c.json({ movie: await getMovieDetail(c.env, id, user.id) }, 201);
   });
 
   app.patch("/movies/:id", zValidator("json", movieEditInput), async (c) => {
@@ -832,7 +855,7 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
       }
       throw error;
     }
-    return c.json({ movie: await getMovieDetail(c.env, movieId, true) });
+    return c.json({ movie: await getMovieDetail(c.env, movieId, user.id) });
   });
 
   app.delete("/movies/:id", async (c) => {
@@ -909,6 +932,47 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
     }
     return c.json({ deleted: true, id: movieId });
   });
+
+  app.post(
+    "/movies/:id/personal-rating",
+    zValidator("json", personalRatingInput),
+    async (c) => {
+      const user = await mutationUser(c);
+      if (!user) {
+        return c.json({ error: "Authentication required" }, 401);
+      }
+
+      const movieId = c.req.param("id");
+      const { score, phrase } = c.req.valid("json");
+      const inserted = await c.env.DB.prepare(
+        `INSERT INTO personal_ratings (movie_id, user_id, score, phrase)
+         SELECT movie_id, ?, ?, ? FROM ratings WHERE movie_id = ?
+         ON CONFLICT(movie_id, user_id) DO NOTHING`,
+      )
+        .bind(user.id, score, phrase, movieId)
+        .run();
+      if (!inserted.meta.changes) {
+        const saved = await c.env.DB.prepare(
+          "SELECT score, phrase FROM personal_ratings WHERE movie_id = ? AND user_id = ?",
+        )
+          .bind(movieId, user.id)
+          .first<{ score: number; phrase: string | null }>();
+        if (!saved) {
+          const movie = await getMovie(c.env, movieId);
+          return movie
+            ? c.json({ error: "Record the shared rating first" }, 409)
+            : c.json({ error: "Movie not found" }, 404);
+        }
+        if (saved.score !== score || saved.phrase !== phrase) {
+          return c.json(
+            { error: "Your personal rating is already final" },
+            409,
+          );
+        }
+      }
+      return c.json({ score, phrase });
+    },
+  );
 
   app.post("/movies/:id/rate", zValidator("json", ratingInput), async (c) => {
     const user = await mutationUser(c);

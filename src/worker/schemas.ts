@@ -47,13 +47,21 @@ export const movieEditInput = z
     "Provide at least one field",
   );
 
+const ratingPhrase = z.string().trim().max(120);
+
 export const ratingInput = z.object({
   score: z
     .number()
     .min(0)
     .max(5)
     .refine((value) => Number.isInteger(value * 2), "Use whole or half points"),
-  phrase: z.string().trim().min(1).max(120),
+  phrase: ratingPhrase.min(1),
+});
+
+export const personalRatingInput = ratingInput.extend({
+  phrase: ratingPhrase
+    .optional()
+    .transform((phrase) => (phrase?.length ? phrase : null)),
 });
 
 export const orderInput = z.object({

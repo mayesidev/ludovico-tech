@@ -40,7 +40,16 @@ export interface TmdbPersonReference {
   name: string;
 }
 
+export interface PersonalRating {
+  id: number;
+  by: string;
+  mine: boolean;
+  score: number;
+  phrase: string | null;
+}
+
 export type MovieDetail = Movie & {
+  personalRatings?: PersonalRating[];
   audit?: MovieAudit;
   cast: TmdbPersonReference[];
   directors: TmdbPersonReference[];
@@ -108,7 +117,10 @@ export interface LibraryQuery {
 
 export interface LibraryResponse {
   counts: { total: number; unwatched: number };
-  movies: Movie[];
+  movies: (Movie & {
+    my_rating_score?: number | null;
+    my_rating_phrase?: string | null;
+  })[];
   pagination: {
     page: number;
     pageSize: number;
@@ -330,6 +342,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ score, phrase }),
     }),
+  ratePersonally: (id: string, score: number, phrase: string) =>
+    request<{ score: number; phrase: string | null }>(
+      `/api/movies/${encodeURIComponent(id)}/personal-rating`,
+      { method: "POST", body: JSON.stringify({ score, phrase }) },
+    ),
   order: (id: string, movieIds: string[]) =>
     request<{ nowShowing: NowShowing }>(`/api/collections/${id}/order`, {
       method: "POST",

@@ -20,6 +20,12 @@ history. It uses movie and collection data from
 categorization. Anyone can browse, while allowlisted members sign in with Google to
 make changes.
 
+The first shared rating marks a movie watched. Each member can then add one
+personal rating on the movie’s details page. Both ratings are final. Personal
+ratings use the same 0–5 scale in half-point steps and default to the shared
+phrase when the member leaves theirs blank. Signed-in members can see everyone’s
+ratings on the details page and their own in the Library.
+
 ## Tech stack
 
 The app is written in TypeScript. The client uses React and Vite, and the Hono API

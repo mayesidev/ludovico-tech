@@ -89,3 +89,57 @@ describe("rating watch history", () => {
     );
   });
 });
+
+describe("personal ratings", () => {
+  const submit = (score: number, phrase?: string) =>
+    exports.default.fetch(
+      new Request(
+        "https://ludovico-tech.test/api/movies/historical/personal-rating",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ score, phrase }),
+        },
+      ),
+    );
+
+  it("requires a shared rating and applies the same score and phrase limits", async () => {
+    expect((await submit(3)).status).toBe(404);
+    await env.DB.prepare(
+      "INSERT INTO movies (id, title, added_at) VALUES ('historical', 'Movie', '2020-01-01')",
+    ).run();
+    expect((await submit(3)).status).toBe(409);
+    await rate("historical", 0, "Shared");
+    for (const score of [-0.5, 1.25, 5.5]) {
+      expect((await submit(score)).status).toBe(400);
+    }
+    expect((await submit(3, "x".repeat(121))).status).toBe(400);
+    expect((await submit(5, "x".repeat(120))).status).toBe(200);
+    expect((await submit(5, "Another phrase")).status).toBe(409);
+  });
+
+  it("accepts a single personal rating for an imported movie with no watch date", async () => {
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO movies (id, title, added_at) VALUES ('historical', 'Movie', '2020-01-01')",
+      ),
+      env.DB.prepare(
+        "INSERT INTO ratings (movie_id, score, phrase) VALUES ('historical', 0, 'Shared')",
+      ),
+    ]);
+    const before = await readRating("historical");
+    const results = await Promise.all([submit(0), submit(4.5, "  Custom ")]);
+    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    const winner = results[0].ok
+      ? { score: 0, phrase: null }
+      : { score: 4.5, phrase: "Custom" };
+    expect((await submit(winner.score, winner.phrase ?? "   ")).status).toBe(
+      200,
+    );
+    expect(
+      (await env.DB.prepare("SELECT score, phrase FROM personal_ratings").all())
+        .results,
+    ).toEqual([winner]);
+    expect(await readRating("historical")).toEqual(before);
+  });
+});
