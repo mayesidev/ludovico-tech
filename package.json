@@ -46,7 +46,7 @@
     "@babel/core": "8.1.9",
     "@cloudflare/vite-plugin": "2.2.3",
     "@cloudflare/vitest-plugin": "1.13.2",
-    "@cloudflare/workers-types": "5.20261223.1",
+    "@cloudflare/workers-types": "5.20261227.1",
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
     "@eslint/css": "2.0.1",
