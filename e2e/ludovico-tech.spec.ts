@@ -151,6 +151,28 @@ test.describe("Ludovico Tech browser workflows", () => {
     ).toBeVisible();
   });
 
+  test("saves a separate personal rating and shows it after reload and in the Library", async ({
+    page,
+    request,
+  }) => {
+    const movie = await seedMovie(request, "Encore", { score: 0 });
+    await page.goto(`/movies/${movie.id}`);
+    const personal = page.getByRole("region", { name: "Personal ratings" });
+    await personal.getByRole("slider", { name: "Rating" }).fill("3.5");
+    await personal.getByRole("button", { name: "Save My Rating" }).click();
+    await expect(personal.getByText("3.5 tickets")).toBeVisible();
+    await page.reload();
+    await expect(personal.getByText("Local developer (you)")).toBeVisible();
+    await expect(personal.getByRole("slider")).toHaveCount(0);
+    await page.getByRole("link", { name: "Return to Library" }).click();
+    const row = page.getByRole("row").filter({ hasText: "Encore" });
+    await expect(row.getByText("0 tickets")).toBeVisible();
+    await expect(row.getByText("3.5 tickets")).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(row.getByText("My Rating")).toBeVisible();
+    await expect(row.getByText("3.5 tickets")).toBeInViewport({ ratio: 1 });
+  });
+
   test("adds a movie, rolls it, and persists its rating across reloads", async ({
     page,
   }) => {

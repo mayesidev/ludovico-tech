@@ -471,6 +471,7 @@ button {
     font-size: 0.8125rem;
   }
 
+  .library [data-column="my-rating"] span,
   .library [data-column="date"] span {
     display: inline;
   }

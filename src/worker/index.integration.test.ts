@@ -922,7 +922,7 @@ describe("Ludovico Tech Worker routes", () => {
     ).not.toBeNull();
   });
 
-  it("accepts rating boundaries and updates one shared watched rating", async () => {
+  it("accepts rating boundaries and requires a shared phrase", async () => {
     const first = await request("/api/movies", {
       method: "POST",
       body: JSON.stringify({ title: "Boundary Zero" }),
@@ -937,7 +937,6 @@ describe("Ludovico Tech Worker routes", () => {
     for (const [movieId, score, phrase] of [
       [firstBody.movie.id, 0, "Zero but watched"],
       [secondBody.movie.id, 5, "Five and watched"],
-      [firstBody.movie.id, 5, "Updated shared rating"],
     ] as const) {
       const result = await request(`/api/movies/${movieId}/rate`, {
         method: "POST",
@@ -970,8 +969,8 @@ describe("Ludovico Tech Worker routes", () => {
       }>();
     expect(shared).toMatchObject({
       count: 1,
-      phrase: "Updated shared rating",
-      score: 5,
+      phrase: "Zero but watched",
+      score: 0,
       watched_at: expect.any(String) as unknown,
     });
   });

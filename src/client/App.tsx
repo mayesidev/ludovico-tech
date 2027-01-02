@@ -58,7 +58,7 @@ export default function App() {
   }, [refreshAuth]);
 
   const run = useCallback<RunAction>(
-    async (action, after) => {
+    async (action, after, options) => {
       setBusy(true);
       setError(null);
       try {
@@ -74,6 +74,14 @@ export default function App() {
           await refreshAuth();
           setError("Your session ended. Sign in again to make changes.");
         } else {
+          if (
+            options?.refreshOnConflict &&
+            cause instanceof ApiError &&
+            cause.status === 409
+          ) {
+            await refresh(false);
+            await refreshMovieDetail(false);
+          }
           setError(cause instanceof Error ? cause.message : "Action failed");
         }
       } finally {
@@ -311,6 +319,8 @@ function AppPage({
         return <LoadingState />;
       return (
         <MovieDetailPage
+          busy={busy}
+          run={run}
           canMutate={canMutate}
           movie={catalog.movieDetail}
           onDelete={(movie) => onDelete(movie, returnPaths[returnTo])}

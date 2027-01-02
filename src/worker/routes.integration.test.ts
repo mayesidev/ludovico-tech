@@ -69,9 +69,10 @@ const authenticated = async (
   overrides: Partial<AppEnv["Bindings"]> = {},
   expiresAt = future,
   lastActiveAt = new Date().toISOString(),
+  email = invitedEmail,
 ) => {
   const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?")
-    .bind(invitedEmail)
+    .bind(email)
     .first<{ id: string }>();
   const userId = existing?.id ?? crypto.randomUUID();
   const sessionId = crypto.randomUUID();
@@ -79,7 +80,7 @@ const authenticated = async (
     await env.DB.prepare(
       "INSERT INTO users (id, email, display_name, created_at) VALUES (?, ?, ?, ?)",
     )
-      .bind(userId, invitedEmail, "Invited User", past)
+      .bind(userId, email, "Invited User", past)
       .run();
   }
   await env.DB.prepare(
@@ -91,7 +92,7 @@ const authenticated = async (
     .run();
   return {
     bindings: productionEnv({
-      ALLOWED_EMAILS: invitedEmail,
+      ALLOWED_EMAILS: email,
       ...overrides,
     }),
     cookie: `ludovico_tech_session=${sessionId}`,
@@ -757,6 +758,166 @@ describe("Google authentication", () => {
 });
 
 describe("authenticated attribution", () => {
+  it("matches personal scores and phrases only in their owner's Library search", async () => {
+    const author = await authenticated();
+    const other = await authenticated(
+      {},
+      future,
+      new Date().toISOString(),
+      "other@example.test",
+    );
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO movies (id, title, added_at) VALUES ('film', 'Screening', '2026-01-01')",
+      ),
+      env.DB.prepare(
+        "INSERT INTO ratings (movie_id, score, phrase) VALUES ('film', 4, 'Shared')",
+      ),
+      env.DB.prepare(
+        `INSERT INTO personal_ratings (movie_id, user_id, score, phrase)
+         SELECT 'film', id, 3.5, 'Popcorn' FROM users WHERE email = ?`,
+      ).bind(invitedEmail),
+    ]);
+
+    for (const search of ["3.5", "popcorn"]) {
+      const path = `/api/library?search=${search}&status=watched&sort=rating`;
+      for (const viewer of [author, other, null]) {
+        const response = await request(
+          path,
+          viewer?.bindings ?? author.bindings,
+          {
+            headers: viewer ? { Cookie: viewer.cookie } : {},
+          },
+        );
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+          counts: { total: 1, unwatched: 0 },
+          movies:
+            viewer === author
+              ? [
+                  {
+                    id: "film",
+                    my_rating_score: 3.5,
+                    my_rating_phrase: "Popcorn",
+                  },
+                ]
+              : [],
+          pagination: { total: viewer === author ? 1 : 0 },
+        });
+      }
+    }
+  });
+
+  it("limits attributed ratings to members and Library scores to their owner", async () => {
+    const secondEmail = "another@example.test";
+    const first = await authenticated({
+      ALLOWED_EMAILS: [invitedEmail, secondEmail].join(","),
+    });
+    const second = await authenticated(
+      {},
+      future,
+      new Date().toISOString(),
+      secondEmail,
+    );
+    await env.DB.prepare(
+      "UPDATE users SET display_name = email WHERE email = ?",
+    )
+      .bind(secondEmail)
+      .run();
+    const fetchAs = async (cookie: string, path: string, body?: object) =>
+      request(path, first.bindings, {
+        headers: { Cookie: cookie },
+        method: body ? "POST" : "GET",
+        body: JSON.stringify(body),
+      });
+    const created = await fetchAs(first.cookie, "/api/movies", {
+      title: "Screening",
+    });
+    const { movie } = await created.json<{ movie: { id: string } }>();
+    const detail = `/api/movies/${movie.id}`;
+    const personal = `${detail}/personal-rating`;
+    await fetchAs(first.cookie, `${detail}/rate`, {
+      score: 4,
+      phrase: "Shared",
+    });
+    expect(await (await fetchAs(first.cookie, detail)).json()).toMatchObject({
+      movie: { personalRatings: [] },
+    });
+    expect((await fetchAs("", personal, { score: 1 })).status).toBe(401);
+    expect(
+      (
+        await fetchAs(first.cookie, personal, {
+          score: 0,
+          userId: "someone-else",
+        })
+      ).status,
+    ).toBe(200);
+    const retry = await fetchAs(first.cookie, personal, {
+      score: 0,
+      phrase: "   ",
+    });
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual({ score: 0, phrase: null });
+    const library = "/api/library";
+    expect(await (await fetchAs(second.cookie, library)).json()).toMatchObject({
+      movies: [{ my_rating_score: null, my_rating_phrase: null }],
+    });
+    expect(
+      (
+        await fetchAs(second.cookie, personal, {
+          score: 3.5,
+          phrase: "Private",
+        })
+      ).status,
+    ).toBe(200);
+
+    const memberDetail = await fetchAs(first.cookie, detail);
+    expect(memberDetail.headers.get("Cache-Control")).toContain("no-store");
+    const body = await memberDetail.json<{
+      movie: { personalRatings: object[] };
+    }>();
+    expect(body.movie.personalRatings).toEqual([
+      {
+        id: expect.any(Number) as unknown,
+        by: "Invited User",
+        mine: true,
+        score: 0,
+        phrase: null,
+      },
+      {
+        id: expect.any(Number) as unknown,
+        by: "Unknown user",
+        mine: false,
+        score: 3.5,
+        phrase: "Private",
+      },
+    ]);
+    expect(await (await fetchAs(first.cookie, library)).json()).toMatchObject({
+      movies: [{ rating_score: 4, my_rating_score: 0, my_rating_phrase: null }],
+    });
+    const memberLibrary = await fetchAs(
+      second.cookie,
+      library + "?search=Screening&sort=rating",
+    );
+    expect(memberLibrary.headers.get("Cache-Control")).toContain("no-store");
+    expect(await memberLibrary.json()).toMatchObject({
+      movies: [
+        { rating_score: 4, my_rating_score: 3.5, my_rating_phrase: "Private" },
+      ],
+    });
+    const guest = await (await fetchAs("", detail)).json<{ movie: object }>();
+    expect(guest.movie).not.toHaveProperty("personalRatings");
+    expect(guest.movie).toMatchObject({
+      rating_score: 4,
+      rating_phrase: "Shared",
+    });
+    const publicPage = await (
+      await fetchAs("", library)
+    ).json<{ movies: object[] }>();
+    expect(publicPage.movies[0]).not.toHaveProperty("my_rating_score");
+    expect(publicPage.movies[0]).not.toHaveProperty("my_rating_phrase");
+  });
+
   it("resolves localized attribution without exposing it publicly", async () => {
     const session = await authenticated();
     const created = await request("/api/movies", session.bindings, {
