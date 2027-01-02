@@ -918,26 +918,30 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
 
     const movieId = c.req.param("id");
     const input = c.req.valid("json");
-    const movie = await getMovie(c.env, movieId);
-    if (!movie) {
-      return c.json({ error: "Movie not found" }, 404);
-    }
-
     const timestamp = now();
     await c.env.DB.prepare(
       `INSERT INTO ratings
        (movie_id, watched_at, score, phrase, recorded_at, recorded_by)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(movie_id) DO UPDATE SET
-       score = excluded.score,
-       phrase = excluded.phrase,
-       recorded_at = excluded.recorded_at,
-       recorded_by = excluded.recorded_by`,
+       SELECT id, ?, ?, ?, ?, ? FROM movies WHERE id = ?
+       ON CONFLICT(movie_id) DO NOTHING`,
     )
-      .bind(movieId, timestamp, input.score, input.phrase, timestamp, user.id)
+      .bind(timestamp, input.score, input.phrase, timestamp, user.id, movieId)
       .run();
+    const saved = await getMovie(c.env, movieId);
+    if (!saved) {
+      return c.json({ error: "Movie not found" }, 404);
+    }
+    if (
+      saved.rating_score !== input.score ||
+      saved.rating_phrase !== input.phrase
+    ) {
+      return c.json(
+        { error: "The shared rating is already final", movie: saved },
+        409,
+      );
+    }
     return c.json({
-      movie: await getMovie(c.env, movieId),
+      movie: saved,
       nowShowing: await getNowShowingDetail(c.env, true),
     });
   });

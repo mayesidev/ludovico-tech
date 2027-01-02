@@ -2,16 +2,17 @@ import { env, exports } from "cloudflare:workers";
 import { assert, describe, expect, it } from "vitest";
 import { getWatchedHistory } from "./db";
 
-const rate = async (movieId: string, score: number, phrase: string) => {
-  const response = await exports.default.fetch(
+const rate = (movieId: string, score: number, phrase: string) =>
+  exports.default.fetch(
     new Request(`https://ludovico-tech.test/api/movies/${movieId}/rate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ score, phrase }),
     }),
   );
-  expect(response.status).toBe(200);
-  return env.DB.prepare(
+
+const readRating = (movieId: string) =>
+  env.DB.prepare(
     "SELECT watched_at, score, phrase, recorded_at, recorded_by FROM ratings WHERE movie_id = ?",
   )
     .bind(movieId)
@@ -19,14 +20,13 @@ const rate = async (movieId: string, score: number, phrase: string) => {
       watched_at: string | null;
       score: number;
       phrase: string;
-      recorded_at: string;
-      recorded_by: string;
+      recorded_at: string | null;
+      recorded_by: string | null;
     }>();
-};
 
 describe("rating watch history", () => {
   it.each([null, "2020-01-02T12:00:00.000Z"])(
-    "preserves an existing watch time of %s when correcting its rating",
+    "preserves an existing watch time of %s when a new rating conflicts",
     async (watchedAt) => {
       await env.DB.batch([
         env.DB.prepare(
@@ -40,37 +40,52 @@ describe("rating watch history", () => {
                   ('latest', '2021-01-02T12:00:00.000Z', 4, 'Latest')`,
         ).bind(watchedAt),
       ]);
-      const before = Date.now();
-      const corrected = await rate("historical", 5, "Corrected");
-      expect(corrected).toMatchObject({
-        watched_at: watchedAt,
-        score: 5,
-        phrase: "Corrected",
+      const before = await readRating("historical");
+      const conflict = await rate("historical", 5, "Changed");
+      expect(conflict.status).toBe(409);
+      expect(await conflict.json()).toMatchObject({
+        movie: {
+          rating_score: 2,
+          rating_phrase: "Original",
+          watched_at: watchedAt,
+        },
       });
-      assert.exists(corrected);
-      expect(Date.parse(corrected.recorded_at)).toBeGreaterThanOrEqual(before);
-      expect(Date.parse(corrected.recorded_at)).toBeLessThanOrEqual(Date.now());
-      expect(corrected.recorded_by).toBeTruthy();
+      expect(await readRating("historical")).toEqual(before);
       expect((await getWatchedHistory(env))[0].id).toBe("latest");
     },
   );
 
-  it("timestamps a first rating and retains that time on later corrections", async () => {
+  it("timestamps the first rating and accepts identical normalized retries", async () => {
     await env.DB.prepare(
       `INSERT INTO movies (id, title, added_at)
        VALUES ('first-watch', 'First Watch', '2020-01-01')`,
     ).run();
     const before = Date.now();
-    const first = await rate("first-watch", 3, "First rating");
+    expect((await rate("first-watch", 3, "First rating")).status).toBe(200);
+    const first = await readRating("first-watch");
     assert.exists(first);
     assert.exists(first.watched_at);
+    assert.exists(first.recorded_by);
     expect(first.watched_at).toBe(first.recorded_at);
     expect(Date.parse(first.watched_at)).toBeGreaterThanOrEqual(before);
     expect(Date.parse(first.watched_at)).toBeLessThanOrEqual(Date.now());
-    const corrected = await rate("first-watch", 4, "Corrected");
-    assert.exists(corrected);
-    expect(corrected.watched_at).toBe(first.watched_at);
-    expect(corrected.recorded_by).toBe(first.recorded_by);
-    expect((await getWatchedHistory(env))[0].id).toBe("first-watch");
+    expect((await rate("first-watch", 3, " First rating ")).status).toBe(200);
+    expect(await readRating("first-watch")).toEqual(first);
+  });
+
+  it("keeps one shared rating when two submissions race", async () => {
+    await env.DB.prepare(
+      "INSERT INTO movies (id, title, added_at) VALUES ('race', 'Race', '2020-01-01')",
+    ).run();
+    const results = await Promise.all([
+      rate("race", 1, "First"),
+      rate("race", 5, "Second"),
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    expect(await readRating("race")).toMatchObject(
+      results[0].ok
+        ? { score: 1, phrase: "First" }
+        : { score: 5, phrase: "Second" },
+    );
   });
 });
