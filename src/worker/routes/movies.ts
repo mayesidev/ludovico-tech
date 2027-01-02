@@ -14,6 +14,7 @@ import {
   hasRemainingCollectionMovie,
   memberLibrarySelect,
   movieSelect,
+  personalRatingJoin,
 } from "../db";
 import type { AppEnv } from "../env";
 import { getAuthenticatedUser, newId, now } from "../env";
@@ -118,6 +119,10 @@ const collectionAppendStatements = (
 export const registerMovieRoutes = (app: Hono<AppEnv>) => {
   app.get("/library", zValidator("query", libraryQueryInput), async (c) => {
     const input = c.req.valid("query");
+    const user = await getAuthenticatedUser(c.env, c.req.raw);
+    if (user) {
+      c.header("Cache-Control", "private, no-store");
+    }
     const filters: string[] = [];
     const bindings: (string | number)[] = [];
     if (input.status === "watched") {
@@ -136,9 +141,29 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
         "COALESCE(CAST(ratings.score AS TEXT), '')",
         "COALESCE(ratings.phrase, '')",
       ];
+      if (user) {
+        fields.push(
+          "COALESCE(CAST(personal_ratings.score AS TEXT), '')",
+          "COALESCE(personal_ratings.phrase, '')",
+        );
+        bindings.push(user.id);
+      }
       filters.push(`(${fields.map(search.condition).join(" OR ")})`);
       bindings.push(...fields.flatMap(() => search.bindings));
     }
+    const needsTmdbData = Boolean(input.search) || input.sort === "releaseDate";
+    const needsCollection =
+      Boolean(input.search) || input.sort === "collection";
+    const needsRatings =
+      Boolean(input.search) ||
+      input.status !== "all" ||
+      input.sort === "rating";
+    const pageFrom = `FROM movies
+      ${needsTmdbData ? "LEFT JOIN movie_tmdb_data ON movie_tmdb_data.movie_id = movies.id" : ""}
+      ${needsCollection ? "LEFT JOIN collection_memberships ON collection_memberships.movie_id = movies.id" : ""}
+      ${needsCollection ? "LEFT JOIN collections ON collections.id = collection_memberships.collection_id" : ""}
+      ${needsRatings ? "LEFT JOIN ratings ON ratings.movie_id = movies.id" : ""}
+      ${input.search && user ? personalRatingJoin : ""}`;
     const where = filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "";
     // Movie/rating triggers keep one dense candidate slot per unwatched movie.
     const globalCounts = await c.env.DB.prepare(
@@ -157,13 +182,7 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
             : globalTotal;
     } else {
       const filteredCounts = await c.env.DB.prepare(
-        `SELECT COUNT(*) AS total
-         FROM movies
-         LEFT JOIN movie_tmdb_data ON movie_tmdb_data.movie_id = movies.id
-         LEFT JOIN collection_memberships ON collection_memberships.movie_id = movies.id
-         LEFT JOIN collections ON collections.id = collection_memberships.collection_id
-         LEFT JOIN ratings ON ratings.movie_id = movies.id
-         ${where}`,
+        `SELECT COUNT(*) AS total ${pageFrom} ${where}`,
       )
         .bind(...bindings)
         .first<{ total: number }>();
@@ -193,24 +212,8 @@ export const registerMovieRoutes = (app: Hono<AppEnv>) => {
       input.sort === "rating"
         ? `${sortExpression} IS NULL ASC, `
         : "";
-    const needsTmdbData = Boolean(input.search) || input.sort === "releaseDate";
-    const needsCollection =
-      Boolean(input.search) || input.sort === "collection";
-    const needsRatings =
-      Boolean(input.search) ||
-      input.status !== "all" ||
-      input.sort === "rating";
-    const pageFrom = `FROM movies
-      ${needsTmdbData ? "LEFT JOIN movie_tmdb_data ON movie_tmdb_data.movie_id = movies.id" : ""}
-      ${needsCollection ? "LEFT JOIN collection_memberships ON collection_memberships.movie_id = movies.id" : ""}
-      ${needsCollection ? "LEFT JOIN collections ON collections.id = collection_memberships.collection_id" : ""}
-      ${needsRatings ? "LEFT JOIN ratings ON ratings.movie_id = movies.id" : ""}`;
     const directTitlePage =
       !input.search && input.status === "all" && input.sort === "title";
-    const user = await getAuthenticatedUser(c.env, c.req.raw);
-    if (user) {
-      c.header("Cache-Control", "private, no-store");
-    }
     const select = user ? memberLibrarySelect : movieSelect;
     const pageBindings = [
       ...bindings,

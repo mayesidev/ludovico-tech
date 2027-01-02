@@ -758,6 +758,56 @@ describe("Google authentication", () => {
 });
 
 describe("authenticated attribution", () => {
+  it("matches personal scores and phrases only in their owner's Library search", async () => {
+    const author = await authenticated();
+    const other = await authenticated(
+      {},
+      future,
+      new Date().toISOString(),
+      "other@example.test",
+    );
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO movies (id, title, added_at) VALUES ('film', 'Screening', '2026-01-01')",
+      ),
+      env.DB.prepare(
+        "INSERT INTO ratings (movie_id, score, phrase) VALUES ('film', 4, 'Shared')",
+      ),
+      env.DB.prepare(
+        `INSERT INTO personal_ratings (movie_id, user_id, score, phrase)
+         SELECT 'film', id, 3.5, 'Popcorn' FROM users WHERE email = ?`,
+      ).bind(invitedEmail),
+    ]);
+
+    for (const search of ["3.5", "popcorn"]) {
+      const path = `/api/library?search=${search}&status=watched&sort=rating`;
+      for (const viewer of [author, other, null]) {
+        const response = await request(
+          path,
+          viewer?.bindings ?? author.bindings,
+          {
+            headers: viewer ? { Cookie: viewer.cookie } : {},
+          },
+        );
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+          counts: { total: 1, unwatched: 0 },
+          movies:
+            viewer === author
+              ? [
+                  {
+                    id: "film",
+                    my_rating_score: 3.5,
+                    my_rating_phrase: "Popcorn",
+                  },
+                ]
+              : [],
+          pagination: { total: viewer === author ? 1 : 0 },
+        });
+      }
+    }
+  });
+
   it("limits attributed ratings to members and Library scores to their owner", async () => {
     const secondEmail = "another@example.test";
     const first = await authenticated({

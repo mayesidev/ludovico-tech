@@ -120,13 +120,17 @@ const movieColumns = `
 
 export const movieSelect = `${movieColumns} ${movieFrom}`;
 
+export const personalRatingJoin = `
+  LEFT JOIN personal_ratings ON personal_ratings.movie_id = movies.id
+    AND personal_ratings.user_id = ?
+`;
+
 export const memberLibrarySelect = `
   ${movieColumns},
     personal_ratings.score AS my_rating_score,
     personal_ratings.phrase AS my_rating_phrase
   ${movieFrom}
-  LEFT JOIN personal_ratings ON personal_ratings.movie_id = movies.id
-    AND personal_ratings.user_id = ?
+  ${personalRatingJoin}
 `;
 
 export const getMovie = async (env: AppEnv["Bindings"], id: string) =>
